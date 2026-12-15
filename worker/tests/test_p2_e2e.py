@@ -255,7 +255,9 @@ def test_p2_e2e_register_analyze_report_deck(client, worker_factory, inputs_root
                     headers=W)
     assert r.status_code == 201, r.text
     j = _run(client, worker, r.json()["job"]["id"])
-    assert [s["state"] for s in j["steps"]] == ["SUCCEEDED", "SKIPPED", "SUCCEEDED", "SUCCEEDED"]
+    st = [s["state"] for s in j["steps"]]                # ANALYZE·OPTDECK(대상 없음)·XCOMPARE(v0.25.3)·REPORT·LIB_REGISTER
+    assert st[:2] == ["SUCCEEDED", "SKIPPED"] and st[3:] == ["SUCCEEDED", "SUCCEEDED"] and len(st) == 5
+    assert st[2] == ("SUCCEEDED" if a2x["status"] == "ok" else "SKIPPED") if (a2x := _xc_file(client, r.json()["id"])) else False
     a2 = client.get(f"{API}/library/analyses/{r.json()['id']}", headers=R).json()
     assert a2["result"]["target"] is None and a2["optdeck_rel"] is None and a2["result"]["optdeck"] is None
     assert not any(x["kind"] == "optdeck" for x in client.get(f"{API}/library/analyses/{a2['id']}/files",
@@ -267,6 +269,13 @@ def test_p2_e2e_register_analyze_report_deck(client, worker_factory, inputs_root
     assert r.status_code == 201 and r.json()["id"] != entries[2]["id"]
     # 입력 폴더 불변
     assert _snapshot(str(inputs_root)) == inputs_before
+
+
+def _xc_file(client, aid):
+    """분석의 xcompare 요약(result.xcompare) — 비교 단계는 성공이든 실패든 분석 SUCCEEDED + 이 키가 있어야 한다(§7.2)."""
+    a = client.get(f"{API}/library/analyses/{aid}", headers=R).json()
+    assert a["status"] == "SUCCEEDED"
+    return a["result"].get("xcompare")
 
 
 def _alive(pid: int) -> bool:
@@ -306,7 +315,7 @@ def test_lib_analyze_cancel_and_retry(client, engine, mini_inputs, worker_factor
     assert not t.is_alive() and out["state"] == "CANCELED"
     assert not _alive(pid)
     cur = client.get(f"{API}/library/analyses/{a['id']}", headers=R).json()
-    assert cur["status"] == "CANCELED" and [s["state"] for s in cur["job"]["steps"]] == ["CANCELED"] * 4
+    assert cur["status"] == "CANCELED" and [s["state"] for s in cur["job"]["steps"]] == ["CANCELED"] * 5
     lg = client.get(f"{API}/jobs/{job['id']}/log", params={"step": 1}, headers=R).json()
     assert any("slow_core" in ln for ln in lg["lines"])
     # 슬롯 해제 → 재시도 작업이 큐에 들어가고 분석의 현재 작업이 바뀜

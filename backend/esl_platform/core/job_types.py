@@ -51,8 +51,9 @@ JOB_TYPES: dict[str, JobTypeDef] = {
     "CASE_REPORT": JobTypeDef("CASE_REPORT", 7, "LIGHT", (StepDef("REPORT", "report"),
                                                           StepDef("REPORT_REGISTER", None))),
     "LIB_ANALYZE": JobTypeDef("LIB_ANALYZE", 8, "SLOT", (
-        StepDef("ANALYZE", "lib_analyze"), StepDef("OPTDECK", "lib_optdeck"), StepDef("REPORT", "lib_report"),
-        StepDef("LIB_REGISTER", None))),
+        StepDef("ANALYZE", "lib_analyze"), StepDef("OPTDECK", "lib_optdeck"),
+        StepDef("XCOMPARE", "lib_xcompare"),     # v0.25.3 하중 × 설계안 비교(분석 → 덱 → 비교 → 보고서). 실패·건너뜀 = 경고(분석은 성공)
+        StepDef("REPORT", "lib_report"), StepDef("LIB_REGISTER", None))),
     "LIB_COMPARE": JobTypeDef("LIB_COMPARE", 9, "LIGHT", (
         StepDef("COMPARE", "lib_compare"), StepDef("COMPARE_REGISTER", None))),
     "OPT_RUN": JobTypeDef("OPT_RUN", 10, "SLOT", (
@@ -79,7 +80,7 @@ JOB_TYPES: dict[str, JobTypeDef] = {
         StepDef("VD_REGISTER", None))),
 }
 CASE_JOB_TYPES = ("CASE_EXTRACT", "ESL_SOLVE", "VALIDATE", "EXPORT", "CASE_REPORT")
-LIB_STAGES = ("lib_analyze", "lib_optdeck", "lib_report", "lib_compare")
+LIB_STAGES = ("lib_analyze", "lib_optdeck", "lib_xcompare", "lib_report", "lib_compare")
 LIB_JOB_TYPES = ("LIB_ANALYZE", "LIB_COMPARE")
 OPT_JOB_TYPES = ("OPT_RUN",)
 OPT_STAGES = ("opt_prep", "opt_load", "opt_deck", "opt_post")

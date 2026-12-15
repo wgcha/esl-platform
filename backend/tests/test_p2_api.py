@@ -426,7 +426,7 @@ def test_analysis_errors_and_files(client, engine, case, esl_root):
     assert a["status"] == "QUEUED" and a["entry_ids"] == [e2] and a["n_entries"] == 1
     assert a["job"]["job_type"] == "LIB_ANALYZE" and a["job"]["lane"] == "SLOT" and a["job"]["case_id"] is None
     assert a["job"]["analysis_id"] == a["id"] and "settings" not in a["job"]["params"]
-    assert [s["step_key"] for s in a["job"]["steps"]] == ["ANALYZE", "OPTDECK", "REPORT", "LIB_REGISTER"]
+    assert [s["step_key"] for s in a["job"]["steps"]] == ["ANALYZE", "OPTDECK", "XCOMPARE", "REPORT", "LIB_REGISTER"]
     assert a["folder_path"] == os.path.join(str(esl_root), "_analysis", a["id"])
     assert a["options"] == {"normalization": "mass", "n_representative": 3, "objective": "weighted",
                             "optdeck_cases": "representative+worst"}

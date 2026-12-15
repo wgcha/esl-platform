@@ -27,7 +27,9 @@ $EslTaskNames = @('ESL-Backend', 'ESL-Worker')
 #   deploy/wheels 의 simdash_adapters wheel(동봉)은 paicad 와 같이 venv 에 pip 로 넣는다(Install-EslScxAdapters — app 복사 대상 아님).
 # v0.25.1(계약 esl_view3d_scene_legend.md §5.8·V-0251-37): resources/colormaps.json = 색 지도 정점 원본(esl/io/colormaps.py 가 읽음 —
 #   없으면 bead_map.png·비드 선택 썸네일·보고서 생성이 CONFIG_INVALID). 프런트는 빌드 때 같은 파일을 넣는다.
-$EslAppItems = @('esl', 'backend/esl_platform', 'worker/esl_worker', 'migrations', 'resources/tcl', 'resources/opt_method_sources.json', 'resources/doe_messages.json', 'resources/doe_method_sources.json', 'resources/scx_messages.json', 'resources/colormaps.json', 'alembic.ini', 'pyproject.toml', 'VERSION', 'CHANGELOG.md')   # '/'는 Windows·pwsh 모두 구분자
+# v0.25.3(계약 esl_library_analysis_v2.md §6.4): resources/lib_summary_messages.json = 종합분석 요약 문장 문구 원본(esl/library/narrate.py 가
+#   esl.io.messages 로 읽음 — 빠지면 서버에서 분석 요약 단계가 CONFIG_INVALID, v0.25.1 INT-3 교훈).
+$EslAppItems = @('esl', 'backend/esl_platform', 'worker/esl_worker', 'migrations', 'resources/tcl', 'resources/opt_method_sources.json', 'resources/doe_messages.json', 'resources/doe_method_sources.json', 'resources/scx_messages.json', 'resources/colormaps.json', 'resources/lib_summary_messages.json', 'alembic.ini', 'pyproject.toml', 'VERSION', 'CHANGELOG.md')   # '/'는 Windows·pwsh 모두 구분자
 $EslActiveJobsSql = "SELECT count(*) FROM jobs WHERE state IN ('QUEUED','RUNNING')"
 
 function Write-EslStep([string]$Message) {
