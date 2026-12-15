@@ -184,10 +184,13 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
     pairs_design = _pairs_design(ctx, lid, designs, cells, ud, th, warns, msgs)
     warns += _mapping_warnings(lrecs, o.get("analysis") or {}, th)
     _cell_labels(cells, lrecs, designs, scene_lab, msgs)
+    _warning_texts(warns, cells, lrecs, designs, msgs)
+    units = _units(ctx, env)
     doc = {"schema": SCHEMA, "created_at": U.utcnow(), "status": "ok", "reason": None, "source": source,
            "base_design": base,
            "inputs": {"entry_ids": [e.entry_id for e in entries], "mesh_sha256": [d["mesh_sha256"] for d in designs],
-                      "cfg_sha256": _cfg_sha(th, env), "units_label": _units(ctx, env)},
+                      "cfg_sha256": _cfg_sha(th, env), "units_label": units,
+                      "length_unit": narrate.length_unit(units, _length_units())},
            "designs": [{k: d[k] for k in DESIGN_KEYS} | {"is_base": d["is_base"], "versions": d["versions"]}
                        for d in designs],
            "loads": lrecs, "cells": [cells[(k, dd)] for k in lid for dd in order],
@@ -196,7 +199,7 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
            "cut": {"loads": cut_loads, "designs": cut_designs},
            "stats": {**stats, "seconds": 0.0}, "warnings": warns}
     doc = U.jsonable(doc)
-    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "units_label": doc["inputs"]["units_label"]}))
+    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "length_unit": doc["inputs"]["length_unit"]}))
     doc["stats"]["seconds"] = round(time.monotonic() - t0, 3)
     arrays = {"grid_F": grid_F, "grid_u": grid_u, "load_id": np.array(lid, dtype=str),
               "design_id": np.array(order, dtype=str)}
@@ -222,6 +225,12 @@ def thresholds_of(th: dict | None) -> dict:
 def _messages() -> dict:
     from esl.io import messages as mio
     return mio.messages(narrate.MESSAGES_PATH)
+
+
+def _length_units() -> dict:
+    """단위계 → 길이 단위 표(자원 ``lib_summary_messages.json`` 의 ``length_units`` — §6.3)."""
+    from esl.io import messages as mio
+    return mio.section(narrate.MESSAGES_PATH, "length_units")
 
 
 def _cfg_sha(th: dict, env: dict) -> str:
@@ -443,7 +452,7 @@ def load_label(meta: dict, msgs=None) -> str:
 def load_labels(loads, designs, msgs=None) -> list:
     """하중 항목 목록 → 라벨. 씬 라벨이 같은 하중이 둘 이상이면 출처(그 하중 항목의 설계안 라벨 — 버전)를 괄호로
     (LABEL_SRC, 예 "꼭지점 S3 · 146 (v073)"). 그래도 같으면(같은 버전·다른 시나리오 등) 씬 라벨 자리에 기존
-    ``compare.scene_label``(시나리오·seq·round·suffix 포함)."""
+    ``compare.scene_label``(시나리오·seq·round·suffix 포함), 그래도 같으면 끝에 순번(``LABEL_SEQ`` "… [2]")."""
     from esl.library import compare as cmp
     m = _msgs(msgs)
     dlab = {d["mesh_sha256"]: d["label"] for d in designs}
@@ -458,8 +467,17 @@ def load_labels(loads, designs, msgs=None) -> list:
 
     short = [load_label(e.meta, m) for e in loads]
     out = [m["LABEL_SRC"].format(label=x, src=src(e)) if short.count(x) > 1 else x for x, e in zip(short, loads)]
-    return [m["LABEL_SRC"].format(label=cmp.scene_label(e.meta), src=src(e)) if out.count(x) > 1 else x
-            for x, e in zip(out, loads)]
+    out = [m["LABEL_SRC"].format(label=cmp.scene_label(e.meta), src=src(e)) if out.count(x) > 1 else x
+           for x, e in zip(out, loads)]
+    seen: dict = {}                       # 그래도 같으면(씬 키·메시까지 같은 항목) 끝에 순번(LABEL_SEQ) — 목록 순서대로 1, 2, …
+    res = []
+    for x in out:
+        if out.count(x) > 1:
+            seen[x] = seen.get(x, 0) + 1
+            res.append(m["LABEL_SEQ"].format(label=x, n=seen[x]))
+        else:
+            res.append(x)
+    return res
 
 
 def _load_records(loads, designs, an_res, msgs=None) -> tuple[list, dict]:
@@ -600,9 +618,12 @@ def _disp_op(ctx, a, b):
 
 
 # ---------------------------------------------------------------- 설계안 풀이 (§4.1)
-def _skip(code, msgs, extra=None) -> dict:
-    t = msgs.get(f"REASON_{code}", code)
-    return {"code": code, "text": t + (f" ({extra})" if extra else "")}
+def _skip(code, msgs, detail=None) -> dict:
+    """비운 칸 사유: text = 사용자 문구(자원 REASON_*), detail = 개발자용 원문(예외 코드·메시지 — 화면은 data 속성만)."""
+    out = {"code": code, "text": msgs.get(f"REASON_{code}", code)}
+    if detail:
+        out["detail"] = str(detail)
+    return out
 
 
 def _cell0(load, d, row) -> dict:
@@ -642,8 +663,9 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
         for e in loads:
             c = cells[(e.entry_id, d["id"])]
             if rows[e.entry_id]["load"] != "none":
-                c["skipped"] = _skip("XC_MEMORY", msgs, f"추정 {mem['estimate_bytes'] / 1024 ** 3:.1f} GB")
-        warns.append({"code": "XC_MEMORY", "design": d["id"], "text": msgs.get("REASON_XC_MEMORY", "XC_MEMORY")})
+                c["skipped"] = _skip("XC_MEMORY", msgs, f"estimate {mem['estimate_bytes']:.0f} B > "
+                                     f"available {mem.get('available_bytes')} B × memory_margin {ctx.env.get('memory_margin')}")
+        warns.append({"code": "XC_MEMORY", "design": d["id"], "_v": mem["estimate_bytes"] / 1024 ** 3})
     from esl.doe import DEFAULTS as DD
     er = ctx.env.get("eval_region")
     evmask = None
@@ -685,8 +707,7 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
         stats["n_factorizations"] += int(r["stats"]["n_factorizations"])
         stats["n_solves"] += int(r["stats"]["n_solves"])
         for w in r["warnings"]:
-            warns.append({"code": w.get("code"), "design": d["id"], "load": w.get("entry_id"),
-                          "text": f"{w.get('code')} {w.get('ratio', 0):.3g}"})
+            warns.append({"code": w.get("code"), "design": d["id"], "load": w.get("entry_id"), "_v": w.get("ratio")})
         for p in r["per_esl"]:
             eid = p["entry_id"]
             c = cells[(eid, d["id"])]
@@ -796,6 +817,24 @@ def _cell_labels(cells, lrecs, designs, scene_lab, msgs) -> None:
             c["label"] = L["label"] if named else msgs["CELL_LABEL"].format(load=L["label"], design=dl[d["id"]])
 
 
+def _warning_texts(warns, cells, lrecs, designs, msgs) -> None:
+    """경고 목록 글자(§7.4 — 화면·보고서에 원시 코드 대신): 자원 ``WARN_<code>``(없으면 ``WARN_OTHER``)를 칸·하중·설계안 라벨로
+    채운다. 코드는 ``code`` 키 그대로, 원문(예외 메시지)은 ``detail``. 임시 값 ``_v`` 는 지움."""
+    dl = {d["id"]: d["label"] for d in designs}
+    ll = {L["id"]: L["label"] for L in lrecs}
+    for w in warns:
+        v = w.pop("_v", None)
+        code = w.get("code") or ""
+        c = cells.get((w.get("load"), w.get("design"))) or {}
+        slots = {"cell": c.get("label") or ll.get(w.get("load")) or dl.get(w.get("design"), ""),
+                 "load": ll.get(w.get("load"), ""), "design": dl.get(w.get("design"), ""),
+                 "v": "" if v is None else f"{float(v):.3g}", "gb": "" if v is None else f"{float(v):.3g}"}
+        key = f"WARN_{code}" if f"WARN_{code}" in msgs else "WARN_OTHER"
+        w["text"] = narrate.fill(msgs, key, **{k: slots[k] for k in narrate.SLOTS[key]})
+        if key == "WARN_OTHER" and code:
+            w.setdefault("detail", code)
+
+
 def _mapping_warnings(lrecs, an_res, th) -> list:
     """분석 매핑(대상 메시 위 셀 합력·합모멘트 보존, esl_p2_library §3) 상대오차 > ``mapping_cons_warn`` 인 하중 →
     경고 {code MAPPING_CONSERVATION, load, text}(S-TRUST 가 "조심" 문장으로). 자기 메시 항목(매핑 없음)은 제외."""
@@ -805,7 +844,7 @@ def _mapping_warnings(lrecs, an_res, th) -> list:
     for L in lrecs:
         v = cons.get(L["id"])
         if v is not None and float(v) > lim:
-            out.append({"code": "MAPPING_CONSERVATION", "load": L["id"], "text": f"MAPPING_CONSERVATION {float(v):.3g}"})
+            out.append({"code": "MAPPING_CONSERVATION", "load": L["id"], "_v": float(v)})
     return out
 
 
@@ -903,7 +942,8 @@ def _pairs_design(ctx, lid, designs, cells, ud, th, warns, msgs) -> list:
                     op = _disp_op(ctx, a, b)
                 except EslError as exc:
                     op = None
-                    warns.append({"code": "XC_DISP_FAILED", "design": b["id"], "text": f"{exc.code}: {exc.message}"})
+                    if not any(w.get("code") == "XC_DISP_FAILED" and w.get("design") == b["id"] for w in warns):
+                        warns.append({"code": "XC_DISP_FAILED", "design": b["id"], "detail": f"{exc.code}: {exc.message}"})
                 if op is not None:
                     S, R = op
                     ub = smm.apply_disp(S, ud[(k, b["id"])], R)

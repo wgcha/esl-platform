@@ -444,7 +444,9 @@ class Executor:
         취소·lease 상실은 그대로 전파. 반환 (step 최종 상태, outputs)."""
         L = self.lib or {}
         asked = (L.get("options") or {}).get("xcompare")
-        enabled = bool(asked) if asked is not None else bool(((L.get("cfg") or {}).get("xcompare") or {}).get("enabled", True))
+        xs = (L.get("cfg") or {}).get("xcompare") or {}         # 설정(settings 가 기본값으로 채움) — 키가 없으면 코어 기본값
+        enabled = bool(asked) if asked is not None else bool(xs["enabled"] if "enabled" in xs
+                                                             else core_adapter.xcompare_defaults()["enabled"])
         out = {"core_stage": "lib_xcompare"}
         if not enabled:                      # 코어 자식 없이 건너뜀 문서(사유 문구 = 코어 자원 REASON_XC_DISABLED)
             where = "options.xcompare=false" if asked is not None else "xcompare.enabled=false"

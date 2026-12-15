@@ -734,6 +734,14 @@ def write_xcompare_stub(out: str, status: str, code: str, text: str | None = Non
     write_text_atomic(os.path.join(out, XC_JSON), json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
 
 
+def xcompare_defaults() -> dict:
+    """라이브러리 설정 ``xcompare`` 블록 기본값(코어 ``esl.library.settings.XCOMPARE_DEFAULTS`` — 3곳 같은 이름·값의 원본).
+    설정·저장 thresholds 에 키가 없을 때의 대체값을 여기서만 읽는다(백엔드·워커에 리터럴 금지)."""
+    import copy
+
+    return copy.deepcopy(dict(_attr("esl.library.settings", "XCOMPARE_DEFAULTS")))
+
+
 def xcompare_fields(doc: dict, arrays: dict, cells, max_cells: int | None = None) -> dict:
     """GET …/xcompare/fields 본문(코어 ``xcompare.fields``). 없는 칸 = CoreError XC_NOT_AVAILABLE, 상한 초과 = INPUT_INVALID."""
     return _wrap(_attr("esl.library.xcompare", "fields"), doc, arrays, cells, max_cells)

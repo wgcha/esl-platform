@@ -17,7 +17,7 @@ from esl.library import xcompare as xc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MSG = mio.messages(nr.MESSAGES_PATH)
-TH = {**xc.thresholds_of(None), "units_label": "mm", "max_sentences": 20}
+TH = {**xc.thresholds_of(None), "length_unit": "mm", "max_sentences": 20}
 
 
 def mk(cvals, designs=("D1", "D2"), base="D1", verdicts=None, clusters=None, own=None, pairs_load=None,
@@ -29,8 +29,8 @@ def mk(cvals, designs=("D1", "D2"), base="D1", verdicts=None, clusters=None, own
         c = {"load": k, "design": d, "relation": "self" if d == "D1" else "cross", "kind": "own" if d == "D1" else
              "same_load", "C": None, "umax": None, "umax_at": None, "mode": None, "rel_C": None, "rel_u": None,
              "transfer": (transfer or {}).get((k, d)), "reaction_rel": 0.0, "skipped": None}
-        if v is None:
-            c["skipped"] = {"code": "XC_SIZE_MISMATCH", "text": "x"}
+        if v is None or isinstance(v, str):                 # 비움(None = 크기 다름, 문자열 = 그 사유 코드)
+            c["skipped"] = {"code": v or "XC_SIZE_MISMATCH", "text": "x"}
         else:
             c.update(C=float(v[0]), umax=float(v[1]),
                      umax_at=(at or {}).get((k, d), {"xi": 0.8, "eta": 0.2, "zone": "ZONE_RB"}),
@@ -65,16 +65,17 @@ def pl(a, b, cos, mac, pat="diff", mode="diff", **kw):
 
 
 def all_true_doc():
-    cv = {("L1", "D1"): (100, 10), ("L1", "D2"): (80, 11), ("L1", "D3"): (130, 14),
-          ("L2", "D1"): (50, 5), ("L2", "D2"): (60, 6), ("L2", "D3"): (70, 7),
-          ("L3", "D1"): (90, 9), ("L3", "D2"): (85, 8), ("L3", "D3"): (120, 12)}
+    # D2 = 가장 유리(열 엇갈림 아님) + L2 칸 엇갈림, D3 = 불리, D4 = 메모리로 비운 열 → S-SAME 만 거짓(BEST 와 배타)
+    cv = {("L1", "D1"): (100, 10), ("L1", "D2"): (80, 9.5), ("L1", "D3"): (130, 14), ("L1", "D4"): "XC_MEMORY",
+          ("L2", "D1"): (50, 5), ("L2", "D2"): (60, 4), ("L2", "D3"): (70, 7), ("L2", "D4"): "XC_MEMORY",
+          ("L3", "D1"): (90, 9), ("L3", "D2"): (85, 8), ("L3", "D3"): (120, 12), ("L3", "D4"): "XC_MEMORY"}
     own = [{"scene_key": "x", "label": "Corner3 S1", "cells": [{"design": "D1", "load": "L1", "umax": 10, "C": 100},
                                                                {"design": "D2", "load": "L3", "umax": 8, "C": 85}],
             "a": "D1", "b": "D2", "rel_u": -0.2, "rel_C": -0.15}]
     pls = [pl("L1", "L2", 0.4, 0.3), pl("L1", "L3", 0.97, 0.95, "same", "same"), pl("L2", "L3", 0.5, 0.4)]
     pds = [{"load": "L1", "a": "D1", "b": "D2", "mac": 0.5, "mode_delta": {}, "umax_shift": 0.2,
             "verdict": {"mode": "diff"}}]
-    return mk(cv, designs=("D1", "D2", "D3"), verdicts={"L2": "CONDITIONAL"}, clusters={"L1": 0, "L2": 0, "L3": 1},
+    return mk(cv, designs=("D1", "D2", "D3", "D4"), verdicts={"L2": "CONDITIONAL"}, clusters={"L1": 0, "L2": 0, "L3": 1},
               own=own, pairs_load=pls, pairs_design=pds, cut={"loads": ["L9"], "designs": []})
 
 
@@ -121,8 +122,13 @@ def test_v15_flip():
 
 
 def test_v15_split():
-    assert "C_U_SPLIT" in codes(mk({("L1", "D1"): (100, 10), ("L1", "D2"): (80, 11)}))[0]
-    assert "C_U_SPLIT" not in codes(mk({("L1", "D1"): (100, 10), ("L1", "D2"): (80, 10.4)}))[0]
+    # 열(최악 하중 기준) 엇갈림 → C_U_SPLIT_WORST 한 문장(BEST·WORSE 없음, V-0253-42)
+    c = codes(mk({("L1", "D1"): (100, 10), ("L1", "D2"): (80, 11)}))[0]
+    assert "C_U_SPLIT_WORST" in c and "BEST" not in c and "WORSE" not in c
+    assert not any(x.startswith("C_U_SPLIT") for x in codes(mk({("L1", "D1"): (100, 10), ("L1", "D2"): (80, 10.4)}))[0])
+    # 열은 엇갈리지 않고 칸(L2)만 엇갈림 → C_U_SPLIT(칸) + BEST
+    c = codes(mk({("L1", "D1"): (100, 10), ("L1", "D2"): (80, 9), ("L2", "D1"): (50, 5), ("L2", "D2"): (60, 4)}))[0]
+    assert "C_U_SPLIT" in c and "C_U_SPLIT_WORST" not in c and "BEST" in c
 
 
 def test_v15_worst_load_and_tie():
@@ -189,7 +195,8 @@ def test_v16_priority_and_cap():
     doc = all_true_doc()
     full = ids(doc)
     table = [r["id"] for r in nr.RULES if r["id"] != "S-LIMIT"]
-    assert full == [i for i in table if i in full] and len(full) >= 12        # 표 순서, S-SAME 만 거짓(BEST 와 배타)
+    assert full == [i for i in table if i in full]                            # 표 순서
+    assert set(table) - set(full) == {"S-SAME"}                               # S-SAME 만 거짓(BEST 와 배타)
     r = nr.build(doc, MSG, {**TH, "max_sentences": 8})
     assert [s["id"] for s in r["sentences"]] == full[:8] and r["limit"]["id"] == "S-LIMIT"
 

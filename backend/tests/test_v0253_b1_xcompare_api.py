@@ -196,6 +196,28 @@ def test_v28_fields_limit_from_thresholds(client, engine, case, esl_root):
     assert r.status_code == 422
 
 
+def test_v28_fields_limit_fallback_from_settings_not_literal(client, engine, case, esl_root, app_ctx, monkeypatch):
+    """저장된 thresholds 에 pair_fields_max 가 없으면(건너뜀·옛 문서) 라이브러리 설정 xcompare → 코어 기본값(리터럴 없음 —
+    Verifier Minor 9)."""
+    from esl_platform.api.services import library as svc
+    from esl_worker import core_adapter
+
+    a, loads, designs = _seed(client, engine, case, esl_root, thresholds={"sig_pct": 5.0})
+    f = f"{URL}/{a['id']}/xcompare/fields"
+    three = f"{loads[0]}:{designs[0]},{loads[1]}:{designs[0]},{loads[0]}:{designs[1]}"
+    lib = app_ctx.config.library
+    assert lib is not None and lib["xcompare"]["pair_fields_max"] == core_adapter.xcompare_defaults()["pair_fields_max"]
+    monkeypatch.setitem(lib["xcompare"], "pair_fields_max", 2)               # 설정 값이 쓰임
+    assert client.get(f, params={"cells": three}, headers=R).status_code == 422
+    monkeypatch.setitem(lib["xcompare"], "pair_fields_max", 3)
+    assert client.get(f, params={"cells": three}, headers=R).status_code == 200
+    monkeypatch.delitem(lib["xcompare"], "pair_fields_max")                  # 설정에도 없으면 코어 기본값
+    monkeypatch.setattr(core_adapter, "xcompare_defaults", lambda: {"pair_fields_max": 2})
+    assert svc._xc_setting(app_ctx, {"thresholds": {}}, "pair_fields_max") == 2
+    assert client.get(f, params={"cells": three}, headers=R).status_code == 422
+    assert not hasattr(svc, "XC_FIELDS_MAX")
+
+
 # ---------------------------------------------------------------- V-0253-29 만들기: base_design · xcompare
 def test_v29_create_options(client, engine, case, esl_root):
     runs = [seed_run(engine, case["id"]) for _ in range(2)]

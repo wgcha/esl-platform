@@ -75,6 +75,18 @@ def test_disabled_by_setting_and_request_overrides(tmp_path, monkeypatch):
     assert called == [1]
 
 
+def test_enabled_default_from_core_settings_not_literal(tmp_path, monkeypatch):
+    """설정 블록에 enabled 가 없으면 코어 기본값(esl.library.settings.XCOMPARE_DEFAULTS) — 리터럴 True 없음(Verifier Minor 9)."""
+    assert core_adapter.xcompare_defaults()["enabled"] is True
+    called = []
+    monkeypatch.setattr(core_adapter, "xcompare_defaults", lambda: {"enabled": False})
+    ex, _ = _ex(tmp_path, monkeypatch, cfg={"xcompare": {}}, run_core=lambda *a: called.append(1))
+    assert ex._run_xcompare({"step_no": 3}, str(tmp_path / "s.log"))[0] == "SKIPPED" and not called
+    ex, _ = _ex(tmp_path, monkeypatch, cfg={"xcompare": {"enabled": True}}, run_core=lambda *a: called.append(1))
+    ex._run_xcompare({"step_no": 3}, str(tmp_path / "s.log"))
+    assert called                                                           # 설정 값이 있으면 그 값
+
+
 def test_core_process_failure_is_warning_not_failure(tmp_path, monkeypatch):
     def boom(st, lp):
         raise executor._StepFailed("CORE_PROCESS_DIED", "코어 프로세스가 비정상 종료했습니다(exit -9)", -9)

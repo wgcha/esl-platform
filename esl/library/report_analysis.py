@@ -786,7 +786,7 @@ def _xc_matrix(xdoc: dict, metric: str) -> str:
     cells = {(c["load"], c["design"]): c for c in xdoc.get("cells") or []}
     rows = {r_["load"]: r_ for r_ in xdoc.get("rows") or []}
     cols = {c["design"]: c for c in xdoc.get("cols") or []}
-    unit = (xdoc.get("inputs") or {}).get("units_label") or ""
+    unit = (xdoc.get("inputs") or {}).get("length_unit") or ""          # 변위 단위 = 단위계에서 길이만(§6.3)
     rk, best_k = ("rel_C", "best") if metric == "C" else ("rel_u", "best_u")
     vk = "C" if metric == "C" else "umax"
     head = "".join(f"<th>{_e(d['label'])}{' (기준)' if d['id'] == base else ''}</th>" for d in designs)

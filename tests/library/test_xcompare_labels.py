@@ -104,23 +104,26 @@ def test_v40_limit_mentions_merged_versions():
     assert r["limit"]["text"] == MSG["LIMIT_FULL"]                      # 일반 한계(두께·재료만 다른 버전은 묶임)
     doc["designs"][0]["versions"] = ["v072", "v073"]
     _, r = codes(doc)
-    assert r["limit"]["text"] == MSG["LIMIT_FULL"] + MSG["ADD_LIMIT_MERGED"].format(
-        design="모델 D1", versions=MSG["LIST_SEP"].join(["v072", "v073"]))
+    assert r["limit"]["text"] == MSG["LIMIT_FULL"] + nr.fill(
+        MSG, "ADD_LIMIT_MERGED", design="모델 D1", versions=MSG["LIST_SEP"].join(["v072", "v073"]))
+    assert r["limit"]["text"].endswith("모델 D1에 v072, v073이 함께 묶였습니다.")     # 조사 = 끝 글자(3 → 삼)
 
 
 # ---------------------------------------------------------------- V-0253-41 최악 하중 정의 구분
 def test_v41_worst_definitions_distinct_in_text():
     """BEST·WORSE·DESIGN_MODE_CHANGED 의 하중 = 컴플라이언스 최대, WORST_LOAD = 최대 변위 최대 — 문장이 어느 쪽인지 말한다."""
     doc = json.load(open(os.path.join(FX, "xcompare.json"), encoding="utf-8"))
-    r = nr.build(doc, MSG, {**TH, "units_label": "mm"})
+    r = nr.build(doc, MSG, {**TH, "length_unit": "mm"})
     by = {s["code"]: s["text"] for s in r["sentences"]}
     base = next(c for c in doc["cols"] if c["design"] == doc["base_design"])
     assert base["worst_load"] != base["worst_load_u"]                  # fixture 는 두 정의가 다른 하중
     lab = {x["id"]: x["label"] for x in doc["loads"]}
-    assert "컴플라이언스가 가장 큰 하중(" + lab[base["worst_load"]] in by["BEST"]
+    assert "컴플라이언스가 가장 큰 하중" + nr.fill(MSG, "PAREN_ALT", x=lab[base["worst_load"]]) in by["BEST"]
     assert by["WORST_LOAD"].startswith("최대 변위가 가장 큰 하중은 " + lab[base["worst_load_u"]])
-    for code in ("BEST", "WORSE", "DESIGN_MODE_CHANGED"):
+    for code in ("BEST", "WORSE", "DESIGN_MODE_CHANGED", "DESIGN_SAME", "C_U_SPLIT_WORST"):
         assert "컴플라이언스가 가장 큰 하중" in MSG[code], code
-    assert "가장 불리한 하중" not in "".join(MSG[c] for c in ("BEST", "WORSE", "WORST_LOAD", "WORST_LOAD_TIE",
-                                                         "DESIGN_MODE_CHANGED"))
+    for code in ("DESIGN_SAME", "BEST", "WORSE", "C_U_SPLIT_WORST"):          # d_u 쪽 정의도 문장에(모든 하중 중 최대 변위)
+        assert "모든 하중 중 최대 변위" in MSG[code], code
+    # 정의 없는 "가장 불리한 하중" 은 어느 문구에도 없음(DESIGN_SAME 포함 — Verifier Minor 2)
+    assert not [c for c, t in MSG.items() if "가장 불리한 하중" in t]
     assert mio.messages(nr.MESSAGES_PATH) == MSG

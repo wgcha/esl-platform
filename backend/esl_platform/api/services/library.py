@@ -831,7 +831,18 @@ def analysis_report(ctx: AppContext, aid: str) -> str:
 # ---------------------------------------------------------------- v0.25.3 하중 × 설계안 비교(esl_library_analysis_v2.md §7.3)
 XC_JSON = "xcompare.json"
 XC_NPZ = "xcompare.npz"
-XC_FIELDS_MAX = 4          # 설정 xcompare.pair_fields_max 기본(분석에 저장된 thresholds 가 우선)
+
+
+def _xc_setting(ctx: AppContext, doc: dict[str, Any], key: str) -> Any:
+    """비교 설정 값: 분석에 저장된 thresholds(그 분석을 만든 값) → 라이브러리 설정 xcompare(settings 가 기본값으로 채움) →
+    코어 기본값(``esl.library.settings.XCOMPARE_DEFAULTS``). 리터럴 대체값 없음."""
+    th = doc.get("thresholds") or {}
+    if th.get(key) is not None:
+        return th[key]
+    xs = ((ctx.config.library or {}).get("xcompare") or {}) if getattr(ctx, "config", None) is not None else {}
+    if xs.get(key) is not None:
+        return xs[key]
+    return core_adapter.xcompare_defaults()[key]
 
 
 def _require_view_analysis(principal: Principal | None, a: dict[str, Any]) -> None:
@@ -885,7 +896,7 @@ def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal 
     import numpy as np
 
     doc = xcompare_doc(ctx, aid, principal)
-    limit = int((doc.get("thresholds") or {}).get("pair_fields_max") or XC_FIELDS_MAX)
+    limit = int(_xc_setting(ctx, doc, "pair_fields_max"))
     want = _parse_xc_cells(cells, limit)
     with ctx.engine.connect() as conn:
         a = _load_analysis(conn, aid)

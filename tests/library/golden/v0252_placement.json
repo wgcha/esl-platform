@@ -1,0 +1,321 @@
+{
+ "source": "062dfd7c esl.doe.stages._lt_decide_placement(None, {placement}, None, None, 1.0, fc) — tests/library/test_xcompare_study.py V-0253-26",
+ "cases": [
+  {
+   "placement": "auto",
+   "fc": {
+    "ok": true,
+    "resid_med_mm": 0.12,
+    "fit": {
+     "ok": true,
+     "R": [
+      [
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      1.0,
+      2.0,
+      3.0
+     ],
+     "resid_med_mm": 0.1
+    }
+   },
+   "pl": {
+    "kind": "global",
+    "resid_med_mm": 0.12
+   },
+   "info": []
+  },
+  {
+   "placement": "global",
+   "fc": {
+    "ok": true,
+    "resid_med_mm": 0.12,
+    "fit": {
+     "ok": true,
+     "R": [
+      [
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      1.0,
+      2.0,
+      3.0
+     ],
+     "resid_med_mm": 0.1
+    }
+   },
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  },
+  {
+   "placement": "auto",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": 3.25,
+    "fit": {
+     "ok": true,
+     "R": [
+      [
+       0.9950041652780258,
+       -0.09983341664682815,
+       0.0
+      ],
+      [
+       0.09983341664682815,
+       0.9950041652780258,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      0.5,
+      -1.5,
+      2.0
+     ],
+     "resid_med_mm": 0.4
+    }
+   },
+   "pl": {
+    "kind": "rigid",
+    "R": [
+     [
+      0.9950041652780258,
+      -0.09983341664682815,
+      0.0
+     ],
+     [
+      0.09983341664682815,
+      0.9950041652780258,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "t": [
+     0.5,
+     -1.5,
+     2.0
+    ],
+    "resid_med_mm": 0.4
+   },
+   "info": [
+    "LT_PLACEMENT: (정보) ESL 원본 메시를 기준 메시에 옮길 배치 = rigid(구멍 특징 잔차 중앙값 0.4 mm) — global 이 아니면 위치 정합이 근사입니다. (Info: load transfer placement rigid.)"
+   ]
+  },
+  {
+   "placement": "global",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": 3.25,
+    "fit": {
+     "ok": true,
+     "R": [
+      [
+       0.9950041652780258,
+       -0.09983341664682815,
+       0.0
+      ],
+      [
+       0.09983341664682815,
+       0.9950041652780258,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      0.5,
+      -1.5,
+      2.0
+     ],
+     "resid_med_mm": 0.4
+    }
+   },
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  },
+  {
+   "placement": "auto",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": 5.0,
+    "fit": {
+     "ok": false,
+     "R": [
+      [
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      0,
+      0,
+      0
+     ],
+     "resid_med_mm": 4.0
+    }
+   },
+   "pl": {
+    "kind": "frame",
+    "resid_med_mm": 5.0
+   },
+   "info": [
+    "LT_PLACEMENT: (정보) ESL 원본 메시를 기준 메시에 옮길 배치 = frame(구멍 특징 잔차 중앙값 5.0 mm) — global 이 아니면 위치 정합이 근사입니다. (Info: load transfer placement frame.)"
+   ]
+  },
+  {
+   "placement": "global",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": 5.0,
+    "fit": {
+     "ok": false,
+     "R": [
+      [
+       1.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.0,
+       1.0,
+       0.0
+      ],
+      [
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "t": [
+      0,
+      0,
+      0
+     ],
+     "resid_med_mm": 4.0
+    }
+   },
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  },
+  {
+   "placement": "auto",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": null
+   },
+   "pl": {
+    "kind": "frame",
+    "resid_med_mm": null
+   },
+   "info": [
+    "LT_PLACEMENT: (정보) ESL 원본 메시를 기준 메시에 옮길 배치 = frame(구멍 특징 잔차 중앙값 None mm) — global 이 아니면 위치 정합이 근사입니다. (Info: load transfer placement frame.)"
+   ]
+  },
+  {
+   "placement": "global",
+   "fc": {
+    "ok": false,
+    "resid_med_mm": null
+   },
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  },
+  {
+   "placement": "auto",
+   "fc": {
+    "ok": true
+   },
+   "pl": {
+    "kind": "global",
+    "resid_med_mm": null
+   },
+   "info": []
+  },
+  {
+   "placement": "global",
+   "fc": {
+    "ok": true
+   },
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  },
+  {
+   "placement": "auto",
+   "fc": {},
+   "pl": {
+    "kind": "frame",
+    "resid_med_mm": null
+   },
+   "info": [
+    "LT_PLACEMENT: (정보) ESL 원본 메시를 기준 메시에 옮길 배치 = frame(구멍 특징 잔차 중앙값 None mm) — global 이 아니면 위치 정합이 근사입니다. (Info: load transfer placement frame.)"
+   ]
+  },
+  {
+   "placement": "global",
+   "fc": {},
+   "pl": {
+    "kind": "global"
+   },
+   "info": []
+  }
+ ]
+}

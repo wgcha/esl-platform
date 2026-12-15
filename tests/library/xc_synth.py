@@ -55,7 +55,7 @@ def entry(eid, version, scene, mix=("A", "B", 0.0), amp=1.0, nx=24, ny=16, scale
     meta = {"entry_id": eid, "status": "active", "mesh_sha256": mesh_sha, "topo_sha256": identity.topo_sha256(raw),
             "frame": fr, "grid": {"nx": grid[0], "ny": grid[1], "top_n": 10},
             "model": {"product": product, "inch": 55, "version": version, "mass": {"value": 10.0}, "n_nodes": N,
-                      "n_elems": Ne, "units_label": "mm"},
+                      "n_elems": Ne, "units_label": "Mg mm s"},   # rad /BEGIN 그대로(실제 파이프라인 꼴)
             "scene": {"scenario": "FREE", "seq": scene, "drop_type": drop, "drop_class": drop, "orient": orient,
                       "scene": scene, "round": None, "suffix": None},
             "quality": {"verdict": verdict, "hotspot1_rel_err": 0.02},
@@ -65,6 +65,6 @@ def entry(eid, version, scene, mix=("A", "B", 0.0), amp=1.0, nx=24, ny=16, scale
 
 def env(**kw):
     e = {"solver": {"drill_factor": 1.0e-4, "backend": "auto"}, "reaction_warn": 0.01,
-         "eval_region": {"mode": "part", "free_edge_mm": 10.0, "boxes": []}, "units_label": "mm"}
+         "eval_region": {"mode": "part", "free_edge_mm": 10.0, "boxes": []}, "units_label": "Mg mm s"}
     e.update(kw)
     return e
