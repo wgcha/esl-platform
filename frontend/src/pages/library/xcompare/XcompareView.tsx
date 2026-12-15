@@ -8,7 +8,7 @@ import { errorText } from "../../../api/client";
 import { css, f3, mapFor, srgb, textOn } from "../../../lib/colormap";
 import { VerdictBadge } from "../common";
 import { FigLegend, GridFigure } from "./GridFigure";
-import { type Metric, cellKey, figTitle, skipShort, defaultPair, findCell, pairDesignOf, pairLoadOf, parseKey, pctText, refsAllCells, refsToCells, relOf, relToT, sentenceForPair, valOf } from "./util";
+import { type Metric, KIND_LABEL, VERDICT_WORD, cellKey, cellLabel, figTitle, skipShort, defaultPair, findCell, pairDesignOf, pairLoadOf, parseKey, pctText, refsAllCells, refsToCells, relOf, relToT, sentenceForPair, valOf } from "./util";
 import "./xcompare.css";
 
 /** 수준 → 왼쪽 띠 톤(기존 ok·warn 톤 재사용) */
@@ -30,7 +30,7 @@ function SummaryCard({ doc, activeId, onPick }: { doc: XcompareOut; activeId: st
         </ol>
         {doc.summary.limit && (
           <p className="xc-limit small muted" data-testid="xc-limit">
-            {doc.summary.limit}
+            {doc.summary.limit.text}
           </p>
         )}
       </div>
@@ -93,7 +93,7 @@ function MatrixCard({ doc, metric, onMetric, sel, hl, onCell }: { doc: XcompareO
                   {doc.designs.map((d) => {
                     const c = findCell(doc, l.id, d.id);
                     const k = cellKey(l.id, d.id);
-                    return <Cell key={d.id} c={c} metric={metric} isBase={d.id === doc.base_design} best={best === d.id} selected={sel.includes(k)} hl={hl.includes(k)} onClick={() => onCell(k)} map={map} k={k} />;
+                    return <Cell key={d.id} c={c} label={cellLabel(doc, l.id, d.id)} metric={metric} isBase={d.id === doc.base_design} best={best === d.id} selected={sel.includes(k)} hl={hl.includes(k)} onClick={() => onCell(k)} map={map} k={k} />;
                   })}
                 </tr>
               );
@@ -128,10 +128,10 @@ function MatrixCard({ doc, metric, onMetric, sel, hl, onCell }: { doc: XcompareO
   );
 }
 
-function Cell({ c, metric, isBase, best, selected, hl, onClick, map, k }: { c: XcompareCell | undefined; metric: Metric; isBase: boolean; best: boolean; selected: boolean; hl: boolean; onClick: () => void; map: ReturnType<typeof mapFor>; k: string }) {
+function Cell({ c, label, metric, isBase, best, selected, hl, onClick, map, k }: { c: XcompareCell | undefined; label: string; metric: Metric; isBase: boolean; best: boolean; selected: boolean; hl: boolean; onClick: () => void; map: ReturnType<typeof mapFor>; k: string }) {
   const cls = `xc-cell${selected ? " sel" : ""}${hl ? " hl" : ""}`;
   if (!c || c.skipped || valOf(c, metric) == null) {
-    const why = c?.skipped ? `${c.skipped.text} (${c.skipped.code})` : "값 없음";
+    const why = `${label} — ${c?.skipped ? `${c.skipped.text} (${c.skipped.code})` : "값 없음"}`;
     return (
       <td className={`${cls} empty`} data-testid="xc-cell" data-cell={k} data-empty="true" title={why}>
         <span className="xc-pct">–</span>
@@ -150,7 +150,7 @@ function Cell({ c, metric, isBase, best, selected, hl, onClick, map, k }: { c: X
       data-best={best ? "true" : undefined}
       data-t={t.toFixed(4)}
       style={{ background: css(map, t), color: textOn(bg) }}
-      title={`${c.kind} · ${c.mode?.name ?? ""}${c.umax_at ? ` · ${c.umax_at.zone}` : ""}`}
+      title={[label, KIND_LABEL[c.kind] ?? c.kind, c.mode?.label, c.umax_at?.zone_label].filter(Boolean).join(" · ")}
       onClick={onClick}
     >
       <span className="xc-pct">{isBase ? "기준" : pctText(rel)}</span>
@@ -183,8 +183,6 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysisId, joined]);
 
-  const loadLabel = (id: string) => doc.loads.find((l) => l.id === id)?.label ?? id;
-  const designLabel = (id: string) => doc.designs.find((d) => d.id === id)?.label ?? id;
   const [A, B] = keys.map(parseKey);
   const cA = A ? findCell(doc, A.load, A.design) : undefined;
   const cB = B ? findCell(doc, B.load, B.design) : undefined;
@@ -196,12 +194,13 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
   const cos = pl?.cos ?? null;
   const ratio = pl?.force_ratio ?? null;
   const mac = (pl ?? pd)?.mac ?? null;
-  const modes = [cA?.mode?.name, cB?.mode?.name].filter(Boolean).join(" → ");
-  const v = pl?.verdict ?? pd?.verdict;
+  const modes = [cA?.mode?.label, cB?.mode?.label].filter(Boolean).join(" → ");
+  const vPattern = pl?.verdict.pattern ?? null;
+  const vMode = (pl ?? pd)?.verdict.mode ?? null;
 
   const fig = (c: XcompareFieldsOut["cells"][number] | undefined, kind: "load" | "disp") => {
     if (!c || !data) return <div className="xc-fig xc-fig-empty muted small">{err ? "불러오지 못함" : data === null && keys.length ? "불러오는 중…" : ""}</div>;
-    const label = figTitle(kind === "load" ? "하중" : "변형", loadLabel(c.load), designLabel(c.design));
+    const label = figTitle(kind === "load" ? "하중" : "변형", cellLabel(doc, c.load, c.design));
     return kind === "load" ? (
       <GridFigure kind="load" values={c.F_n} range={data.range.F} arrows={{ xi: c.F_xi, eta: c.F_eta }} outline={c.outline} label={label} testId="xc-fig-load" />
     ) : (
@@ -225,7 +224,7 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
         {data && (
           <div className="xc-legends">
             <FigLegend kind="load" range={data.range.F} unit="N" />
-            <FigLegend kind="disp" range={data.range.u} />
+            <FigLegend kind="disp" range={data.range.u} unit={doc.inputs?.units_label ?? undefined} />
           </div>
         )}
         {sentence && (
@@ -237,7 +236,7 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
           <div>
             <dt>cos</dt>
             <dd data-testid="xc-v-cos">{cos != null ? cos.toFixed(2) : "–"}</dd>
-            {v?.pattern && <dd className="small muted">{v.pattern}</dd>}
+            {vPattern && <dd className="small muted">{VERDICT_WORD[vPattern] ?? vPattern}</dd>}
           </div>
           <div>
             <dt>크기 비</dt>
@@ -246,7 +245,7 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
           <div>
             <dt>MAC</dt>
             <dd data-testid="xc-v-mac">{mac != null ? mac.toFixed(2) : "–"}</dd>
-            {v?.mode && <dd className="small muted">{v.mode}</dd>}
+            {vMode && <dd className="small muted">{VERDICT_WORD[vMode] ?? vMode}</dd>}
           </div>
           <div>
             <dt>변형 모드</dt>
@@ -290,8 +289,8 @@ export function XcompareView({ analysisId, doc }: { analysisId: string; doc: Xco
       </div>
       {doc.warnings.length > 0 && (
         <ul className="reasons small warn-text">
-          {doc.warnings.map((w) => (
-            <li key={w}>{w}</li>
+          {doc.warnings.map((w, i) => (
+            <li key={`${w.code}-${i}`}>{w.text}</li>
           ))}
         </ul>
       )}

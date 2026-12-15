@@ -827,8 +827,11 @@ def _lib_report(spec: dict, echo) -> dict:
     info = {"analysis_id": L["analysis_id"], "filters": res.get("filters") or {}}
     if L.get("title"):
         info["title"] = L["title"]
-    _wrap(ra.write, res, html, arrays, opt, info)
-    echo(f"[lib_report] report.html ({os.path.getsize(html) / 1024:.0f} KB)")
+    # v0.25.3 §7.5: xcompare.json 이 있으면 새 구성(ok) 또는 옛 구성 + 사유 1줄(skipped·failed), 없으면 v0.25.2 그대로(xc=None)
+    xl = _wrap(_attr("esl.library.xcompare", "load"), out)
+    _wrap(ra.write, res, html, arrays, opt, info, xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]})
+    echo(f"[lib_report] report.html ({os.path.getsize(html) / 1024:.0f} KB)"
+         + ("" if xl is None else f", 비교 {xl[0].get('status')}"))
     return {"files": ["report.html"]}
 
 

@@ -41,9 +41,9 @@ def _code(r):
 
 def _doc(loads=("L1", "L2"), designs=("D1", "D2"), **over):
     """§7.1 모양의 합성 xcompare.json."""
-    cells = [{"load": k, "design": d, "relation": "self" if k[-1] == d[-1] else "topo", "kind": "낙하 그대로",
+    cells = [{"load": k, "design": d, "relation": "self" if k[-1] == d[-1] else "topo", "kind": "own",
               "C": 1.0 + 0.1 * i + 0.01 * j, "umax": 2.0, "umax_at": {"xi": 0.25, "eta": 0.75, "zone": "ZONE_UL"},
-              "mode": {"bend": 0.7, "twist": 0.2, "dent": 0.1, "name": "bend"}, "rel_C": 0.0, "rel_u": 0.0,
+              "mode": {"bend": 0.7, "twist": 0.2, "dent": 0.1, "name": "bend", "label": "굽힘"}, "rel_C": 0.0, "rel_u": 0.0,
               "reaction_rel": 1e-9} for i, k in enumerate(loads) for j, d in enumerate(designs)]
     cells[-1] = {**cells[-1], "skipped": {"code": "XC_SIZE_MISMATCH", "text": "크기가 다름"}}
     doc = {"schema": "esl/xcompare/1", "created_at": "2026-12-15T00:00:00+00:00", "status": "ok", "source": "full",
@@ -60,8 +60,9 @@ def _doc(loads=("L1", "L2"), designs=("D1", "D2"), **over):
            "summary": {"sentences": [{"id": "S-SCOPE", "level": "info", "code": "SCOPE", "text": "하중 2개를 설계안 2개에 비교했습니다.",
                                       "refs": {"cells": [], "pairs": []}},
                                      {"id": "S-BEST", "level": "good", "code": "BEST", "text": "D2 가 유리합니다.",
-                                      "refs": {"cells": [f"{loads[0]}:{designs[1]}"], "pairs": []}}],
-                       "limit": "전 노드 등가하중 선형 정적 비교입니다."},
+                                      "refs": {"cells": [[loads[0], designs[1]]], "pairs": []}}],
+                       "limit": {"id": "S-LIMIT", "level": "muted", "code": "LIMIT_FULL",
+                                 "text": "전 노드 등가하중 선형 정적 비교입니다.", "refs": {"cells": [], "pairs": []}}},
            "thresholds": {"sig_pct": 5.0, "pair_fields_max": 4}, "cut": {"loads": [], "designs": []},
            "stats": {"n_factorizations": 2, "n_solves": 4, "seconds": 1.0}, "warnings": []}
     doc.update(over)
@@ -80,7 +81,7 @@ def _arrays(loads=("L1", "L2"), designs=("D1", "D2")):
             U[k, d] = (k + 1) * (d + 1) * 0.5
     out = {"grid_F": F, "grid_u": U, "load_id": np.array(loads), "design_id": np.array(designs)}
     for d in designs:
-        out[f"outline_{d}"] = np.array([[0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 1.0, 1.0]])
+        out[f"outline_{d}"] = np.array([[[0.0, 0.0], [1.0, 0.0]], [[1.0, 0.0], [1.0, 1.0]]])   # 코어 꼴: 선분 [[ξ0, η0], [ξ1, η1]]
     return out
 
 
@@ -113,7 +114,7 @@ def test_v27_xcompare_get(client, engine, case, esl_root):
               "stats", "inputs"):
         assert d[k] == ref[k], k
     assert [s["code"] for s in d["summary"]["sentences"]] == ["SCOPE", "BEST"] and d["summary"]["limit"]
-    assert d["summary"]["sentences"][1]["refs"]["cells"] == [f"{loads[0]}:{designs[1]}"]
+    assert d["summary"]["sentences"][1]["refs"]["cells"] == [[loads[0], designs[1]]]     # 코어 꼴 [[하중, 설계안]]
     # 일반 사용자(조회)는 같은 프로젝트 안이면 가능
     assert client.get(f"{URL}/{a['id']}/xcompare", headers=H("tok-general")).status_code == 200
     # 다른 프로젝트 사용자 403, 비인증 401
@@ -161,7 +162,7 @@ def test_v28_xcompare_fields(client, engine, case, esl_root):
     assert len(c0["F_n"]) == len(c0["F_xi"]) == len(c0["F_eta"]) == len(c0["u"]) == NX
     assert len(c0["F_n"][0]) == len(c0["u"][0]) == NY
     assert c0["F_n"][0][0] == 10.0 and c0["F_xi"][0][0] == 1.0 and c0["F_eta"][0][0] == -1.0
-    assert c0["pin"] == {"xi": 0.25, "eta": 0.75} and c0["outline"] == [[0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 1.0, 1.0]]
+    assert c0["pin"] == {"xi": 0.25, "eta": 0.75} and c0["outline"] == [[[0.0, 0.0], [1.0, 0.0]], [[1.0, 0.0], [1.0, 1.0]]]
     # range = 요청 칸 공통 최대(|F_n| 최대·u 최대), 칸을 바꾸면 범위도 바뀜
     assert b["range"] == {"F": 20.0, "u": 1.0}
     one = client.get(f, params={"cells": f"{l1}:{d1}"}, headers=R).json()

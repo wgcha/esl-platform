@@ -19548,7 +19548,14 @@
         "additionalProperties": true,
         "properties": {
           "limit": {
-            "title": "Limit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XcompareSentence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sentences": {
             "items": {

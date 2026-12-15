@@ -51,8 +51,8 @@
  "loads": [
   {
    "id": "E20261201A",
-   "label": "꼭지점 S2 · 3 (v001)",
-   "scene_key": "free|2|corner||2|3|",
+   "label": "꼭지점 S2 · 146 (v001)",
+   "scene_key": "free|2|corner||2|146|",
    "design": "D1",
    "verdict": "PASS",
    "cluster": 0,
@@ -61,8 +61,8 @@
   },
   {
    "id": "E20261201B",
-   "label": "면 S5 · 1",
-   "scene_key": "free|5|face||5|1|",
+   "label": "면 S5 · 3",
+   "scene_key": "free|5|face||5|3|",
    "design": "D1",
    "verdict": "CONDITIONAL",
    "cluster": 1,
@@ -71,8 +71,8 @@
   },
   {
    "id": "E20261202C",
-   "label": "꼭지점 S2 · 3 (v002)",
-   "scene_key": "free|2|corner||2|3|",
+   "label": "꼭지점 S2 · 146 (v002)",
+   "scene_key": "free|2|corner||2|146|",
    "design": "D2",
    "verdict": "PASS",
    "cluster": 0,
@@ -106,7 +106,7 @@
    "transfer": null,
    "reaction_rel": 2.4566097862819884e-13,
    "skipped": null,
-   "label": "꼭지점 S2 · 3 (v001)"
+   "label": "꼭지점 S2 · 146 (v001)"
   },
   {
    "load": "E20261201A",
@@ -142,7 +142,7 @@
    },
    "reaction_rel": 2.012230327007508e-13,
    "skipped": null,
-   "label": "꼭지점 S2 · 3 (v001) × v002"
+   "label": "꼭지점 S2 · 146 (v001) × v002"
   },
   {
    "load": "E20261201B",
@@ -169,7 +169,7 @@
    "transfer": null,
    "reaction_rel": 3.4653632420406873e-13,
    "skipped": null,
-   "label": "면 S5 · 1 × v001"
+   "label": "면 S5 · 3 × v001"
   },
   {
    "load": "E20261201B",
@@ -205,7 +205,7 @@
    },
    "reaction_rel": 1.5827116433547746e-13,
    "skipped": null,
-   "label": "면 S5 · 1 × v002"
+   "label": "면 S5 · 3 × v002"
   },
   {
    "load": "E20261202C",
@@ -241,7 +241,7 @@
    },
    "reaction_rel": 2.59251473051066e-13,
    "skipped": null,
-   "label": "꼭지점 S2 · 3 (v002) × v001"
+   "label": "꼭지점 S2 · 146 (v002) × v001"
   },
   {
    "load": "E20261202C",
@@ -268,7 +268,7 @@
    "transfer": null,
    "reaction_rel": 2.819117007775622e-13,
    "skipped": null,
-   "label": "꼭지점 S2 · 3 (v002)"
+   "label": "꼭지점 S2 · 146 (v002)"
   }
  ],
  "rows": [
@@ -322,8 +322,8 @@
  ],
  "own": [
   {
-   "scene_key": "free|2|corner||2|3|",
-   "label": "꼭지점 S2 · 3",
+   "scene_key": "free|2|corner||2|146|",
+   "label": "꼭지점 S2 · 146",
    "cells": [
     {
      "design": "D1",
@@ -490,7 +490,7 @@
     "id": "S-BEST",
     "level": "good",
     "code": "BEST",
-    "text": "v002 이 가장 유리합니다 — 컴플라이언스가 가장 큰 하중(꼭지점 S2 · 3 (v001)) 기준으로 기준보다 컴플라이언스가 16 % 작고, 모든 하중 중 최대 변위는 29 % 작습니다.",
+    "text": "v002 이 가장 유리합니다 — 컴플라이언스가 가장 큰 하중(꼭지점 S2 · 146 (v001)) 기준으로 기준보다 컴플라이언스가 16 % 작고, 모든 하중 중 최대 변위는 29 % 작습니다.",
     "refs": {
      "cells": [
       [
@@ -509,7 +509,7 @@
     "id": "S-OWN",
     "level": "good",
     "code": "OWN_BETTER",
-    "text": "같은 낙하 씬(꼭지점 S2 · 3)의 실제 변형끼리 보면 v002 의 최대 변위가 v001 보다 15 % 작습니다.",
+    "text": "같은 낙하 씬(꼭지점 S2 · 146)의 실제 변형끼리 보면 v002 의 최대 변위가 v001 보다 15 % 작습니다.",
     "refs": {
      "cells": [
       [
@@ -528,7 +528,7 @@
     "id": "S-WLOAD",
     "level": "info",
     "code": "WORST_LOAD",
-    "text": "최대 변위가 가장 큰 하중은 면 S5 · 1 입니다 — 기준 설계안에서 39.7 mm 가 왼쪽 아래 에서 생기고 변형은 뒤틀림 위주입니다. 컴플라이언스로는 꼭지점 S2 · 3 (v001) 가 가장 큽니다.",
+    "text": "최대 변위가 가장 큰 하중은 면 S5 · 3 입니다 — 기준 설계안에서 39.7 mm 가 왼쪽 아래 에서 생기고 변형은 뒤틀림 위주입니다. 컴플라이언스로는 꼭지점 S2 · 146 (v001) 가 가장 큽니다.",
     "refs": {
      "cells": [
       [
@@ -547,7 +547,7 @@
     "id": "S-PAIR",
     "level": "info",
     "code": "PAIR_diff_diff",
-    "text": "꼭지점 S2 · 3 (v001) 와 면 S5 · 1 는 하중 패턴이 다르고(cos 0.36) 변형 모드도 다릅니다(MAC 0.15). 면 S5 · 1 에서 뒤틀림 성분이 늘어납니다. 하중 패턴이 같은 쌍은 1쌍입니다.",
+    "text": "꼭지점 S2 · 146 (v001) 와 면 S5 · 3 는 하중 패턴이 다르고(cos 0.36) 변형 모드도 다릅니다(MAC 0.15). 면 S5 · 3 에서 뒤틀림 성분이 늘어납니다. 하중 패턴이 같은 쌍은 1쌍입니다.",
     "refs": {
      "cells": [
       [
@@ -582,7 +582,7 @@
     "id": "S-TRUST",
     "level": "warn",
     "code": "TRUST_VERDICT",
-    "text": "검증이 확정 PASS 가 아닌 하중 1개(면 S5 · 1)는 결과를 조심해서 보세요.",
+    "text": "검증이 확정 PASS 가 아닌 하중 1개(면 S5 · 3)는 결과를 조심해서 보세요.",
     "refs": {
      "cells": [
       [

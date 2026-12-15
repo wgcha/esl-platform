@@ -20,8 +20,9 @@ export function GridFigure({
   /** 하중: ±range, 변형: 0..range — 비교하는 칸 공통 값(API range) */
   range: number;
   arrows?: { xi: number[][]; eta: number[][] };
-  pin?: { xi: number; eta: number } | null;
-  outline?: number[][];
+  pin?: { xi: number | null; eta: number | null } | null;
+  /** 외곽 선분 [[[ξ0, η0], [ξ1, η1]], …] (정규화 좌표 — 코어 xcompare.fields) */
+  outline?: number[][][];
   label: string;
   testId?: string;
 }) {
@@ -70,10 +71,10 @@ export function GridFigure({
             }),
           )}
         {outline?.map((s, k) => (
-          <line key={`o${k}`} className="xc-outline" x1={s[0] * W} y1={H - s[1] * H} x2={s[2] * W} y2={H - s[3] * H} />
+          <line key={`o${k}`} className="xc-outline" x1={s[0][0] * W} y1={H - s[0][1] * H} x2={s[1][0] * W} y2={H - s[1][1] * H} />
         ))}
         <rect className="outline" x={0.5} y={0.5} width={W - 1} height={H - 1} />
-        {pin && (
+        {pin && pin.xi != null && pin.eta != null && (
           <g className="xc-pin" data-testid="xc-pin">
             <circle cx={pin.xi * W} cy={H - pin.eta * H} r={5} />
             <circle cx={pin.xi * W} cy={H - pin.eta * H} r={1.6} />

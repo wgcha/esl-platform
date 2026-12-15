@@ -1,19 +1,59 @@
-// v0.25.3 F1 — 종합분석 v2 화면(계약 esl_library_analysis_v2.md §10.5 V-0253-32~37)
+// v0.25.3 F1 — 종합분석 v2 화면(계약 esl_library_analysis_v2.md §10.5 V-0253-32~37) + 통합 V-0253-30(목 = 실제 코어 산출물)
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
 import { css, cssGradient, mapFor, srgb, textOn } from "../lib/colormap";
-import { makeXcFields, makeXcompare } from "../mock/xcmock";
+import { makeXcBrief, makeXcFields, makeXcompare } from "../mock/xcmock";
 import { designChoices } from "../pages/library/AnalysisNew";
-import { figTitle, pctText, relToT } from "../pages/library/xcompare/util";
-import type { EntryOut } from "../api/types";
+import { cellKey, cellLabel, defaultPair, figTitle, pctText, refsAllCells, refsToCells, relToT } from "../pages/library/xcompare/util";
+import type { EntryOut, XcompareFieldsOut, XcompareOut } from "../api/types";
 
 afterEach(cleanup);
 const URL_ = "/p/p-body/library/analyses/an-1";
-const xc = () => renderApp(URL_, "power", (s) => s.demoXcompare());
+const xc = (d?: XcompareOut) => renderApp(URL_, "power", (s) => s.demoXcompare(d));
 const doc = makeXcompare();
+const REPO = path.resolve(__dirname, "../../..");
+const FX = path.join(REPO, "tests", "library", "fixtures", "xcompare");
+// fixture: 하중 A·B 는 설계안 D1(v001, 기준), 하중 C 는 D2(v002). 모든 하중에서 D2 가 유리.
+const [LA, LB, LC] = doc.loads.map((l) => l.id);
+const [D1, D2] = doc.designs.map((d) => d.id);
+const cellOf = (l: string, d: string) => doc.cells.find((c) => c.load === l && c.design === d)!;
+const sent = (id: string) => doc.summary.sentences.find((s) => s.id === id)!;
+
+describe("V-0253-30 목 = 실제 코어 산출물(가정 대조)", () => {
+  it("목 fixture = 코어 fixture 바이트 · fields range 규칙 = 코어 fields", () => {
+    for (const n of ["xcompare.json", "xcompare_fields.json"])
+      expect(readFileSync(path.resolve(__dirname, "../mock/fixtures", n), "utf8"), n).toBe(readFileSync(path.join(FX, n), "utf8"));
+    const ex = JSON.parse(readFileSync(path.join(FX, "fields_example.json"), "utf8")) as XcompareFieldsOut;
+    const got = makeXcFields(doc, ex.cells.map((c) => cellKey(c.load, c.design)));
+    expect(got).toEqual(ex);
+  });
+  it("refs = 칸 [하중, 설계안] · 쌍 {kind, …} → 있는 칸 · cluster 0 기반 · rel 비율 · 설계안 id = base_design = cells.design", () => {
+    const keys = new Set(doc.cells.map((c) => cellKey(c.load, c.design)));
+    for (const s of doc.summary.sentences) {
+      for (const c of s.refs.cells) expect(Array.isArray(c) && c.length === 2, s.id).toBe(true);
+      for (const p of s.refs.pairs) expect(["load", "design"]).toContain(p.kind);
+      for (const k of [...refsToCells(doc, s), ...refsAllCells(doc, s)]) expect(keys.has(k), `${s.id} ${k}`).toBe(true);
+    }
+    expect(refsToCells(doc, sent("S-PAIR"))).toEqual([cellKey(LA, D1), cellKey(LB, D1)]);
+    expect(defaultPair(doc)).toEqual({ cells: [cellKey(LA, D1), cellKey(LB, D1)], sentence: "S-PAIR" });
+    expect(Math.min(...doc.loads.map((l) => l.cluster ?? 99))).toBe(0);
+    const c = cellOf(LA, D2);
+    expect(Math.abs(c.rel_C! - (c.C! / cellOf(LA, D1).C! - 1))).toBeLessThan(1e-12);
+    expect(doc.designs.map((d) => d.id)).toContain(doc.base_design);
+    expect(new Set(doc.cells.map((x) => x.design))).toEqual(new Set(doc.designs.map((d) => d.id)));
+    expect(doc.summary.limit?.id).toBe("S-LIMIT");
+    expect(makeXcBrief(doc).headline).toBe(sent("S-BEST").text);
+  });
+  it("라벨: 설계안 = 버전만 · 하중 = 씬 라벨(모델 이름 없음) · 칸 라벨 = 코어 cells[].label", () => {
+    expect(doc.designs.map((d) => d.label)).toEqual(doc.designs.map((d) => d.version));
+    for (const l of doc.loads) for (const d of doc.designs) expect(l.label).not.toContain(d.product ?? "@@");
+    expect(cellLabel(doc, LA, D2)).toBe(cellOf(LA, D2).label);
+    expect(figTitle("하중", "x")).toBe("하중 · x");
+  });
+});
 
 describe("V-0253-32 요약 카드", () => {
   it("문장 순서·수준 띠 = API 글자 그대로, 문장을 누르면 행렬·쌍이 선택됨", async () => {
@@ -22,103 +62,125 @@ describe("V-0253-32 요약 카드", () => {
     const items = within(box).getAllByTestId("xc-sentence");
     expect(items.map((li) => li.textContent)).toEqual(doc.summary.sentences.map((s) => s.text));
     expect(items.map((li) => li.getAttribute("data-level"))).toEqual(doc.summary.sentences.map((s) => s.level));
-    expect(items[1].className).toContain("ok"); // good → 기존 ok 톤
-    expect(items[2].className).toContain("warn");
-    expect(screen.getByTestId("xc-limit").textContent).toBe(doc.summary.limit);
-    // 기본 = S-PAIR 쌍
-    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe("le-1:d-v072,le-2:d-v072"));
-    // S-FLIP 누름 → 그 칸 2개가 쌍으로, 칸 강조
-    fireEvent.click(within(items[2]).getByRole("button"));
-    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe("le-2:d-v074,le-1:d-v073"));
-    const cell = document.querySelector('[data-cell="le-2:d-v074"]') as HTMLElement;
+    const at = (id: string) => items[doc.summary.sentences.findIndex((s) => s.id === id)];
+    expect(at("S-BEST").className).toContain("ok"); // good → 기존 ok 톤
+    expect(at("S-TRUST").className).toContain("warn");
+    expect(screen.getByTestId("xc-limit").textContent).toBe(doc.summary.limit!.text);
+    // 기본 = S-PAIR 쌍(하중 쌍 → 기준 설계안 위)
+    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe(`${LA}:${D1},${LB}:${D1}`));
+    // S-OWN 누름 → 같은 씬의 두 설계안 칸, 칸 강조
+    fireEvent.click(within(at("S-OWN")).getByRole("button"));
+    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe(`${LA}:${D1},${LC}:${D2}`));
+    const cell = document.querySelector(`[data-cell="${LC}:${D2}"]`) as HTMLElement;
     expect(cell.className).toContain("sel");
     expect(cell.className).toContain("hl");
-    // 설계안 쌍 문장(refs.pairs 3부분) → 같은 하중의 두 설계안
-    fireEvent.click(within(items[5]).getByRole("button"));
-    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe("le-2:d-v072,le-2:d-v074"));
+    // S-BEST → 같은 하중의 두 설계안
+    fireEvent.click(within(at("S-BEST")).getByRole("button"));
+    await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe(`${LA}:${D1},${LA}:${D2}`));
   });
 });
 
 describe("V-0253-33 행렬", () => {
-  it("토글 C ↔ umax · ● 위치 · 칸 색 방향 · 비운 칸 사유", async () => {
+  it("토글 C ↔ umax · ● 위치 · 칸 색 방향 · 라벨", async () => {
     xc();
     const m = await screen.findByTestId("xc-matrix");
     const cell = (l: string, d: string) => m.querySelector(`[data-cell="${l}:${d}"]`) as HTMLElement;
-    // C: 하중 le-1 의 best = v073, le-2 의 best = v074
-    expect(cell("le-1", "d-v073").getAttribute("data-best")).toBe("true");
-    expect(cell("le-2", "d-v074").getAttribute("data-best")).toBe("true");
-    expect(m.querySelectorAll('[data-best="true"]').length).toBe(4);
-    // 기준 열은 "기준", 개선 칸은 − 부호 · 파랑 쪽(t<0.5), 악화는 + · 빨강 쪽
-    expect(cell("le-1", "d-v072").textContent).toContain("기준");
-    const imp = cell("le-1", "d-v073");
-    expect(imp.textContent).toContain("−28%");
+    // 머리 = 설계안 라벨(버전), 행 = 하중 라벨
+    for (const d of doc.designs) expect(m.querySelector(`th[data-design="${d.id}"]`)!.textContent).toContain(d.label);
+    for (const l of doc.loads) expect(m.querySelector(`tr[data-load="${l.id}"] .xc-load-name`)!.textContent).toBe(l.label);
+    expect(m.querySelector(`tr[data-load="${LA}"]`)!.textContent).toContain("패턴 묶음 C1"); // cluster 0 기반
+    // C: 모든 하중의 best = D2
+    for (const l of [LA, LB, LC]) expect(cell(l, D2).getAttribute("data-best")).toBe("true");
+    expect(m.querySelectorAll('[data-best="true"]').length).toBe(doc.loads.length);
+    // 기준 열은 "기준", 개선 칸 = − 부호 · 파랑 쪽(t<0.5)
+    expect(cell(LA, D1).textContent).toContain("기준");
+    const imp = cell(LA, D2);
+    const c = cellOf(LA, D2);
+    expect(imp.textContent).toContain(pctText(c.rel_C));
+    expect(pctText(c.rel_C)).toBe("−16%");
     expect(Number(imp.getAttribute("data-t"))).toBeLessThan(0.5);
-    expect(imp.style.background.replace(/ /g, "")).toBe(css(mapFor("div"), relToT(doc.cells.find((c) => c.load === "le-1" && c.design === "d-v073")!.rel_C!)));
-    const worse = cell("le-3", "d-v074");
-    expect(worse.textContent).toContain("+4%");
-    expect(Number(worse.getAttribute("data-t"))).toBeGreaterThan(0.5);
-    // 글자 색 = textOn
-    const bg = srgb(mapFor("div"), relToT(doc.cells.find((c) => c.load === "le-1" && c.design === "d-v073")!.rel_C!));
+    expect(imp.style.background.replace(/ /g, "")).toBe(css(mapFor("div"), relToT(c.rel_C!)));
+    const bg = srgb(mapFor("div"), relToT(c.rel_C!));
     expect(imp.style.color.replace(/ /g, "")).toBe(textOn(bg));
-    // 비운 칸
-    const empty = cell("le-4", "d-v073");
-    expect(empty.getAttribute("data-empty")).toBe("true");
-    expect(empty.getAttribute("title")).toBe("모델 크기가 달라 같은 하중을 줄 수 없어 비웠습니다 (XC_SIZE_MISMATCH)");
-    expect(empty.textContent).toContain("크기 달라 제외");
-    expect(empty.textContent).not.toContain("XC_");
+    expect(imp.getAttribute("title")).toContain(c.label!); // 툴팁 = 칸 라벨 · 종류 · 모드 · 구역(코어 낱말)
+    expect(imp.getAttribute("title")).toContain(c.mode!.label);
     // 최악 하중 기준 줄
     expect(within(screen.getByTestId("xc-worst-row")).getByText("최악 하중 기준")).toBeTruthy();
-    // 토글: umax 로 — ● 가 le-2 에서 v074 (umax 2.0)
+    // 토글: umax
     fireEvent.click(screen.getByRole("button", { name: "변형 umax" }));
     expect(m.getAttribute("data-metric")).toBe("u");
-    expect(cell("le-2", "d-v074").getAttribute("data-best")).toBe("true");
-    expect(cell("le-1", "d-v073").textContent).toContain("−22%");
+    expect(cell(LB, D2).getAttribute("data-best")).toBe("true");
+    expect(cell(LA, D2).textContent).toContain(pctText(c.rel_u));
     fireEvent.click(screen.getByRole("button", { name: "강성 C" }));
     expect(m.getAttribute("data-metric")).toBe("C");
+  });
+  it("악화 칸 = + · 빨강 쪽 · 비운 칸 사유(코어 문서를 고쳐 끼움)", async () => {
+    const d = makeXcompare();
+    const w = d.cells.find((x) => x.load === LC && x.design === D2)!;
+    w.rel_C = 0.04;
+    const e = d.cells.find((x) => x.load === LB && x.design === D2)!;
+    Object.assign(e, { C: null, umax: null, rel_C: null, rel_u: null, mode: null, umax_at: null, skipped: { code: "XC_SIZE_MISMATCH", text: "크기(인치)가 다른 모델이라 같은 하중을 주지 않음" } });
+    xc(d);
+    const m = await screen.findByTestId("xc-matrix");
+    const cell = (l: string, dd: string) => m.querySelector(`[data-cell="${l}:${dd}"]`) as HTMLElement;
+    expect(cell(LC, D2).textContent).toContain("+4%");
+    expect(Number(cell(LC, D2).getAttribute("data-t"))).toBeGreaterThan(0.5);
+    const empty = cell(LB, D2);
+    expect(empty.getAttribute("data-empty")).toBe("true");
+    expect(empty.getAttribute("title")).toBe(`${e.label} — 크기(인치)가 다른 모델이라 같은 하중을 주지 않음 (XC_SIZE_MISMATCH)`);
+    expect(empty.textContent).toContain("크기 달라 제외");
+    expect(empty.textContent).not.toContain("XC_");
   });
   it("칸 2개를 눌러 쌍을 고름(세 번째 누름 = 앞 칸 교체)", async () => {
     xc();
     const m = await screen.findByTestId("xc-matrix");
     const pair = () => screen.getByTestId("xc-pair").getAttribute("data-cells");
     const click = (k: string) => fireEvent.click(m.querySelector(`[data-cell="${k}"]`)!);
-    click("le-1:d-v073");
-    click("le-3:d-v073");
-    await waitFor(() => expect(pair()).toBe("le-1:d-v073,le-3:d-v073"));
-    click("le-2:d-v074");
-    await waitFor(() => expect(pair()).toBe("le-3:d-v073,le-2:d-v074"));
-    click("le-4:d-v073"); // 비운 칸은 눌러도 선택 안 됨 — (현재는 선택은 되나 fields 404)
+    click(`${LA}:${D2}`); // 기본 쌍(A·B on D1)에 더함 → 앞 칸 교체
+    await waitFor(() => expect(pair()).toBe(`${LB}:${D1},${LA}:${D2}`));
+    click(`${LC}:${D2}`);
+    await waitFor(() => expect(pair()).toBe(`${LA}:${D2},${LC}:${D2}`));
   });
 });
 
 describe("V-0253-34 쌍 그림", () => {
-  it("두 칸 같은 색 범위 · 범례 방향 · 색 = colormap 역할", async () => {
+  it("두 칸 같은 색 범위 · 범례 방향 · 색 = colormap 역할 · 그림 제목 = 칸 라벨", async () => {
     xc();
     await screen.findByTestId("xc-matrix");
     const loads = await screen.findAllByTestId("xc-fig-load");
     const disps = await screen.findAllByTestId("xc-fig-disp");
     expect(loads).toHaveLength(2);
     expect(disps).toHaveLength(2);
-    const want = makeXcFields(doc, ["le-1:d-v072", "le-2:d-v072"]);
+    const want = makeXcFields(doc, [`${LA}:${D1}`, `${LB}:${D1}`]);
     expect(loads[0].getAttribute("data-range")).toBe(loads[1].getAttribute("data-range"));
     expect(Number(loads[0].getAttribute("data-range"))).toBeCloseTo(want.range.F, 6);
     expect(disps[0].getAttribute("data-range")).toBe(disps[1].getAttribute("data-range"));
     expect(Number(disps[0].getAttribute("data-range"))).toBeCloseTo(want.range.u, 6);
     expect(loads[0].getAttribute("data-role")).toBe("div");
     expect(disps[0].getAttribute("data-role")).toBe("seq");
+    expect(loads[0].querySelector("figcaption")!.textContent).toBe(figTitle("하중", cellOf(LA, D1).label!));
+    expect(disps[1].querySelector("figcaption")!.textContent).toBe(figTitle("변형", cellOf(LB, D1).label!));
+    // 외곽선 = 코어 outline 선분 수
+    expect(loads[0].querySelectorAll("line.xc-outline").length).toBe(want.cells[0].outline.length);
     // 그림 칸 색 = 역할 지도 (변형 최댓값 칸 = seq t=1 = 높음)
-    const fills = [...disps[0].querySelectorAll("svg > rect:not(.outline)")].map((r) => r.getAttribute("fill"));
+    const top = want.cells.findIndex((c) => Math.max(...c.u.flat()) === want.range.u);
+    const fills = [...disps[top].querySelectorAll("svg > rect:not(.outline)")].map((r) => r.getAttribute("fill"));
     expect(fills).toContain(css(mapFor("seq"), 1) as string);
     const seq = mapFor("seq");
     const [r1, , b1] = srgb(seq, 1);
     expect(r1).toBeGreaterThan(b1); // 높음 = 빨강
-    // 범례: 띠 = cssGradient(역할), 하중 범례는 −R 파랑 → +R 빨강
     expect((screen.getByTestId("xc-ramp-disp") as HTMLElement).style.background.replace(/ /g, "")).toBe(cssGradient(mapFor("seq")).replace(/ /g, ""));
     expect((screen.getByTestId("xc-ramp-load") as HTMLElement).style.background.replace(/ /g, "")).toBe(cssGradient(mapFor("div")).replace(/ /g, ""));
     expect(screen.getByTestId("xc-legend-disp").textContent).toContain("높음 = 빨강");
+    expect(screen.getByTestId("xc-legend-disp").textContent).toContain(doc.inputs.units_label!);
     expect(screen.getAllByTestId("xc-pin").length).toBe(2);
-    // 값 4개 + 쌍 문장
-    expect(screen.getByTestId("xc-v-cos").textContent).toBe("0.92");
-    expect(screen.getByTestId("xc-pair-sentence").textContent).toBe(doc.summary.sentences.find((s) => s.id === "S-PAIR")!.text);
+    // 값 4개 + 쌍 문장 + 판정 낱말
+    const pl = doc.pairs_load.find((p) => p.a === LA && p.b === LB)!;
+    expect(screen.getByTestId("xc-v-cos").textContent).toBe(pl.cos!.toFixed(2));
+    expect(screen.getByTestId("xc-v-mac").textContent).toBe(pl.mac!.toFixed(2));
+    expect(screen.getByTestId("xc-values").textContent).toContain("다름");
+    expect(screen.getByTestId("xc-v-mode").textContent).toBe(`${cellOf(LA, D1).mode!.label} → ${cellOf(LB, D1).mode!.label}`);
+    expect(screen.getByTestId("xc-pair-sentence").textContent).toBe(sent("S-PAIR").text);
   });
   it("정적: xcompare 소스에 색 리터럴 없음(lint)", () => {
     const dirs = [path.resolve(__dirname, "../pages/library/xcompare")];
@@ -177,13 +239,14 @@ describe("V-0253-37 접힘·주 버튼·API", () => {
   it("기준 설계안 선택은 모델 버전이 2개 이상일 때만", () => {
     const e = (id: string, v: string) => ({ id, model: { name: "M", version: v }, scene: {} }) as unknown as EntryOut;
     expect(designChoices([e("a", "v1"), e("b", "v1")])).toEqual([]);
-    expect(designChoices([e("a", "v1"), e("b", "v2"), e("c", "v2")]).map((d) => d.id)).toEqual(["a", "b"]);
+    expect(designChoices([e("a", "v1"), e("b", "v2"), e("c", "v2")])).toEqual([{ id: "a", label: "v1" }, { id: "b", label: "v2" }]); // 모델 1개 = 버전만
+    const e2 = (id: string, n: string, v: string) => ({ id, model: { name: n, version: v }, scene: {} }) as unknown as EntryOut;
+    expect(designChoices([e2("a", "M", "v1"), e2("b", "N", "v1")]).map((d) => d.label)).toEqual(["M · v1", "N · v1"]);
   });
   it("표시 서식", () => {
     expect(pctText(-0.123)).toBe("−12%");
     expect(pctText(0.004)).toBe("<1%");
     expect(pctText(null)).toBe("–");
-    expect(figTitle("하중", "M · v072 · 꼭지점", "M · v072")).toBe("하중 · M · v072 · 꼭지점");
-    expect(figTitle("변형", "꼭지점 FRB", "M · v074")).toBe("변형 · 꼭지점 FRB · M · v074");
+    expect(figTitle("변형", "꼭지점 S3 · 146 × v074")).toBe("변형 · 꼭지점 S3 · 146 × v074");
   });
 });

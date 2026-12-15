@@ -1,5 +1,5 @@
 // 종합분석 v2 화면 공용 도우미(계약 esl_library_analysis_v2.md §7.4). 문장·판정 낱말은 만들지 않는다 — API 문자열을 그대로 쓴다.
-import type { XcompareCell, XcompareOut, XcomparePairDesign, XcomparePairLoad, XcompareSentence } from "../../../api/types";
+import type { XcompareCell, XcompareOut, XcomparePairDesign, XcomparePairLoad, XcompareRefPair, XcompareSentence } from "../../../api/types";
 
 export type Metric = "C" | "u";
 export const cellKey = (load: string, design: string) => `${load}:${design}`;
@@ -25,29 +25,24 @@ export interface PairSel {
   cells: string[];
 }
 
-/** 문장 refs → 쌍 비교에 올릴 칸 키 ≤ 2개. cells 가 2개 이상이면 앞 둘, 아니면 pairs 에서 유도(하중 쌍 = 기준 설계안 위, 설계안 쌍 = 같은 하중) */
+/** 문장 refs(코어: cells = [[하중, 설계안]], pairs = {kind: load, a, b} | {kind: design, load, a, b}) → 칸 키 목록 */
+const refCellKeys = (s: XcompareSentence) => (s.refs?.cells ?? []).map(([l, d]) => cellKey(l, d));
+function pairCellKeys(doc: XcompareOut, p: XcompareRefPair): string[] {
+  if (p.kind === "load") return [cellKey(p.a, doc.base_design ?? ""), cellKey(p.b, doc.base_design ?? "")];
+  return [cellKey(p.load, p.a), cellKey(p.load, p.b)];
+}
+
+/** 문장 refs → 쌍 비교에 올릴 칸 키 ≤ 2개. 쌍(pairs)이 있으면 그 쌍(하중 쌍 = 기준 설계안 위, 설계안 쌍 = 같은 하중), 없으면 cells 앞 둘 */
 export function refsToCells(doc: XcompareOut, s: XcompareSentence): string[] {
-  const cs = s.refs?.cells ?? [];
-  if (cs.length >= 2) return cs.slice(0, 2);
-  for (const p of s.refs?.pairs ?? []) {
-    const parts = p.split(":");
-    if (parts.length === 2) return [cellKey(parts[0], doc.base_design), cellKey(parts[1], doc.base_design)];
-    if (parts.length === 3) return [cellKey(parts[0], parts[1]), cellKey(parts[0], parts[2])];
-  }
-  return cs.slice(0, 1);
+  const ps = s.refs?.pairs ?? [];
+  if (ps.length) return pairCellKeys(doc, ps[0]);
+  return refCellKeys(s).slice(0, 2);
 }
 
 /** 문장 refs 가 가리키는 모든 칸(행렬에서 연하게 표시) */
 export function refsAllCells(doc: XcompareOut, s: XcompareSentence): string[] {
-  const out = new Set<string>(s.refs?.cells ?? []);
-  for (const p of s.refs?.pairs ?? []) {
-    const parts = p.split(":");
-    if (parts.length === 2) parts.forEach((l) => out.add(cellKey(l, doc.base_design)));
-    if (parts.length === 3) {
-      out.add(cellKey(parts[0], parts[1]));
-      out.add(cellKey(parts[0], parts[2]));
-    }
-  }
+  const out = new Set<string>(refCellKeys(s));
+  for (const p of s.refs?.pairs ?? []) pairCellKeys(doc, p).forEach((k) => out.add(k));
   return [...out];
 }
 
@@ -59,7 +54,7 @@ export function defaultPair(doc: XcompareOut): { cells: string[]; sentence: stri
     const c = refsToCells(doc, s);
     if (c.length >= 2) return { cells: c, sentence: s.id };
   }
-  const base = doc.base_design;
+  const base = doc.base_design ?? "";
   const cells = doc.loads.slice(0, 2).map((l) => cellKey(l.id, base));
   return { cells, sentence: null };
 }
@@ -76,16 +71,13 @@ export function pairDesignOf(doc: XcompareOut, load: string, a: string, b: strin
   return doc.pairs_design.find((p) => p.load === load && ((p.a === a && p.b === b) || (p.a === b && p.b === a)));
 }
 
-/** 고른 두 칸에 해당하는 문장 1개(refs 의 칸 또는 쌍이 같은 것) */
+/** 고른 두 칸에 해당하는 문장 1개 — 쌍(refs.pairs)으로 그 두 칸을 가리키는 문장(하중 쌍·설계안 쌍 비교 문장)을 먼저, 없으면 칸 2개가 같은 문장 */
 export function sentenceForPair(doc: XcompareOut, keys: string[]): XcompareSentence | undefined {
   if (keys.length < 2) return undefined;
   const want = new Set(keys);
-  return doc.summary.sentences.find((s) => {
-    const cs = s.refs?.cells ?? [];
-    if (cs.length >= 2 && cs.every((k) => want.has(k)) && keys.every((k) => cs.includes(k))) return true;
-    const derived = refsToCells(doc, s);
-    return derived.length === 2 && derived.every((k) => want.has(k)) && s.id !== "S-LIMIT";
-  });
+  const same = (ks: string[]) => ks.length === 2 && ks.every((k) => want.has(k));
+  const ss = doc.summary.sentences;
+  return ss.find((s) => (s.refs?.pairs ?? []).some((p) => same(pairCellKeys(doc, p)))) ?? ss.find((s) => same(refsToCells(doc, s)));
 }
 
 /** 비운 칸 사유 코드 → 칸 안 짧은 문구(코어 자원의 REASON_* 는 문장이라 칸에 안 맞음 — 칸용 문구는 여기 한 곳). 모르는 코드 = "제외" */
@@ -99,7 +91,21 @@ export const SKIP_SHORT: Record<string, string> = {
 };
 export const skipShort = (code: string | undefined | null) => (code ? SKIP_SHORT[code] ?? "제외" : "");
 
-/** 그림 제목 — 설계안 라벨이 하중 라벨에 이미 들어 있으면(앞부분 겹침) 생략 */
-export function figTitle(kindLabel: string, loadLabel: string, designLabel: string): string {
-  return designLabel && !loadLabel.includes(designLabel) ? `${kindLabel} · ${loadLabel} · ${designLabel}` : `${kindLabel} · ${loadLabel}`;
+/** 칸 종류(코어 코드) → 표시 낱말 */
+export const KIND_LABEL: Record<string, string> = { own: "낙하 그대로", same_load: "같은 하중" };
+/** 판정 코드(코어 verdict) → 표시 낱말(계약 §6.2 같음·비슷·다름) */
+export const VERDICT_WORD: Record<string, string> = { same: "같음", similar: "비슷", diff: "다름" };
+
+/** 칸 라벨 = 코어 cells[].label(보고서 그림 제목과 같은 글자). 옛 문서(라벨 없음)는 "하중 × 설계안" */
+export function cellLabel(doc: XcompareOut, load: string, design: string): string {
+  const c = findCell(doc, load, design);
+  if (c?.label) return c.label;
+  const l = doc.loads.find((x) => x.id === load)?.label ?? load;
+  const d = doc.designs.find((x) => x.id === design)?.label ?? design;
+  return `${l} × ${d}`;
+}
+
+/** 그림 제목 = 종류 · 칸 라벨 */
+export function figTitle(kindLabel: string, label: string): string {
+  return `${kindLabel} · ${label}`;
 }

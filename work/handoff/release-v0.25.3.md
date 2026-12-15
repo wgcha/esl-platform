@@ -8,7 +8,10 @@
   칸 라벨 cells[].label(CELL_LABEL). BEST·WORSE·DMODE = "컴플라이언스가 가장 큰 하중", WORST_LOAD = "최대 변위가 가장 큰 하중".
 - [x] 4 `xcompare.mapping_cons_warn` 1e-3(3곳) → warnings MAPPING_CONSERVATION → S-TRUST TRUST_TRANSFER.
 - [x] 5 LIMIT_FULL 에 두께·재료 한계 + designs[].versions ≥ 2 이면 ADD_LIMIT_MERGED.
-- [ ] 2b 프런트 맞춤(refs 배열·객체, limit 객체, warnings 객체, cells.label, mock = 실제 fixture) · check:api · e2e 조임
+- [x] 2b 프런트 = 코어 꼴(refs 배열·객체, limit·warnings 객체, cells.label, outline 선분, mode.label·zone_label, 판정 코드 →
+  낱말), 목 = 실제 fixture(make_fixture.py 가 frontend/src/mock/fixtures/ 로 복사), V-0253-30 프런트 시험, check:api 통과
+  (schemas XcompareSummary.limit = XcompareSentence|None). e2e XCOMPARE = SUCCEEDED·ok(3버전). **발견**: 워커 _lib_report 가
+  xc 를 안 넘겨 보고서가 옛 구성이었음 → xcompare.load 로 넘김.
 - [ ] 6 bundle csv · 7 시험 전체 · 8 스크린샷 · 9 문서
 
 

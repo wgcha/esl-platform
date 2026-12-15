@@ -67,14 +67,20 @@ export const DEFAULT_FORM: AnalysisForm = {
   baseDesign: "",
 };
 
-/** v0.25.3 §7.4: 포함 항목(+설계 대상)의 모델 버전 목록 — 버전마다 첫 항목 ID 가 base_design 값. 2개 미만이면 빈 목록(선택 숨김) */
+/** v0.25.3 §7.4: 포함 항목(+설계 대상)의 모델 버전 목록 — 버전마다 첫 항목 ID 가 base_design 값. 2개 미만이면 빈 목록(선택 숨김).
+ *  라벨 = 코어 설계안 라벨 규칙과 같게: 버전만, 모델 이름이 둘 이상일 때만 "모델 · 버전" */
 export function designChoices(matched: EntryOut[], target?: EntryOut): { id: string; label: string }[] {
-  const m = new Map<string, { id: string; label: string }>();
+  const m = new Map<string, EntryOut>();
   for (const e of [...(target ? [target] : []), ...matched]) {
     const k = `${e.model.name ?? "?"}|${e.model.version ?? ""}`;
-    if (!m.has(k)) m.set(k, { id: e.id, label: `${e.model.name ?? "?"}${e.model.version ? ` · ${e.model.version}` : ""}` });
+    if (!m.has(k)) m.set(k, e);
   }
-  return m.size >= 2 ? [...m.values()] : [];
+  if (m.size < 2) return [];
+  const multi = new Set([...m.values()].map((e) => e.model.name ?? "?")).size > 1;
+  return [...m.values()].map((e) => ({
+    id: e.id,
+    label: e.model.version ? (multi ? `${e.model.name ?? "?"} · ${e.model.version}` : e.model.version) : (e.model.name ?? "?"),
+  }));
 }
 
 /** 폼 → filters(키마다 목록, 빈 키는 보내지 않음 = 전체) */

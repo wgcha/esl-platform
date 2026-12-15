@@ -878,7 +878,7 @@ def _xc_pairs(xdoc: dict, xarr) -> str:
                      f"MAC {lp['mac']:.2f}" if lp.get("mac") is not None else ""]
         elif a[0] == b[0] and dp and dp.get("mac") is not None:
             vals.append(f"MAC {dp['mac']:.2f}")
-        modes = [((c.get("mode") or {}).get("name")) for c in (ca, cb)]
+        modes = [((c.get("mode") or {}).get("label") or (c.get("mode") or {}).get("name")) for c in (ca, cb)]   # 코어 낱말(굽힘 …)
         vals.append("모드 " + " | ".join(str(m or "—") for m in modes))
 
         def lab(c):                   # 칸 라벨 = 코어가 만든 cells[].label(화면 그림 제목과 같은 글자)

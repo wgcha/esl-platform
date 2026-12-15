@@ -1245,7 +1245,7 @@ class XcompareSentence(_XcDoc):
 
 class XcompareSummary(_XcDoc):
     sentences: list[XcompareSentence] = Field(default_factory=list)
-    limit: Any = None
+    limit: XcompareSentence | None = None          # S-LIMIT 한계 문장 객체(목록 밖, 항상) — 건너뜀·실패 문서는 null
 
 
 class XcompareOut(_XcDoc):
