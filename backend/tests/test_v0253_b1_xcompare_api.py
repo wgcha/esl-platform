@@ -283,27 +283,60 @@ def test_v30_register_reads_file_and_api_exposes(client, engine, case, esl_root)
 
 # ---------------------------------------------------------------- V-0253-31 작업 params xcompare_env = 강성 스터디 스냅샷의 같은 값
 def test_v31_xcompare_env_matches_study_snapshot(client, engine, case, esl_root, app_ctx):
+    import sqlalchemy as sa
     from esl_platform.api.services import doe
     from esl_platform.api.services import library as lib_svc
 
     a, _, _ = _seed(client, engine, case, esl_root, write=False)
     with engine.connect() as conn:
-        params = conn.execute(__import__("sqlalchemy").text("select params from jobs where id=:i"),
-                              {"i": a["job"]["id"]}).scalar_one()
+        params = conn.execute(sa.text("select params from jobs where id=:i"), {"i": a["job"]["id"]}).scalar_one()
     env = params["xcompare_env"]
-    snap = doe._snapshot_cfg(app_ctx)                           # 강성 스터디 doe.cfg
+    snap = doe._snapshot_cfg(app_ctx)                           # 강성 스터디 doe.cfg 스냅샷
     c = doe.cfg(app_ctx)
-    assert env["solver"] == json.loads(json.dumps(snap["opt_run"]["solver"]))
-    assert env["opt_run"]["mode"] == json.loads(json.dumps(snap["opt_run"]["mode"]))
-    assert env["solve"] == {"reaction_warn": snap["bead_doe"]["solve"]["reaction_warn"]}
-    assert env["rank"]["eval_region"] == doe.rank_snapshot(c)["eval_region"]
-    assert env["load_transfer"] == json.loads(json.dumps(doe.resolve_load_transfer(
-        c, type("B", (), {"load_transfer": None, "cell_size_mm": None, "scenario": "select", "model_fields_set": set()})())))
-    assert env == json.loads(json.dumps(lib_svc.xcompare_env(app_ctx)))
-    # 설정에서 읽은 값이라 xcompare 설정 블록에 복제하지 않는다(§8.1) — 작업 params 의 library 설정에도 그 키가 없어야 하는 값
-    lib_cfg = app_ctx.config.library or {}
-    for k in ("solver", "solve", "rank", "load_transfer", "opt_run"):
-        assert k not in (lib_cfg.get("xcompare") or {}), k
-    # 솔버 값이 바뀌면 env 도 바뀐다(하드코딩 아님)
-    changed = copy.deepcopy(app_ctx.settings.opt_run.model_dump())
-    assert env["solver"]["drill_factor"] == changed["solver"]["drill_factor"]
+    j = lambda x: json.loads(json.dumps(x))
+    assert env["solver"] == j(snap["opt_run"]["solver"]) and env["mode"] == j(snap["opt_run"]["mode"])
+    assert env["reaction_warn"] == snap["bead_doe"]["solve"]["reaction_warn"]
+    assert env["eval_region"] == doe.rank_snapshot(c)["eval_region"]
+    body = type("B", (), {"load_transfer": None, "cell_size_mm": None, "scenario": "select", "model_fields_set": set()})()
+    assert env["load_transfer"] == j(doe.resolve_load_transfer(c, body))
+    ft = snap["bead_doe"]["select"]["step_graph"]["fixed_transfer"]
+    assert env["frame"] == {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
+                            "frame_resid_mm": ft["frame_resid_mm"],
+                            "hole_min_perimeter_mm": snap["opt_run"]["keepout"]["hole_min_perimeter_mm"]}
+    assert env == j(lib_svc.xcompare_env(app_ctx))
+    # 같은 값을 xcompare 설정 블록에 복제하지 않는다(§8.1, V-0253-19)
+    xc_cfg = (app_ctx.config.library or {}).get("xcompare") or {}
+    for k in ("solver", "solve", "reaction_warn", "eval_region", "rank", "load_transfer", "mode", "opt_run", "frame"):
+        assert k not in xc_cfg, k
+    # 설정에서 읽은 값(하드코딩 아님): 설정 드릴 계수와 같다
+    assert env["solver"]["drill_factor"] == app_ctx.settings.opt_run.solver.drill_factor
+
+
+# ---------------------------------------------------------------- V-0253-30(fixture 절반) 코어가 만든 예시 문서 = 응답·요약
+def test_v30_core_fixture_roundtrip(client, engine, case, esl_root):
+    from esl_platform.api.schemas import XcompareOut
+    from esl_test_support import REPO
+    from esl_worker import register
+
+    fx = REPO / "tests" / "library" / "fixtures" / "xcompare"
+    doc = json.loads((fx / "xcompare.json").read_text(encoding="utf-8"))
+    XcompareOut.model_validate(doc)                                       # 코어 키 이름 = 응답 스키마
+    a, _, _ = _seed(client, engine, case, esl_root, write=False)
+    os.makedirs(a["folder_path"], exist_ok=True)
+    for n in ("xcompare.json", "xcompare.npz"):
+        with open(fx / n, "rb") as src, open(os.path.join(a["folder_path"], n), "wb") as dst:
+            dst.write(src.read())
+    got = client.get(f"{URL}/{a['id']}/xcompare", headers=R).json()
+    for k in ("designs", "loads", "cells", "rows", "cols", "pairs_load", "pairs_design", "thresholds", "inputs"):
+        assert got[k] == doc[k], k
+    assert [s["id"] for s in got["summary"]["sentences"]] == [s["id"] for s in doc["summary"]["sentences"]]
+    assert got["summary"]["limit"] == doc["summary"]["limit"]
+    # fields: 코어가 쓴 npz 로 예시 응답(fields_example.json)과 같은 모양
+    ex = json.loads((fx / "fields_example.json").read_text(encoding="utf-8"))
+    cells = ",".join(f"{c['load']}:{c['design']}" for c in ex["cells"])
+    r = client.get(f"{URL}/{a['id']}/xcompare/fields", params={"cells": cells}, headers=R)
+    assert r.status_code == 200, r.text
+    assert r.json() == ex
+    summ = register._analysis_summary(_res(), None, doc)["xcompare"]
+    assert summ["status"] == "ok" and summ["n_loads"] == len(doc["loads"]) and summ["n_designs"] == len(doc["designs"])
+    assert summ["headline"] and summ["headline"] != doc["summary"]["sentences"][0]["text"] or len(doc["summary"]["sentences"]) == 1

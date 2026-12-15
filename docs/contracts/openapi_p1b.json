@@ -209,6 +209,19 @@
       "AnalysisOptions": {
         "additionalProperties": false,
         "properties": {
+          "base_design": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Design"
+          },
           "n_representative": {
             "anyOf": [
               {
@@ -316,6 +329,17 @@
               }
             ],
             "title": "Worst Case"
+          },
+          "xcompare": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xcompare"
           }
         },
         "title": "AnalysisOptions",
@@ -19142,6 +19166,400 @@
         ],
         "title": "WorkerStatus",
         "type": "object"
+      },
+      "XcompareFieldCell": {
+        "properties": {
+          "F_eta": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "F Eta",
+            "type": "array"
+          },
+          "F_n": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "F N",
+            "type": "array"
+          },
+          "F_xi": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "F Xi",
+            "type": "array"
+          },
+          "design": {
+            "title": "Design",
+            "type": "string"
+          },
+          "load": {
+            "title": "Load",
+            "type": "string"
+          },
+          "outline": {
+            "items": {},
+            "title": "Outline",
+            "type": "array"
+          },
+          "pin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XcompareFieldPin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "u": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "U",
+            "type": "array"
+          }
+        },
+        "required": [
+          "load",
+          "design",
+          "F_n",
+          "F_xi",
+          "F_eta",
+          "u"
+        ],
+        "title": "XcompareFieldCell",
+        "type": "object"
+      },
+      "XcompareFieldPin": {
+        "properties": {
+          "eta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta"
+          },
+          "xi": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xi"
+          }
+        },
+        "title": "XcompareFieldPin",
+        "type": "object"
+      },
+      "XcompareFieldsOut": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/XcompareFieldCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "grid": {
+            "$ref": "#/components/schemas/XcompareGrid"
+          },
+          "range": {
+            "$ref": "#/components/schemas/XcompareRange"
+          }
+        },
+        "required": [
+          "grid",
+          "range",
+          "cells"
+        ],
+        "title": "XcompareFieldsOut",
+        "type": "object"
+      },
+      "XcompareGrid": {
+        "properties": {
+          "nx": {
+            "title": "Nx",
+            "type": "integer"
+          },
+          "ny": {
+            "title": "Ny",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nx",
+          "ny"
+        ],
+        "title": "XcompareGrid",
+        "type": "object"
+      },
+      "XcompareOut": {
+        "additionalProperties": true,
+        "properties": {
+          "base_design": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Design"
+          },
+          "cells": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "cols": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Cols",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "cut": {
+            "additionalProperties": true,
+            "title": "Cut",
+            "type": "object"
+          },
+          "designs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Designs",
+            "type": "array"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "title": "Inputs",
+            "type": "object"
+          },
+          "loads": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Loads",
+            "type": "array"
+          },
+          "own": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Own",
+            "type": "array"
+          },
+          "pairs_design": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pairs Design",
+            "type": "array"
+          },
+          "pairs_load": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pairs Load",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XcompareReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "schema": {
+            "title": "Schema",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "skipped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/XcompareSummary"
+          },
+          "thresholds": {
+            "additionalProperties": true,
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {},
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schema",
+          "status"
+        ],
+        "title": "XcompareOut",
+        "type": "object"
+      },
+      "XcompareRange": {
+        "properties": {
+          "F": {
+            "title": "F",
+            "type": "number"
+          },
+          "u": {
+            "title": "U",
+            "type": "number"
+          }
+        },
+        "required": [
+          "F",
+          "u"
+        ],
+        "title": "XcompareRange",
+        "type": "object"
+      },
+      "XcompareReason": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "title": "XcompareReason",
+        "type": "object"
+      },
+      "XcompareSentence": {
+        "additionalProperties": true,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "refs": {
+            "additionalProperties": true,
+            "title": "Refs",
+            "type": "object"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "code",
+          "text"
+        ],
+        "title": "XcompareSentence",
+        "type": "object"
+      },
+      "XcompareSummary": {
+        "additionalProperties": true,
+        "properties": {
+          "limit": {
+            "title": "Limit"
+          },
+          "sentences": {
+            "items": {
+              "$ref": "#/components/schemas/XcompareSentence"
+            },
+            "title": "Sentences",
+            "type": "array"
+          }
+        },
+        "title": "XcompareSummary",
+        "type": "object"
       }
     }
   },
@@ -24142,6 +24560,105 @@
           }
         },
         "summary": "Analysis Report",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/esl/api/library/analyses/{aid}/xcompare": {
+      "get": {
+        "description": "v0.25.3 하중 × 설계안 비교 결과(xcompare.json 그대로). 없음 404 XC_NOT_AVAILABLE, 프로젝트 조회 권한 없음 403.",
+        "operationId": "analysis_xcompare_esl_api_library_analyses__aid__xcompare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XcompareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analysis Xcompare",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/esl/api/library/analyses/{aid}/xcompare/fields": {
+      "get": {
+        "description": "v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_CELL_NOT_FOUND.",
+        "operationId": "analysis_xcompare_fields_esl_api_library_analyses__aid__xcompare_fields_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "<load>:<design>[,…] (≤ pair_fields_max 칸)",
+            "in": "query",
+            "name": "cells",
+            "required": true,
+            "schema": {
+              "description": "<load>:<design>[,…] (≤ pair_fields_max 칸)",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Cells",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XcompareFieldsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analysis Xcompare Fields",
         "tags": [
           "library"
         ]

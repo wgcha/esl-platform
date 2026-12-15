@@ -148,37 +148,54 @@ def test_lib_xcompare_child_failure_writes_stub(tmp_path):
 
 
 def test_lib_xcompare_child_success_path(tmp_path, monkeypatch):
-    """가짜 코어 모듈(run → (doc, arrays))로 정상 경로: json·npz 기록, 진행 콜백 서명 지원, opts 에 기준 설계안·설정 블록 전달."""
+    """코어 xcompare.run 을 가짜로 바꿔 정상 경로: 코어 save 로 json·npz 기록, env·opts 전달(임계·기준 설계안·raw_of·progress)."""
     import numpy as np
+    from esl.library import xcompare as real
 
     seen = {}
 
-    def run(entries, target, opts, env, progress=None):
+    def run(entries, target, opts, env):
         seen.update(entries=entries, target=target, opts=opts, env=env)
-        progress(1, 2)
-        progress(2, 2)
-        doc = core_adapter.xcompare_stub("ok", "", "")
-        doc.pop("reason")
+        env["progress"]("설계안 1/2")
+        assert env["raw_of"]("e1") == "raw-e1"
+        doc = real.empty_doc("ok")
         return doc, {"grid_u": np.zeros((1, 1, 2, 2)), "load_id": np.array(["L"]), "design_id": np.array(["D"])}
 
-    fake = types.SimpleNamespace(run=run)
+    fake = types.SimpleNamespace(run=run, save=real.save, empty_doc=real.empty_doc)
     real_mod = core_adapter._mod
     monkeypatch.setattr(core_adapter, "_mod", lambda n: fake if n == "esl.library.xcompare" else real_mod(n))
     monkeypatch.setattr(core_adapter, "_lib_cfg", lambda c: c)
-    monkeypatch.setattr(core_adapter, "_load_entry", lambda d, ov, raw: ("entry", d, raw))
-    monkeypatch.setattr(core_adapter, "_read_analysis", lambda out: ({"cases": []}, {}))
+    monkeypatch.setattr(core_adapter, "_load_entry",
+                        lambda d, ov, raw: types.SimpleNamespace(raw="raw-" + os.path.basename(d), meta={
+                            "model": {"units_label": "mm"}}))
+    monkeypatch.setattr(core_adapter, "_read_analysis", lambda out: ({"cases": [], "grid": {"nx": 6, "ny": 4}}, {}))
     prog = tmp_path / "p.progress"
     (tmp_path / "out").mkdir()
     (tmp_path / "lib").mkdir()
     out_dir = tmp_path / "out"
     spec = {"stage": "lib_xcompare", "out": str(out_dir), "progress_path": str(prog),
-            "lib": {"cfg": {"xcompare": {"sig_pct": 5.0}}, "lib_root": str(tmp_path / "lib"),
-                    "entries": [{"id": "e1", "dir": "/e1", "overlay": None}], "target": None,
+            "lib": {"cfg": {"xcompare": {"sig_pct": 7.0}}, "lib_root": str(tmp_path / "lib"),
+                    "entries": [{"id": "e1", "dir": "/x/e1", "overlay": None}], "target": None,
                     "options": {"base_design": "e1"}, "analysis_id": "a1", "xcompare_env": {"solver": {"x": 1}}}}
     out = core_adapter.run_library_stage(spec, lambda m: None)
     assert out["status"] == "ok" and out["files"] == ["xcompare.json", "xcompare.npz"]
-    assert seen["entries"] == [("entry", "/e1", True)] and seen["env"] == {"solver": {"x": 1}}
-    assert seen["opts"]["base_design"] == "e1" and seen["opts"]["sig_pct"] == 5.0
-    assert prog.read_text(encoding="utf-8").endswith("설계안 2/2") or prog.read_text(encoding="utf-8").startswith("99")
+    assert seen["env"]["solver"] == {"x": 1} and seen["env"]["units_label"] == "mm"
+    assert seen["opts"]["base_design"] == "e1" and seen["opts"]["source"] == "full" and seen["opts"]["grid"] == {"nx": 6, "ny": 4}
+    assert seen["opts"]["thresholds"]["sig_pct"] == 7.0 and "cos_min" in seen["opts"]["thresholds"]    # 설정 + convergence.cos_min
+    assert prog.read_text(encoding="utf-8") == "50|설계안 1/2"
     assert json.loads((out_dir / "xcompare.json").read_text(encoding="utf-8"))["status"] == "ok"
     assert (out_dir / "xcompare.npz").is_file()
+
+
+def test_fields_adapter_delegates_to_core():
+    """API 그림 자료 = 코어 fields(같은 함수). 없는 칸 = CoreError XC_NOT_AVAILABLE."""
+    import numpy as np
+
+    doc = {"thresholds": {"pair_fields_max": 4}, "cells": [{"load": "L", "design": "D", "umax_at": {"xi": 0.5, "eta": 0.5}}]}
+    arr = {"grid_F": np.ones((1, 1, 3, 2, 3)), "grid_u": np.full((1, 1, 3, 2), 2.0), "load_id": np.array(["L"]),
+           "design_id": np.array(["D"])}
+    out = core_adapter.xcompare_fields(doc, arr, [("L", "D")], 4)
+    assert out["grid"] == {"nx": 3, "ny": 2} and out["range"] == {"F": 1.0, "u": 2.0}
+    with pytest.raises(core_adapter.CoreError) as ei:
+        core_adapter.xcompare_fields(doc, arr, [("L", "X")], 4)
+    assert ei.value.code == "XC_NOT_AVAILABLE"

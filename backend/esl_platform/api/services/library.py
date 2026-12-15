@@ -608,18 +608,25 @@ class _LtBody:
 
 
 def xcompare_env(ctx: AppContext) -> dict[str, Any]:
-    """작업 params ``xcompare_env``(계약 esl_library_analysis_v2.md §8.1): 비교 단계가 **그대로 받는** 값. xcompare 블록에 복제하지 않고
-    강성 스터디 생성이 스냅샷에 넣는 것과 같은 읽기 경로를 쓴다 — 솔버(opt_run.solver = 스터디 doe.cfg.opt_run.solver) · solve.reaction_warn ·
-    rank.eval_region 요약(rank_snapshot) · load_transfer(resolve_load_transfer, 요청 덮어쓰기 없음) · opt_run.mode(스터디 doe.cfg.opt_run.mode)."""
+    """작업 params ``xcompare_env``(계약 esl_library_analysis_v2.md §8.1, 모양 = esl.library.xcompare.run 의 env): 비교 단계가 **그대로
+    받는** 값. xcompare 블록에 복제하지 않고 강성 스터디 생성이 스냅샷에 넣는 것과 같은 읽기 경로를 쓴다 —
+    solver(= 스터디 doe.cfg.opt_run.solver) · reaction_warn(solve.reaction_warn) · eval_region(rank_snapshot) ·
+    load_transfer(resolve_load_transfer, 요청 덮어쓰기 없음) · mode(opt_run.mode) · frame(select.step_graph.fixed_transfer 의
+    frame_* + opt_run.keepout.hole_min_perimeter_mm). raw_of·progress·units_label 은 워커가 실행 때 채운다."""
     from . import doe
 
     c = doe.cfg(ctx)
     oc = opt_settings(ctx.settings)
-    return {"solver": copy.deepcopy(oc["solver"]),
-            "solve": {"reaction_warn": float(c["solve"]["reaction_warn"])},
-            "rank": {"eval_region": copy.deepcopy(doe.rank_snapshot(c)["eval_region"])},
-            "load_transfer": _jsonable(doe.resolve_load_transfer(c, _LtBody())),
-            "opt_run": {"mode": copy.deepcopy(oc["mode"])}}
+    ft = c["select"]["step_graph"]["fixed_transfer"]
+    return _jsonable({
+        "solver": copy.deepcopy(oc["solver"]),
+        "reaction_warn": float(c["solve"]["reaction_warn"]),
+        "eval_region": copy.deepcopy(doe.rank_snapshot(c)["eval_region"]),
+        "load_transfer": doe.resolve_load_transfer(c, _LtBody()),
+        "mode": copy.deepcopy(oc["mode"]),
+        "frame": {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
+                  "frame_resid_mm": ft["frame_resid_mm"],
+                  "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])}})
 
 
 def analysis_out(ctx: AppContext, conn, a: dict[str, Any], principal: Principal | None = None,
@@ -872,8 +879,8 @@ def _parse_xc_cells(raw: str, limit: int) -> list[tuple[str, str]]:
 
 def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal | None = None) -> dict[str, Any]:
     """GET …/xcompare/fields?cells=<load>:<design>[,…] — xcompare.npz 의 칸별 격자 값(그림용). range = 요청 칸 공통 최대.
-
-    npz 키(§7.1): grid_F (K, D, nx, ny, 3 = 국부 ξ·η·n 성분) · grid_u (K, D, nx, ny) · load_id · design_id · outline_<d>."""
+    값 만들기는 코어 ``esl.library.xcompare.fields``(npz 키 §7.1: grid_F (K, D, nx, ny, 3 = 국부 ξ·η·n) · grid_u · load_id ·
+    design_id · outline_<d>) — 여기는 권한·경로 보호·칸 검사만."""
     import numpy as np
 
     doc = xcompare_doc(ctx, aid, principal)
@@ -885,32 +892,20 @@ def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal 
     if not os.path.isfile(path):
         raise _xc_unavailable()
     index = {(c.get("load"), c.get("design")): c for c in doc.get("cells") or []}
+    for load, design in want:
+        meta = index.get((load, design))
+        if meta is None or meta.get("skipped"):
+            raise not_found("XC_CELL_NOT_FOUND", f"비교 칸이 없거나 비어 있습니다: {load}:{design}")
     try:
-        z = np.load(path, allow_pickle=False)
-    except (OSError, ValueError) as exc:
+        with np.load(path, allow_pickle=False) as z:
+            arrays = {k: z[k] for k in z.files}
+        return core_adapter.xcompare_fields(doc, arrays, want, limit)
+    except core_adapter.CoreError as exc:
+        if exc.code == "XC_NOT_AVAILABLE":
+            raise not_found("XC_CELL_NOT_FOUND", exc.message) from None
+        raise _core_error(exc) from None
+    except (OSError, ValueError, KeyError) as exc:
         raise DomainError("XC_FILE_INVALID", f"xcompare.npz 를 읽을 수 없습니다: {exc}", status=500) from None
-    with z:
-        names = set(z.files)
-        loads = [str(x) for x in z["load_id"]]
-        designs = [str(x) for x in z["design_id"]]
-        F, U = z["grid_F"], z["grid_u"]
-        nx, ny = int(F.shape[2]), int(F.shape[3])
-        out, fmax, umax = [], 0.0, 0.0
-        for load, design in want:
-            meta = index.get((load, design))
-            if meta is None or meta.get("skipped") or load not in loads or design not in designs:
-                raise not_found("XC_CELL_NOT_FOUND", f"비교 칸이 없거나 비어 있습니다: {load}:{design}")
-            k, d = loads.index(load), designs.index(design)
-            f, u = np.nan_to_num(F[k, d]), np.nan_to_num(U[k, d])
-            fmax = max(fmax, float(np.max(np.abs(f[..., 2]))) if f.size else 0.0)
-            umax = max(umax, float(np.max(u)) if u.size else 0.0)
-            at = meta.get("umax_at") or {}
-            okey = f"outline_{design}"
-            out.append({"load": load, "design": design, "F_xi": f[..., 0].tolist(), "F_eta": f[..., 1].tolist(),
-                        "F_n": f[..., 2].tolist(), "u": u.tolist(),
-                        "pin": {"xi": at.get("xi"), "eta": at.get("eta")} if at else None,
-                        "outline": z[okey].tolist() if okey in names else []})
-    return {"grid": {"nx": nx, "ny": ny}, "range": {"F": fmax, "u": umax}, "cells": out}
 
 
 # ================================================================ v0.24.4 P3: 하중 출처 판정(묶음) — esl_jig_case.md §9·esl_validate_sources.md §12.2
