@@ -56,3 +56,21 @@ convergence:                         # 설계 버전 비교(ESLSO 수렴 판정,
   rep_same: true                     # 같은 k 재군집·매칭 후 짝 medoid cos ≥ cos_min 이어야 수렴(medoid 씬 ID 는 달라도 됨)
   min_nodes_per_cell: 64             # 셀당 노드 중앙값이 이보다 작으면 경고(16 미만이면 "판정 신뢰 낮음")
   coarsen: false                     # false | half(2×2 셀 묶음으로 cos 계산 — 성긴 메시용, 12×7 이하 격자에서는 무시)
+
+xcompare:                            # 종합분석 v2(v0.25.3): 하중 × 설계안 비교(C·umax)·등가하중·변형 모드 비교·자연어 요약 — 없는 키는 아래 값
+  enabled: true                      # 새 분석에서 비교 단계(lib_xcompare) 실행. 실패·끔이어도 분석은 성공
+  max_loads: 12                      # 행렬 하중(행) 상한 — 넘으면 대표 → 최악 → Σ|f| 큰 순으로 자름
+  max_designs: 4                     # 설계안(열) 상한 — 넘으면 기준 + 항목 수 많은 순
+  size_tol: 0.02                     # |L_d/L_src − 1| ≤ 이 값(ξ·η 둘 다)이면 다른 메시에 하중 전달(cross), 넘으면 칸 비움
+  sig_pct: 5.0                       # "비슷" 한도(%) — 임시값(검증 변위 RMS PASS 5 % 와 같은 크기)
+  cos_diff: 0.8                      # 하중 패턴 "다름" 한도("같음" = convergence.cos_min)
+  mac_same: 0.9                      # 변형 모드 "같음" 한도(MAC) — 임시값(현장 E-0253-6 으로 조정)
+  mac_diff: 0.7                      # 변형 모드 "다름" 한도(MAC)
+  center_shift_min: 0.05             # 하중 중심 이동(정규화 좌표 거리) 이 값 이상이면 "위치 이동"
+  conc_cell_frac: 0.1                # 집중도 = |F| 큰 셀 상위 이 비율의 합 / 전체 합
+  conc_delta_min: 0.1                # 집중도 차 이 값 이상이면 "더 집중"
+  mode_delta_min: 0.1                # 굽힘·뒤틀림·국부 변형 비율 차 이 값 이상이면 "성분 증가"
+  max_sentences: 8                   # 요약 문장 상한(한계 문장 제외)
+  report_pairs: 6                    # 보고서 쌍 그림 상한
+  pair_fields_max: 4                 # 화면 그림 API 한 번에 칸 수 상한
+  transfer_far_warn: 0.05            # 하중 전달 먼 노드 하중 비 경고 한도

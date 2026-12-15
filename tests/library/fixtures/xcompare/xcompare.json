@@ -1,0 +1,618 @@
+{
+ "schema": "esl/xcompare/1",
+ "created_at": "2026-12-15T00:00:00Z",
+ "status": "ok",
+ "reason": null,
+ "source": "full",
+ "base_design": "D1",
+ "inputs": {
+  "entry_ids": [
+   "E20261201A",
+   "E20261201B",
+   "E20261202C"
+  ],
+  "mesh_sha256": [
+   "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+  ],
+  "cfg_sha256": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+  "units_label": "mm"
+ },
+ "designs": [
+  {
+   "id": "D1",
+   "label": "55X v001",
+   "mesh_sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "topo_sha256": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+   "entry_id": "E20261201A",
+   "n_nodes": 221034,
+   "version": "v001",
+   "product": "55X"
+  },
+  {
+   "id": "D2",
+   "label": "55X v002",
+   "mesh_sha256": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
+   "topo_sha256": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "entry_id": "E20261202C",
+   "n_nodes": 219877,
+   "version": "v002",
+   "product": "55X"
+  }
+ ],
+ "loads": [
+  {
+   "id": "E20261201A",
+   "label": "55X v001 Corner3 S2",
+   "scene_key": "free|1|corner|||2|3|",
+   "design": "D1",
+   "verdict": "PASS",
+   "cluster": 0,
+   "sum_abs_f": 18234.5
+  },
+  {
+   "id": "E20261201B",
+   "label": "55X v001 Face1 S5",
+   "scene_key": "free|2|face|||5|1|",
+   "design": "D1",
+   "verdict": "CONDITIONAL_PASS",
+   "cluster": 1,
+   "sum_abs_f": 9411.2
+  },
+  {
+   "id": "E20261202C",
+   "label": "55X v002 Corner3 S2",
+   "scene_key": "free|1|corner|||2|3|",
+   "design": "D2",
+   "verdict": "PASS",
+   "cluster": 0,
+   "sum_abs_f": 17012.9
+  }
+ ],
+ "cells": [
+  {
+   "load": "E20261201A",
+   "design": "D1",
+   "relation": "self",
+   "kind": "own",
+   "C": 412.3,
+   "umax": 3.82,
+   "umax_at": {
+    "xi": 0.81,
+    "eta": 0.12,
+    "zone": "ZONE_RB",
+    "zone_label": "오른쪽 아래"
+   },
+   "mode": {
+    "bend": 0.71,
+    "twist": 0.18,
+    "dent": 0.11,
+    "name": "bend",
+    "label": "굽힘"
+   },
+   "rel_C": 0.0,
+   "rel_u": 0.0,
+   "transfer": null,
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  },
+  {
+   "load": "E20261201A",
+   "design": "D2",
+   "relation": "cross",
+   "kind": "same_load",
+   "C": 365.1,
+   "umax": 3.41,
+   "umax_at": {
+    "xi": 0.79,
+    "eta": 0.15,
+    "zone": "ZONE_RB",
+    "zone_label": "오른쪽 아래"
+   },
+   "mode": {
+    "bend": 0.68,
+    "twist": 0.21,
+    "dent": 0.11,
+    "name": "bend",
+    "label": "굽힘"
+   },
+   "rel_C": -0.11447974775648795,
+   "rel_u": -0.10732984293193715,
+   "transfer": {
+    "far_frac": 0.004,
+    "dF_rel": 2.1e-09,
+    "dM_rel": 3.4e-09
+   },
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  },
+  {
+   "load": "E20261201B",
+   "design": "D1",
+   "relation": "self",
+   "kind": "own",
+   "C": 198.7,
+   "umax": 1.95,
+   "umax_at": {
+    "xi": 0.48,
+    "eta": 0.52,
+    "zone": "ZONE_CM",
+    "zone_label": "가운데"
+   },
+   "mode": {
+    "bend": 0.22,
+    "twist": 0.09,
+    "dent": 0.69,
+    "name": "dent",
+    "label": "국부 변형"
+   },
+   "rel_C": 0.0,
+   "rel_u": 0.0,
+   "transfer": null,
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  },
+  {
+   "load": "E20261201B",
+   "design": "D2",
+   "relation": "cross",
+   "kind": "same_load",
+   "C": 205.4,
+   "umax": 2.03,
+   "umax_at": {
+    "xi": 0.47,
+    "eta": 0.55,
+    "zone": "ZONE_CM",
+    "zone_label": "가운데"
+   },
+   "mode": {
+    "bend": 0.24,
+    "twist": 0.08,
+    "dent": 0.68,
+    "name": "dent",
+    "label": "국부 변형"
+   },
+   "rel_C": 0.03371917463512841,
+   "rel_u": 0.04102564102564088,
+   "transfer": {
+    "far_frac": 0.004,
+    "dF_rel": 2.1e-09,
+    "dM_rel": 3.4e-09
+   },
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  },
+  {
+   "load": "E20261202C",
+   "design": "D1",
+   "relation": "cross",
+   "kind": "same_load",
+   "C": 398.0,
+   "umax": 3.77,
+   "umax_at": {
+    "xi": 0.8,
+    "eta": 0.13,
+    "zone": "ZONE_RB",
+    "zone_label": "오른쪽 아래"
+   },
+   "mode": {
+    "bend": 0.7,
+    "twist": 0.19,
+    "dent": 0.11,
+    "name": "bend",
+    "label": "굽힘"
+   },
+   "rel_C": 0.0,
+   "rel_u": 0.0,
+   "transfer": {
+    "far_frac": 0.004,
+    "dF_rel": 2.1e-09,
+    "dM_rel": 3.4e-09
+   },
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  },
+  {
+   "load": "E20261202C",
+   "design": "D2",
+   "relation": "self",
+   "kind": "own",
+   "C": 351.9,
+   "umax": 3.33,
+   "umax_at": {
+    "xi": 0.79,
+    "eta": 0.14,
+    "zone": "ZONE_RB",
+    "zone_label": "오른쪽 아래"
+   },
+   "mode": {
+    "bend": 0.67,
+    "twist": 0.22,
+    "dent": 0.11,
+    "name": "bend",
+    "label": "굽힘"
+   },
+   "rel_C": -0.11582914572864322,
+   "rel_u": -0.11671087533156499,
+   "transfer": null,
+   "reaction_rel": 1.2e-09,
+   "skipped": null
+  }
+ ],
+ "rows": [
+  {
+   "load": "E20261201A",
+   "order": [
+    "D2",
+    "D1"
+   ],
+   "best": "D2",
+   "best_u": "D2"
+  },
+  {
+   "load": "E20261201B",
+   "order": [
+    "D1",
+    "D2"
+   ],
+   "best": "D1",
+   "best_u": "D1"
+  },
+  {
+   "load": "E20261202C",
+   "order": [
+    "D2",
+    "D1"
+   ],
+   "best": "D2",
+   "best_u": "D2"
+  }
+ ],
+ "cols": [
+  {
+   "design": "D1",
+   "worst_load": "E20261201A",
+   "worst_load_u": "E20261201A",
+   "C_worst": 412.3,
+   "umax_worst": 3.82,
+   "rel_C_worst": 0.0,
+   "rel_u_worst": 0.0
+  },
+  {
+   "design": "D2",
+   "worst_load": "E20261201A",
+   "worst_load_u": "E20261201A",
+   "C_worst": 365.1,
+   "umax_worst": 3.41,
+   "rel_C_worst": -0.11447974775648795,
+   "rel_u_worst": -0.10732984293193715
+  }
+ ],
+ "own": [
+  {
+   "scene_key": "free|1|corner|||2|3|",
+   "label": "Corner3 S2",
+   "cells": [
+    {
+     "design": "D1",
+     "load": "E20261201A",
+     "umax": 3.82,
+     "C": 412.3
+    },
+    {
+     "design": "D2",
+     "load": "E20261202C",
+     "umax": 3.33,
+     "C": 351.9
+    }
+   ],
+   "rel_u": -0.12827225130890052,
+   "rel_C": -0.14649527043415
+  }
+ ],
+ "pairs_load": [
+  {
+   "a": "E20261201A",
+   "b": "E20261201B",
+   "cos": 0.42,
+   "force_ratio": 0.5161205407332256,
+   "center_a": [
+    0.71,
+    0.24
+   ],
+   "center_b": [
+    0.5,
+    0.51
+   ],
+   "shift": [
+    -0.21,
+    0.27
+   ],
+   "conc_a": 0.38,
+   "conc_b": 0.22,
+   "mac": 0.31,
+   "cluster_same": false,
+   "same_scene": false,
+   "verdict": {
+    "pattern": "diff",
+    "mode": "diff"
+   }
+  },
+  {
+   "a": "E20261201A",
+   "b": "E20261202C",
+   "cos": 0.97,
+   "force_ratio": 0.933006114782418,
+   "center_a": [
+    0.71,
+    0.24
+   ],
+   "center_b": [
+    0.7,
+    0.25
+   ],
+   "shift": [
+    -0.01,
+    0.01
+   ],
+   "conc_a": 0.38,
+   "conc_b": 0.37,
+   "mac": 0.98,
+   "cluster_same": true,
+   "same_scene": true,
+   "verdict": {
+    "pattern": "same",
+    "mode": "same"
+   }
+  },
+  {
+   "a": "E20261201B",
+   "b": "E20261202C",
+   "cos": 0.44,
+   "force_ratio": 1.8077290887453248,
+   "center_a": [
+    0.5,
+    0.51
+   ],
+   "center_b": [
+    0.7,
+    0.25
+   ],
+   "shift": [
+    0.2,
+    -0.26
+   ],
+   "conc_a": 0.22,
+   "conc_b": 0.37,
+   "mac": 0.33,
+   "cluster_same": false,
+   "same_scene": false,
+   "verdict": {
+    "pattern": "diff",
+    "mode": "diff"
+   }
+  }
+ ],
+ "pairs_design": [
+  {
+   "load": "E20261201A",
+   "a": "D1",
+   "b": "D2",
+   "mac": 0.97,
+   "mode_delta": {
+    "bend": -0.03,
+    "twist": 0.03,
+    "dent": 0.0
+   },
+   "umax_shift": 0.036,
+   "verdict": {
+    "mode": "same"
+   }
+  },
+  {
+   "load": "E20261201B",
+   "a": "D1",
+   "b": "D2",
+   "mac": 0.95,
+   "mode_delta": {
+    "bend": 0.02,
+    "twist": -0.01,
+    "dent": -0.01
+   },
+   "umax_shift": 0.032,
+   "verdict": {
+    "mode": "same"
+   }
+  },
+  {
+   "load": "E20261202C",
+   "a": "D1",
+   "b": "D2",
+   "mac": 0.97,
+   "mode_delta": {
+    "bend": -0.03,
+    "twist": 0.03,
+    "dent": 0.0
+   },
+   "umax_shift": 0.01,
+   "verdict": {
+    "mode": "same"
+   }
+  }
+ ],
+ "summary": {
+  "sentences": [
+   {
+    "id": "S-SCOPE",
+    "level": "info",
+    "code": "SCOPE",
+    "text": "하중 3개(낙하 씬)를 설계안 2개에 똑같이 주고 비교했습니다. 기준은 55X v001 이고, 강성은 컴플라이언스(작을수록 강함)로 봅니다.",
+    "refs": {
+     "cells": [],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-BEST",
+    "level": "good",
+    "code": "BEST",
+    "text": "55X v002 이 가장 유리합니다 — 가장 불리한 하중(55X v001 Corner3 S2)에서 기준보다 컴플라이언스가 11 % 작고, 최대 변위가 11 % 작습니다.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201A",
+       "D1"
+      ],
+      [
+       "E20261201A",
+       "D2"
+      ]
+     ],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-OWN",
+    "level": "good",
+    "code": "OWN_BETTER",
+    "text": "같은 낙하 씬(Corner3 S2)의 실제 변형끼리 보면 55X v002 의 최대 변위가 55X v001 보다 13 % 작습니다.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201A",
+       "D1"
+      ],
+      [
+       "E20261202C",
+       "D2"
+      ]
+     ],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-FLIP",
+    "level": "warn",
+    "code": "RANK_FLIP",
+    "text": "하중에 따라 순위가 바뀝니다 — 55X v001 Corner3 S2 에서는 55X v002, 55X v001 Face1 S5 에서는 55X v001 가 유리합니다.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201A",
+       "D2"
+      ],
+      [
+       "E20261201B",
+       "D1"
+      ]
+     ],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-WLOAD",
+    "level": "info",
+    "code": "WORST_LOAD",
+    "text": "가장 불리한 하중은 55X v001 Corner3 S2 입니다 — 기준 설계안의 최대 변위 3.82 mm 가 오른쪽 아래 에서 생기고 변형은 굽힘 위주입니다.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201A",
+       "D1"
+      ]
+     ],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-PAIR",
+    "level": "info",
+    "code": "PAIR_diff_diff",
+    "text": "55X v001 Corner3 S2 와 55X v001 Face1 S5 는 하중 패턴이 다르고(cos 0.42) 변형 모드도 다릅니다(MAC 0.31). 55X v001 Face1 S5 에서 국부 변형 성분이 늘어납니다. 하중 패턴이 같은 쌍은 1쌍입니다.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201A",
+       "D1"
+      ],
+      [
+       "E20261201B",
+       "D1"
+      ]
+     ],
+     "pairs": [
+      {
+       "kind": "load",
+       "a": "E20261201A",
+       "b": "E20261201B"
+      }
+     ]
+    }
+   },
+   {
+    "id": "S-GROUP",
+    "level": "info",
+    "code": "GROUPS",
+    "text": "하중 패턴은 2개 묶음으로 나뉘고 가장 큰 묶음은 Corner 씬입니다.",
+    "refs": {
+     "cells": [],
+     "pairs": []
+    }
+   },
+   {
+    "id": "S-TRUST",
+    "level": "warn",
+    "code": "TRUST_VERDICT",
+    "text": "검증이 확정 PASS 가 아닌 하중 1개(55X v001 Face1 S5)는 결과를 조심해서 보세요.",
+    "refs": {
+     "cells": [
+      [
+       "E20261201B",
+       "D1"
+      ]
+     ],
+     "pairs": []
+    }
+   }
+  ],
+  "limit": {
+   "id": "S-LIMIT",
+   "level": "muted",
+   "code": "LIMIT_FULL",
+   "text": "전 노드 등가하중을 같은 크기로 준 선형 정적 비교입니다 — 순위를 보는 용도이며 값 자체는 낙하 결과가 아닙니다.",
+   "refs": {
+    "cells": [],
+    "pairs": []
+   }
+  }
+ },
+ "thresholds": {
+  "enabled": true,
+  "max_loads": 12,
+  "max_designs": 4,
+  "size_tol": 0.02,
+  "sig_pct": 5.0,
+  "cos_diff": 0.8,
+  "mac_same": 0.9,
+  "mac_diff": 0.7,
+  "center_shift_min": 0.05,
+  "conc_cell_frac": 0.1,
+  "conc_delta_min": 0.1,
+  "mode_delta_min": 0.1,
+  "max_sentences": 8,
+  "report_pairs": 6,
+  "pair_fields_max": 4,
+  "transfer_far_warn": 0.05,
+  "cos_min": 0.95
+ },
+ "cut": {
+  "loads": [],
+  "designs": []
+ },
+ "stats": {
+  "n_factorizations": 2,
+  "n_solves": 6,
+  "seconds": 212.4
+ },
+ "warnings": []
+}
