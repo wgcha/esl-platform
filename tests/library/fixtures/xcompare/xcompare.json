@@ -48,16 +48,18 @@
    "design": "D1",
    "verdict": "PASS",
    "cluster": 0,
-   "sum_abs_f": 18234.5
+   "sum_abs_f": 18234.5,
+   "drop_class": "Corner"
   },
   {
    "id": "E20261201B",
    "label": "55X v001 Face1 S5",
    "scene_key": "free|2|face|||5|1|",
    "design": "D1",
-   "verdict": "CONDITIONAL_PASS",
+   "verdict": "CONDITIONAL",
    "cluster": 1,
-   "sum_abs_f": 9411.2
+   "sum_abs_f": 9411.2,
+   "drop_class": "Face"
   },
   {
    "id": "E20261202C",
@@ -66,7 +68,8 @@
    "design": "D2",
    "verdict": "PASS",
    "cluster": 0,
-   "sum_abs_f": 17012.9
+   "sum_abs_f": 17012.9,
+   "drop_class": "Corner"
   }
  ],
  "cells": [
@@ -307,7 +310,9 @@
     }
    ],
    "rel_u": -0.12827225130890052,
-   "rel_C": -0.14649527043415
+   "rel_C": -0.14649527043415,
+   "a": "D1",
+   "b": "D2"
   }
  ],
  "pairs_load": [

@@ -11,6 +11,7 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 ``RULES`` → 문�
 """
 from __future__ import annotations
 
+import math
 import os
 
 from esl.errors import EslError
@@ -89,22 +90,406 @@ def check_rules(rules=RULES, messages: dict | None = None) -> None:
 
 def build(doc: dict, messages: dict, cfg: dict) -> dict:
     """xcompare 문서(cells·rows·cols·own·pairs·loads·designs·cut) → {"sentences": [...], "limit": 문장}.
-    cfg = thresholds(§8.1 + cos_min) + {"units_label"}. 순수·결정적."""
-    return {"sentences": [], "limit": None}
+    cfg = thresholds(§8.1 + cos_min) + {"units_label"}. 순수·결정적. 위 규칙부터 ``max_sentences`` 개."""
+    check_rules(RULES, messages)
+    v = _View(doc, messages, cfg)
+    out, limit = [], None
+    for r in RULES:
+        res = globals()[r["when"]](v)
+        if res is None:
+            continue
+        sent = v.sentence(r, res)
+        if r["id"] == "S-LIMIT":
+            limit = sent
+        else:
+            out.append(sent)
+    return {"sentences": out[:int(cfg.get("max_sentences", 8))], "limit": limit}
 
 
-# ---------------------------------------------------------------- 판정 함수 (껍데기 — 구현은 다음 커밋)
-def w_scope(doc, cfg): return None          # noqa: E704
-def w_best(doc, cfg): return None           # noqa: E704
-def w_same(doc, cfg): return None           # noqa: E704
-def w_worse(doc, cfg): return None          # noqa: E704
-def w_own(doc, cfg): return None            # noqa: E704
-def w_flip(doc, cfg): return None           # noqa: E704
-def w_split(doc, cfg): return None          # noqa: E704
-def w_wload(doc, cfg): return None          # noqa: E704
-def w_pair(doc, cfg): return None           # noqa: E704
-def w_dmode(doc, cfg): return None          # noqa: E704
-def w_group(doc, cfg): return None          # noqa: E704
-def w_trust(doc, cfg): return None          # noqa: E704
-def w_cut(doc, cfg): return None            # noqa: E704
-def w_limit(doc, cfg): return None          # noqa: E704
+# ---------------------------------------------------------------- 숫자·낱말 꼴 (§6.3)
+def pct_text(rel, messages) -> str:
+    """상대값(0.123 = 12.3 %) → 절대값 정수 % 문구("12 %", 1 % 미만 = PCT_LT1). 부호는 낱말(DELTA_*)이 맡는다."""
+    p = abs(float(rel)) * 100.0
+    if p < 1.0:
+        return messages["PCT_LT1"]
+    return messages["PCT"].format(v=int(p + 0.5))
+
+
+def pct_of(pct_value, messages) -> str:
+    """이미 % 단위인 값(sig_pct 5.0) → 문구."""
+    return pct_text(float(pct_value) / 100.0, messages)
+
+
+def delta_text(rel, sig_pct, messages, end: bool) -> str:
+    """증감 낱말: |rel| < sig = DELTA_SAME_*, 음수 = DELTA_LESS_*, 양수 = DELTA_MORE_* (MID = 이어짐, END = 끝)."""
+    suf = "END" if end else "MID"
+    if rel is None or abs(float(rel)) * 100.0 < float(sig_pct):
+        return messages[f"DELTA_SAME_{suf}"]
+    key = "LESS" if float(rel) < 0 else "MORE"
+    return messages[f"DELTA_{key}_{suf}"].format(pct=pct_text(rel, messages))
+
+
+def num2(v) -> str:
+    """cos·MAC: 소수 2자리."""
+    return f"{float(v):.2f}"
+
+
+def len_text(v, unit, messages) -> str:
+    """길이: 유효 3자리 + 단위(지수 꼴 없음)."""
+    v = float(v)
+    a = abs(v)
+    if a == 0:
+        t = "0"
+    elif a >= 100:
+        t = f"{v:.0f}"
+    else:
+        d = max(0, 2 - int(math.floor(math.log10(a))))
+        t = f"{v:.{d}f}"
+    return messages["LEN"].format(v=t, unit=unit or "").strip()
+
+
+# ---------------------------------------------------------------- 문서 보기
+class _View:
+    def __init__(self, doc, messages, cfg):
+        self.doc = doc
+        self.m = messages
+        self.cfg = cfg
+        self.sig = float(cfg["sig_pct"])
+        self.designs = doc.get("designs") or []
+        self.order = [d["id"] for d in self.designs]
+        self.dlab = {d["id"]: d["label"] for d in self.designs}
+        self.loads = doc.get("loads") or []
+        self.lid = [x["id"] for x in self.loads]
+        self.llab = {x["id"]: x["label"] for x in self.loads}
+        self.base = doc.get("base_design")
+        self.cells = {(c["load"], c["design"]): c for c in doc.get("cells") or []}
+        self.cols = {c["design"]: c for c in doc.get("cols") or []}
+        self.unit = cfg.get("units_label")
+
+    def ok(self, c) -> bool:
+        return c is not None and c.get("skipped") is None and c.get("C") is not None
+
+    def sigf(self) -> float:
+        return self.sig / 100.0
+
+    def zone(self, at) -> str:
+        return self.m["ZONE_" + _zkey(at)] if at else self.m["ZONE_CM"]
+
+    def mode(self, name) -> str:
+        return self.m[f"MODE_{name if name in ('bend', 'twist', 'dent') else 'none'}"]
+
+    def sentence(self, rule, res) -> dict:
+        code = res["code"]
+        slots = res.get("slots") or {}
+        need = set(SLOTS[code])
+        if set(slots) != need:
+            raise EslError("CONFIG_INVALID", f"narrate {rule['id']}/{code}: 자리 {sorted(slots)} ≠ {sorted(need)}")
+        text = self.m[code].format(**slots)
+        for add_code, add_slots in res.get("add") or ():
+            if set(add_slots) != set(SLOTS[add_code]):
+                raise EslError("CONFIG_INVALID", f"narrate {add_code}: 자리 {sorted(add_slots)}")
+            text += self.m[add_code].format(**add_slots)
+        lvl = res.get("level") or rule["level"]
+        return {"id": rule["id"], "level": lvl, "code": code, "text": text,
+                "refs": {"cells": [list(x) for x in res.get("cells") or []], "pairs": list(res.get("pairs") or [])}}
+
+
+def _zkey(at) -> str:
+    z = at.get("zone") if isinstance(at, dict) else None
+    if isinstance(z, str) and z.startswith("ZONE_"):
+        return z[5:]
+    from esl.library import pattern
+    return pattern.zone(at["xi"], at["eta"])
+
+
+def _dkey(shift) -> str:
+    from esl.library import pattern
+    return pattern.direction(shift[0], shift[1])
+
+
+# ---------------------------------------------------------------- 판정 함수 (규칙 표 when 열 — 순수)
+def w_scope(v):
+    nd = len(v.designs)
+    if nd >= 2:
+        return {"code": "SCOPE", "slots": {"n_loads": len(v.loads), "n_designs": nd, "base": v.dlab.get(v.base, "")}}
+    return {"code": "SCOPE_1D", "slots": {"n_loads": len(v.loads), "base": v.dlab.get(v.base, "")}}
+
+
+def _ranked_cols(v):
+    cs = [v.cols[d] for d in v.order if d in v.cols and v.cols[d].get("C_worst") is not None]
+    return sorted(cs, key=lambda c: (c["C_worst"], v.order.index(c["design"])))
+
+
+def w_best(v):
+    if len(v.designs) < 2:
+        return None
+    cs = _ranked_cols(v)
+    if len(cs) < 2:
+        return None
+    b, s2 = cs[0], cs[1]
+    rc = b.get("rel_C_worst")
+    if b["design"] == v.base or rc is None or rc > -v.sigf():
+        return None
+    if s2["C_worst"] / b["C_worst"] - 1.0 < v.sigf():         # 2위와 비슷 → 가장 유리 판정 안 함
+        return None
+    wl = b["worst_load"]
+    bw = v.cols.get(v.base, {}).get("worst_load")
+    return {"code": "BEST", "slots": {"design": v.dlab[b["design"]], "load": v.llab.get(wl, ""),
+                                      "d_c": delta_text(rc, v.sig, v.m, False),
+                                      "d_u": delta_text(b.get("rel_u_worst"), v.sig, v.m, True)},
+            "cells": [(x, d) for x, d in ((bw, v.base), (wl, b["design"])) if x]}
+
+
+def w_same(v):
+    if len(v.designs) < 2:
+        return None
+    cs = [c for c in v.cols.values() if c["design"] != v.base and c.get("rel_C_worst") is not None]
+    if not cs:
+        return None
+    if all(abs(c["rel_C_worst"]) < v.sigf() and abs(c.get("rel_u_worst") or 0.0) < v.sigf() for c in cs):
+        return {"code": "DESIGN_SAME", "slots": {"sig": pct_of(v.sig, v.m)}}
+    return None
+
+
+def w_worse(v):
+    best, bv = None, None
+    for d in v.order:
+        c = v.cols.get(d)
+        if d == v.base or not c or c.get("rel_C_worst") is None:
+            continue
+        r = max(c["rel_C_worst"], c.get("rel_u_worst") or -math.inf)
+        if r >= v.sigf() and (bv is None or r > bv):
+            best, bv = c, r
+    if best is None:
+        return None
+    wl = best["worst_load"]
+    return {"code": "WORSE", "slots": {"design": v.dlab[best["design"]], "load": v.llab.get(wl, ""),
+                                       "d_c": delta_text(best["rel_C_worst"], v.sig, v.m, False),
+                                       "d_u": delta_text(best.get("rel_u_worst"), v.sig, v.m, True)},
+            "cells": [(wl, best["design"]), (v.cols.get(v.base, {}).get("worst_load"), v.base)]}
+
+
+def w_own(v):
+    rows = [r for r in v.doc.get("own") or [] if r.get("rel_u") is not None]
+    if not rows:
+        return None
+    r = max(rows, key=lambda x: abs(x["rel_u"]))          # 동률 = 앞
+    a, b = r["a"], r["b"]
+    if r["rel_u"] <= -v.sigf():
+        code, lvl, pct = "OWN_BETTER", "good", pct_text(r["rel_u"], v.m)
+    elif r["rel_u"] >= v.sigf():
+        code, lvl, pct = "OWN_WORSE", "warn", pct_text(r["rel_u"], v.m)
+    else:
+        code, lvl, pct = "OWN_SAME", "info", pct_of(v.sig, v.m)
+    return {"code": code, "level": lvl, "slots": {"scene": r["label"], "design_a": v.dlab[a], "design_b": v.dlab[b],
+                                                  "pct": pct},
+            "cells": [(c["load"], c["design"]) for c in r["cells"] if c["design"] in (a, b)]}
+
+
+def _margin(v, row):
+    o = row.get("order") or []
+    if len(o) < 2:
+        return None
+    c1, c2 = v.cells[(row["load"], o[0])], v.cells[(row["load"], o[1])]
+    return c2["C"] / c1["C"] - 1.0 if c1["C"] else None
+
+
+def w_flip(v):
+    if len(v.designs) < 2:
+        return None
+    rows = [(r, _margin(v, r)) for r in v.doc.get("rows") or []]
+    rows = [(r, m) for r, m in rows if m is not None and m >= v.sigf()]
+    best, bm = None, None
+    for i in range(len(rows)):
+        for j in range(i + 1, len(rows)):
+            ra, rb = rows[i][0], rows[j][0]
+            if ra["best"] != rb["best"]:
+                m = min(rows[i][1], rows[j][1])
+                if bm is None or m > bm:
+                    best, bm = (ra, rb), m
+    if best is None:
+        return None
+    ra, rb = best
+    return {"code": "RANK_FLIP", "slots": {"load_a": v.llab[ra["load"]], "design_a": v.dlab[ra["best"]],
+                                           "load_b": v.llab[rb["load"]], "design_b": v.dlab[rb["best"]]},
+            "cells": [(ra["load"], ra["best"]), (rb["load"], rb["best"])]}
+
+
+def w_split(v):
+    s = v.sigf()
+    best, bv = None, None
+    for k in v.lid:
+        for d in v.order:
+            c = v.cells.get((k, d))
+            if not v.ok(c) or c.get("rel_C") is None or c.get("rel_u") is None:
+                continue
+            rc, ru = c["rel_C"], c["rel_u"]
+            if (rc <= -s and ru >= s) or (rc >= s and ru <= -s):
+                x = abs(rc) + abs(ru)
+                if bv is None or x > bv:
+                    best, bv = c, x
+    if best is None:
+        return None
+    return {"code": "C_U_SPLIT", "slots": {"design": v.dlab[best["design"]], "load": v.llab[best["load"]],
+                                           "zone": v.zone(best.get("umax_at")),
+                                           "d_c": delta_text(best["rel_C"], v.sig, v.m, False),
+                                           "d_u": delta_text(best["rel_u"], v.sig, v.m, True)},
+            "cells": [(best["load"], best["design"]), (best["load"], v.base)]}
+
+
+def w_wload(v):
+    d = v.base
+    cs = [v.cells[(k, d)] for k in v.lid if v.ok(v.cells.get((k, d)))]
+    if not cs:
+        return None
+    order = sorted(cs, key=lambda c: (-c["umax"], v.lid.index(c["load"])))
+    w = order[0]
+    mode = v.mode((w.get("mode") or {}).get("name"))
+    slots = {"load": v.llab[w["load"]], "umax": len_text(w["umax"], v.unit, v.m), "zone": v.zone(w.get("umax_at")),
+             "mode": mode}
+    code = "WORST_LOAD"
+    cells = [(w["load"], d)]
+    if len(order) > 1 and w["umax"] > 0 and 1.0 - order[1]["umax"] / w["umax"] < v.sigf():
+        code = "WORST_LOAD_TIE"
+        slots["load2"] = v.llab[order[1]["load"]]
+        cells.append((order[1]["load"], d))
+    add = []
+    wc = (v.cols.get(d) or {}).get("worst_load")
+    if wc and wc != w["load"]:
+        add.append(("ADD_WORST_C", {"load_c": v.llab[wc]}))
+        cells.append((wc, d))
+    return {"code": code, "slots": slots, "add": add, "cells": cells}
+
+
+def _mode_up(ma, mb, dmin):
+    """b − a 비율 차가 가장 큰 성분(≥ dmin) → (성분, 늘어난 쪽 'a'|'b') | None."""
+    best, bv, side = None, None, None
+    for x in ("bend", "twist", "dent"):
+        if ma.get(x) is None or mb.get(x) is None:
+            continue
+        dlt = float(mb[x]) - float(ma[x])
+        if abs(dlt) >= float(dmin) and (bv is None or abs(dlt) > bv):
+            best, bv, side = x, abs(dlt), ("b" if dlt > 0 else "a")
+    return None if best is None else (best, side)
+
+
+def w_pair(v):
+    ps = [p for p in v.doc.get("pairs_load") or [] if p.get("cos") is not None]
+    if len(v.loads) < 2 or not ps:
+        return None
+    p = min(ps, key=lambda x: x["cos"])                    # 동률 = 앞
+    vp = (p.get("verdict") or {}).get("pattern") or "diff"
+    vm = (p.get("verdict") or {}).get("mode")
+    a, b = p["a"], p["b"]
+    slots = {"a": v.llab[a], "b": v.llab[b], "cos": num2(p["cos"])}
+    if vm is None or p.get("mac") is None:
+        code = f"PAIR_{vp}_none"
+    else:
+        code = f"PAIR_{vp}_{vm}"
+        slots["mac"] = num2(p["mac"])
+    add = []
+    ca, cb = p.get("conc_a"), p.get("conc_b")
+    if ca is not None and cb is not None and abs(cb - ca) >= float(v.cfg["conc_delta_min"]):
+        who, cen = (b, p.get("center_b")) if cb > ca else (a, p.get("center_a"))
+        if cen is not None:
+            add.append(("ADD_CONC", {"b": v.llab[who], "zone": v.zone({"xi": cen[0], "eta": cen[1]})}))
+    sh = p.get("shift")
+    if sh is not None and math.hypot(sh[0], sh[1]) >= float(v.cfg["center_shift_min"]):
+        add.append(("ADD_SHIFT", {"dir": v.m["DIR_" + _dkey(sh)]}))
+    if p.get("mac") is not None:
+        cA, cB = v.cells.get((a, v.base)) or {}, v.cells.get((b, v.base)) or {}
+        mu = _mode_up(cA.get("mode") or {}, cB.get("mode") or {}, v.cfg["mode_delta_min"])
+        if mu is not None:
+            add.append(("ADD_MODE", {"b": v.llab[b if mu[1] == "b" else a], "mode": v.mode(mu[0])}))
+    n_same = sum(1 for x in ps if (x.get("verdict") or {}).get("pattern") == "same")
+    if n_same and vp != "same":
+        add.append(("ADD_SAME_N", {"n_same": n_same}))
+    return {"code": code, "slots": slots, "add": add, "cells": [(a, v.base), (b, v.base)],
+            "pairs": [{"kind": "load", "a": a, "b": b}]}
+
+
+def w_dmode(v):
+    if len(v.designs) < 2:
+        return None
+    wl = (v.cols.get(v.base) or {}).get("worst_load")
+    if not wl:
+        return None
+    ps = [p for p in v.doc.get("pairs_design") or []
+          if p["load"] == wl and p.get("mac") is not None and p["mac"] < float(v.cfg["mac_same"])]
+    if not ps:
+        return None
+    p = min(ps, key=lambda x: x["mac"])
+    a, b = p["a"], p["b"]
+    add = []
+    ca, cb = v.cells.get((wl, a)) or {}, v.cells.get((wl, b)) or {}
+    mu = _mode_up(ca.get("mode") or {}, cb.get("mode") or {}, v.cfg["mode_delta_min"])
+    if mu is not None:
+        add.append(("ADD_MODE", {"b": v.dlab[b if mu[1] == "b" else a], "mode": v.mode(mu[0])}))
+    if p.get("umax_shift") is not None and p["umax_shift"] >= float(v.cfg["center_shift_min"]) and cb.get("umax_at"):
+        add.append(("ADD_UMOVE", {"zone": v.zone(cb["umax_at"])}))
+    return {"code": "DESIGN_MODE_CHANGED", "slots": {"load": v.llab[wl], "a": v.dlab[a], "b": v.dlab[b],
+                                                     "mac": num2(p["mac"])},
+            "add": add, "cells": [(wl, a), (wl, b)], "pairs": [{"kind": "design", "load": wl, "a": a, "b": b}]}
+
+
+def w_group(v):
+    if len(v.loads) < 3:
+        return None
+    cl = [x.get("cluster") for x in v.loads if x.get("cluster") is not None]
+    if not cl:
+        return None
+    sizes: dict = {}
+    for c in cl:
+        sizes[c] = sizes.get(c, 0) + 1
+    big = sorted(sizes, key=lambda c: (-sizes[c], c))[0]
+    kinds: dict = {}
+    for x in v.loads:
+        if x.get("cluster") == big:
+            k = str(x.get("drop_class") or "?")
+            kinds[k] = kinds.get(k, 0) + 1
+    kind = sorted(kinds, key=lambda k: (-kinds[k], k))[0]
+    return {"code": "GROUPS", "slots": {"n_groups": len(sizes), "kind": kind}}
+
+
+def _names(v, ids) -> str:
+    lab = [v.llab[i] for i in ids]
+    return ", ".join(lab[:3]) + (" …" if len(lab) > 3 else "")
+
+
+def w_trust(v):
+    bad = [x["id"] for x in v.loads if x.get("verdict") != "PASS"]
+    if bad:
+        return {"code": "TRUST_VERDICT", "slots": {"n": len(bad), "names": _names(v, bad)},
+                "cells": [(i, v.base) for i in bad]}
+    lim = float(v.cfg["transfer_far_warn"])
+    warn = []
+    for k in v.lid:
+        for d in v.order:
+            c = v.cells.get((k, d)) or {}
+            t = c.get("transfer") or {}
+            if t and ((t.get("far_frac") or 0.0) > lim or t.get("warnings") or t.get("support") == "fallback"):
+                if k not in warn:
+                    warn.append(k)
+    for w in v.doc.get("warnings") or []:
+        if isinstance(w, dict) and w.get("code") == "REACTION_RESIDUAL" and w.get("load") in v.llab \
+                and w["load"] not in warn:
+            warn.append(w["load"])
+    if warn:
+        return {"code": "TRUST_TRANSFER", "slots": {"n": len(warn), "names": _names(v, warn)}}
+    return None
+
+
+def w_cut(v):
+    cut = v.doc.get("cut") or {}
+    if cut.get("loads"):
+        return {"code": "CUT_LOADS", "slots": {"n_kept": len(v.loads), "n_cut": len(cut["loads"])}}
+    if cut.get("designs"):
+        return {"code": "CUT_DESIGNS", "slots": {"n_kept": len(v.designs), "n_cut": len(cut["designs"])}}
+    n = sum(1 for c in v.cells.values() if (c.get("skipped") or {}).get("code") == "XC_SIZE_MISMATCH")
+    if n:
+        return {"code": "SKIP_SIZE", "slots": {"n": n}}
+    return None
+
+
+def w_limit(v):
+    return {"code": "LIMIT_FULL", "slots": {}}

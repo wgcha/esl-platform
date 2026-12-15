@@ -40,14 +40,15 @@ import numpy as np
 from esl.errors import EslError
 from esl.library import _util as U
 from esl.library import analysis as an
-from esl.library import normalize as nz
+from esl.library import normalize as nz  # noqa: F401  (이전 import 경로 호환)
+from esl.library import pattern as pat
 from esl.library import report_analysis as ra
 from esl.report.html import json_text
 
 SCENE_KEYS = ("scenario", "seq", "drop_type", "round", "scene", "orient", "suffix")
 DEFAULT_CRITERIA = {"cos_min": 0.95, "rep_same": True, "min_nodes_per_cell": 64, "coarsen": False}
 LOW_TRUST_NODES_PER_CELL = 16          # 셀당 노드 중앙값이 이보다 작으면 "판정 신뢰 낮음"
-COARSEN_MIN_GRID = (12, 7)             # 이 이하(두 방향 모두) 격자에서는 coarsen 무시
+COARSEN_MIN_GRID = pat.COARSEN_MIN_GRID   # 이 이하(두 방향 모두) 격자에서는 coarsen 무시
 REP_COST_TOL = 0.05                    # 기준 대표를 새 버전에 그대로 쓸 때 허용 군집 비용 증가(상대)
 DEFAULT_OPTS = {"n_representative": 5, "seed": 0, "n_init": 8}
 VERDICT_LABEL = {"CONVERGED": "수렴(반복 불필요)", "ITERATE": "추가 반복 권장"}
@@ -97,43 +98,10 @@ def scene_label(meta: dict) -> str:
     return " ".join(parts)
 
 
-def coarsen_half(F, M, C):
-    """2×2 셀 묶음: 합력 합, 모멘트는 묶음 중심(소속 셀 중심 평균)으로 이동 M' = Σ(M + (c − c') × F).
-    F, M, C: (nx, ny, 3) 같은 좌표계. 홀수 변의 마지막 묶음은 1열(행). 반환 (F2, M2, C2) (⌈nx/2⌉, ⌈ny/2⌉, 3)."""
-    nx, ny = F.shape[:2]
-    mx, my = (nx + 1) // 2, (ny + 1) // 2
-    I, J = np.arange(nx) // 2, np.arange(ny) // 2
-
-    def pool(G):
-        out = np.zeros((mx, my) + G.shape[2:])
-        np.add.at(out, (I[:, None], J[None, :]), G)
-        return out
-
-    cnt = pool(np.ones((nx, ny)))
-    C2 = pool(C) / cnt[..., None]
-    F2 = pool(F)
-    M2 = pool(M + np.cross(C - C2[I][:, J], F))
-    return F2, M2, C2
-
-
-def _coarse_on(coarsen, nx, ny) -> bool:
-    return coarsen == "half" and not (nx <= COARSEN_MIN_GRID[0] and ny <= COARSEN_MIN_GRID[1])
-
-
-def _feature(e, coarsen=False) -> np.ndarray:
-    g = e.meta["grid"]
-    nx, ny = int(g["nx"]), int(g["ny"])
-    fr = e.meta["frame"]
-    F = np.asarray(e.summary["cell_F_loc"], dtype=np.float64)
-    M = np.asarray(e.summary["cell_M_loc"], dtype=np.float64)
-    if _coarse_on(coarsen, nx, ny):
-        C = e.summary.get("cell_center") if hasattr(e.summary, "get") else None
-        C = nz.cell_centers(fr, nx, ny) if C is None else np.asarray(C, dtype=np.float64)
-        Cl = C.reshape(-1, 3) @ nz.rotation(fr).T            # 국부 좌표(F·M 과 같은 좌표계)
-        F, M, _ = coarsen_half(F, M, Cl.reshape(nx, ny, 3))
-        nx, ny = F.shape[:2]
-    Lc = float(np.sqrt(float(fr["L_xi"]) * float(fr["L_eta"]) / (nx * ny)))
-    return np.concatenate([F.reshape(-1), (M / Lc).reshape(-1)])
+# 셀 특징·2×2 묶음은 공용 ``pattern`` 으로 옮김(v0.25.3 D-0.25.3-9 — 같은 식 한 곳, 결과 바이트 불변 V-0253-21).
+coarsen_half = pat.coarsen_half
+_coarse_on = pat.coarse_on
+_feature = pat.feature
 
 
 def nodes_per_cell(e, coarsen=False):

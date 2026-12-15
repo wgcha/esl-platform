@@ -2848,18 +2848,12 @@ def _lt_decide_placement(c: Ctx, plan: dict, t, region, h: float, fc: dict | Non
     global, 강체 맞춤 ok → rigid(R, t), 아니면 frame(정규화 사상) + 정보 LT_PLACEMENT."""
     if plan["placement"] != "auto":
         return {"kind": "global"}, []
+    from esl.doe import step_graph as sg
     if fc is None:
-        from esl.doe import step_graph as sg
         raw = _lt_ents(c)[0].raw
         fc = sg.frame_check({k: raw[k] for k in ("x0", "conn", "elem_type", "node_id")}, t.mesh, region, c.cfg, h=h,
                             hole_min_perimeter=float(c.ocfg["keepout"]["hole_min_perimeter_mm"]))
-    fit = fc.get("fit") or {}
-    if fc.get("ok"):
-        pl = {"kind": "global", "resid_med_mm": fc.get("resid_med_mm")}
-    elif fit.get("ok"):
-        pl = {"kind": "rigid", "R": fit["R"], "t": fit["t"], "resid_med_mm": fit.get("resid_med_mm")}
-    else:
-        pl = {"kind": "frame", "resid_med_mm": fc.get("resid_med_mm")}
+    pl = sg.placement_of(fc)                     # v0.25.3 §3.2: 판정 = 순수 함수(종합분석 v2 와 공용)
     info = [] if pl["kind"] == "global" else [_cmp_text("LT_PLACEMENT", kind=pl["kind"],
                                                          resid_med_mm=pl.get("resid_med_mm"))]
     return U.jsonable(pl), info
