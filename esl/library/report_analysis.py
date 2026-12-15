@@ -531,8 +531,7 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
              + f"<tr><th>SVD 누적 에너지</th><td>{o['svd_energy']}</td></tr>"
              + (f"<tr><th>대표 수 · 거리</th><td>{o['n_representative']} · {_e(o['distance'])}</td></tr>" if new else
                 f"<tr><th>대표 수 · 거리 · 시드</th><td>{o['n_representative']} · {_e(o['distance'])} · {o['seed']}</td></tr>")
-             + 
-             f"<tr><th>최악 케이스 포함</th><td>{'예' if o['worst_case'] else '아니오'}</td></tr>"
+             + f"<tr><th>최악 케이스 포함</th><td>{'예' if o['worst_case'] else '아니오'}</td></tr>"
              f"<tr><th>모멘트 · 평형 보정</th><td>{_e(o['moment_scale'])} · {'예' if o['equilibrate'] else '아니오'}</td></tr>"
              "</table></div></div>")
     # ---- 씬 표
@@ -826,7 +825,8 @@ def _xc_matrix(xdoc: dict, metric: str) -> str:
 
 def _xc_pair_list(xdoc: dict) -> list:
     """문장 refs 순서대로 쌍(칸 2개) — 하중 쌍·설계안 쌍, 없으면 칸 2개 refs. 중복 제거, 상한 report_pairs."""
-    lim = int((xdoc.get("thresholds") or {}).get("report_pairs", 6))
+    from esl.library import settings as st
+    lim = int((xdoc.get("thresholds") or {}).get("report_pairs", st.XCOMPARE_DEFAULTS["report_pairs"]))
     base = xdoc.get("base_design")
     out, seen = [], set()
     for s_ in (xdoc.get("summary") or {}).get("sentences") or []:

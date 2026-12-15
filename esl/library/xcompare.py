@@ -579,11 +579,13 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
             if rows[e.entry_id]["load"] != "none":
                 c["skipped"] = _skip("XC_MEMORY", msgs, f"추정 {mem['estimate_bytes'] / 1024 ** 3:.1f} GB")
         warns.append({"code": "XC_MEMORY", "design": d["id"], "text": msgs.get("REASON_XC_MEMORY", "XC_MEMORY")})
+    from esl.doe import DEFAULTS as DD
     er = ctx.env.get("eval_region")
     evmask = None
     if er:
-        evmask = evr.eval_mask(x0, m["conn"], m["elem_type"], er.get("mode", "part"),
-                               float(er.get("free_edge_mm", 10.0)), er.get("boxes") or ())
+        evmask = evr.eval_mask(x0, m["conn"], m["elem_type"], er.get("mode", DD["rank"]["eval_region"]),
+                               float(er.get("free_edge_mm", DD["rank"]["eval_free_edge_mm"])),
+                               er.get("boxes") or DD["rank"]["eval_boxes"])
     groups: dict = {}
     Fk: dict = {}
     for e in loads:
@@ -605,11 +607,8 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
         c["transfer"] = tr
         Fk[e.entry_id] = F
         groups.setdefault(tuple(sup), []).append((e.entry_id, F))
-    sv = ctx.env.get("solver") or {}
-    if not sv:
-        from esl.doe import DEFAULTS
-        sv = DEFAULTS["solver"]
-    rw = float(ctx.env.get("reaction_warn", 0.01) if ctx.env.get("reaction_warn") is not None else 0.01)
+    sv = ctx.env.get("solver") or _opt_defaults()["solver"]
+    rw = float(ctx.env["reaction_warn"] if ctx.env.get("reaction_warn") is not None else DD["solve"]["reaction_warn"])
     k_of = {e.entry_id: i for i, e in enumerate(loads)}
     for sup, lds in groups.items():
         try:
@@ -656,9 +655,13 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
         del ctx._dst
 
 
-def _mode_defaults() -> dict:
+def _opt_defaults() -> dict:
     from esl.opt import DEFAULTS
-    return DEFAULTS["mode"]
+    return DEFAULTS
+
+
+def _mode_defaults() -> dict:
+    return _opt_defaults()["mode"]
 
 
 # ---------------------------------------------------------------- 행렬 지표 (§4.1·§4.3)
@@ -831,7 +834,8 @@ def fields(doc: dict, arrays: dict, cells, max_cells: int | None = None) -> dict
     outline}]}. range = 요청 칸 공통(F = max|F_n|, u = max u). 없는 칸 = EslError XC_NOT_AVAILABLE(404), 상한 초과 =
     INPUT_INVALID(422)."""
     cells = [(str(a), str(b)) for a, b in cells]
-    lim = int(max_cells if max_cells is not None else (doc.get("thresholds") or {}).get("pair_fields_max", 4))
+    th = doc.get("thresholds") or {}
+    lim = int(max_cells if max_cells is not None else th.get("pair_fields_max", thresholds_of(None)["pair_fields_max"]))
     if len(cells) > lim:
         raise EslError("INPUT_INVALID", f"칸 {len(cells)}개 > pair_fields_max {lim}")
     lid = [str(x) for x in np.asarray(arrays["load_id"]).tolist()]

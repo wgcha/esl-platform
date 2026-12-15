@@ -539,4 +539,28 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 
 ## 15. 후속 · 구현 메모
 
-(구현 사실·계약 보정·실측은 여기에 — 지금 비어 있음.)
+(구현 사실·계약 보정·실측은 여기에.)
+
+### 15.1 C1 구현 메모 (2026-12-15, release/v0.25.3 — 접점 dc18e375)
+
+- **배치 판정 꺼내기(§3.2)**: `esl/doe/step_graph.py` 새 순수 함수 `placement_of(frame_check 결과) -> {kind, R?, t?, resid_med_mm}`
+  — `stages._lt_decide_placement` 본문을 옮기고 스터디가 이것을 부름(값·순서 동일). 확인: tests/doe test_lt_modes·
+  test_load_transfer·test_step_graph_fixed·test_transfer_plan 통과 + 스터디 골든(V-26).
+- **특징 이동(§3.1)**: `pattern.feature`·`cell_feature`·`cell_size`·`coarsen_half` — `compare._feature`·`compare.coarsen_half`
+  는 이름만 남김(별칭), `analysis.py:308·:322` 가 `pattern.cell_feature` 를 부름. 062dfd7c 코드로 만든 64 지문
+  (`tests/library/golden/v0252_digest.json` — analysis.json·mapped_loads.npz 배열·csv·보고서 xc=None·compare.json·버전 비교
+  보고서)과 같음(V-21·22·23).
+- **§7.1 에 더한 키**: `designs[].is_base` · `loads[].drop_class` · `own[].a`·`b`(비교한 두 설계안 — 기준 또는 앞, |rel_u| 최대) ·
+  `cells[].umax_at.zone_label`·`cells[].mode.label`(자원 낱말 — 화면이 자원 없이 표시) · `cells[].transfer.{fail_frac, placement,
+  strategy, warnings, support}` · `inputs.units_label` · `summary.limit` = S-LIMIT 문장 객체(`sentences` 목록 밖). 설계안 id =
+  `D1`…(버전 자연 정렬), `refs.cells` = `[[load, design]]`, `refs.pairs` = `[{kind: load, a, b} | {kind: design, load, a, b}]`.
+- **문구**: `PAIR_{same|similar|diff}_none` 3개 추가(기준에 못 올린 하중 — "변형 비교 제외"), 덧붙임 `ADD_SAME_N`·`ADD_UMOVE`·
+  `ADD_WORST_C`, 증감 낱말 `DELTA_*`(문장 숫자는 % 정수 + 낱말). 문장당 숫자 ≤ 2 는 %·cos·MAC·길이만 셈(개수 낱말 제외).
+- **지지**: XPLAN `sup` 은 하중 항목의 3-2-1 → 설계안 안에서 지지 집합이 다르면 집합마다 분해(같은 메시 항목은 같은 3-2-1 이라
+  보통 분해 = D). `xfer` 거리 한도 = 스터디 `load_transfer.support_tol_mm`, 없으면 2h(h = 설계안 모서리 길이 중앙값 — ①② 와 같음).
+- **S-TRUST**: 검증 PASS 아님 → `TRUST_VERDICT`, 아니면 전달 far_frac > `transfer_far_warn`·전달 경고·지지 fallback·
+  REACTION_RESIDUAL → `TRUST_TRANSFER`. "매핑 보존 오차 임계 초과" 는 §8.1 에 임계 키가 없어 넣지 않음(미해결 — 키를 정하면 추가).
+- **설계안 = mesh_sha256**: 항목 mesh_sha256 은 두께를 포함하지 않으므로 두께만 다른 버전은 한 설계안으로 묶인다(정의 그대로).
+- **단계 실행 함수**: `esl.library.cli.xcompare_stage(...)`(끔 = skipped · 예외 = failed 문서 저장, 예외를 밖으로 내지 않음) ·
+  `cli.xcompare_env(doe_cfg, opt_cfg)`(§8.1 "그대로 받는 값" → env). 저장·읽기는 `xcompare.save`·`load` 두 함수만(run 은 IO 없음).
+

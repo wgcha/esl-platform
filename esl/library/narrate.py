@@ -103,7 +103,7 @@ def build(doc: dict, messages: dict, cfg: dict) -> dict:
             limit = sent
         else:
             out.append(sent)
-    return {"sentences": out[:int(cfg.get("max_sentences", 8))], "limit": limit}
+    return {"sentences": out[:int(cfg["max_sentences"])], "limit": limit}
 
 
 # ---------------------------------------------------------------- 숫자·낱말 꼴 (§6.3)

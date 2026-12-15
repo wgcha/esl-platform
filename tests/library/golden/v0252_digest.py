@@ -98,9 +98,6 @@ def library(grid=(8, 6)):
 
 def digest(out_dir: str) -> dict:
     from esl.library import _util as U
-    from esl.library import analysis as an
-    from esl.library import compare as cmp
-    from esl.library import report_analysis as ra
 
     old_now = U.utcnow
     U.utcnow = lambda: FIXED_TIME                              # 시각 고정(지문 비교용) — 끝나면 되돌림
