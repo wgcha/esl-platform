@@ -258,3 +258,28 @@ def _screenshots(html, tmp_path):
         assert info == {"external_requests": [], "page_errors": []}
         for suf in ("_top.png", "_envelope.png"):
             assert os.path.getsize(os.path.join(out_dir, f"report_{theme}{suf}")) > 10_000
+
+
+def test_v0253_xcompare_cli_stage(lib, analyzed):
+    """v0.25.3 종합분석 v2 단계(CLI): 실제 등록 항목(50″·60″ 메시 3개씩) → 설계안 상한 4 · 인치 다른 칸 비움 · 보고서 새 구성."""
+    root, d = lib["root"], analyzed["dir"]
+    before = {n: open(os.path.join(d, n), "rb").read() for n in ("analysis.json", "envelope.csv", "representatives.csv")}
+    rc, txt = _lib("xcompare", "--root", root, "--config", LCFG, "--analysis", "AE2E")
+    assert rc == 0, txt
+    doc = json.load(open(os.path.join(d, "xcompare.json"), encoding="utf-8"))
+    assert doc["status"] == "ok", doc.get("reason")
+    assert len(doc["designs"]) == 4 and len(doc["cut"]["designs"]) == 2
+    assert doc["designs"][[x["is_base"] for x in doc["designs"]].index(True)]["entry_id"] == lib["ids"][0]
+    rels = {c["relation"] for c in doc["cells"]}
+    assert "self" in rels and "size" in rels
+    assert all(c["skipped"]["code"] == "XC_SIZE_MISMATCH" for c in doc["cells"] if c["relation"] == "size")
+    for n, b in before.items():
+        assert open(os.path.join(d, n), "rb").read() == b
+    for s in doc["summary"]["sentences"]:
+        for eid in lib["ids"]:
+            assert eid not in s["text"]
+    rc, txt = _lib("report", "--root", root, "--analysis", "AE2E")
+    assert rc == 0, txt
+    html = open(os.path.join(d, "report.html"), encoding="utf-8").read()
+    assert "<h2>요약</h2>" in html and "<details class='detail'>" in html
+    assert not re.search(r"https?:|//[a-z0-9]|\bsrc\s*=|@import|url\(", html, re.I)

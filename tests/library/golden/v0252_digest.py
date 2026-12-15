@@ -102,7 +102,20 @@ def digest(out_dir: str) -> dict:
     from esl.library import compare as cmp
     from esl.library import report_analysis as ra
 
-    U.utcnow = lambda: FIXED_TIME                              # 시각 고정(지문 비교용)
+    old_now = U.utcnow
+    U.utcnow = lambda: FIXED_TIME                              # 시각 고정(지문 비교용) — 끝나면 되돌림
+    try:
+        return _digest(out_dir)
+    finally:
+        U.utcnow = old_now
+
+
+def _digest(out_dir: str) -> dict:
+    from esl.library import _util as U
+    from esl.library import analysis as an
+    from esl.library import compare as cmp
+    from esl.library import report_analysis as ra
+
     os.makedirs(out_dir, exist_ok=True)
     v1, v2 = library()
     res = {}

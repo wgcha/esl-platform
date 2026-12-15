@@ -647,8 +647,10 @@ def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, s
             grid_M[k, di] = gs["cell_M_loc"]
             grid_u[k, di] = pattern.cell_mean(fr, x0, np.linalg.norm(u_def, axis=1), nx, ny)
             ud[(eid, d["id"])] = u_def
+            zk = None if xi is None else "ZONE_" + pattern.zone(xi, eta)
+            mode["label"] = msgs.get("MODE_" + (mode["name"] or "none"))
             c.update(C=float(p["C"]), umax=float(p["umax_ev"] if "umax_ev" in p else p["umax"]),
-                     umax_at=None if xi is None else {"xi": xi, "eta": eta, "zone": "ZONE_" + pattern.zone(xi, eta)},
+                     umax_at=None if xi is None else {"xi": xi, "eta": eta, "zone": zk, "zone_label": msgs.get(zk)},
                      mode=mode, reaction_rel=float(p.get("reaction_rel") or 0.0))
     if hasattr(ctx, "_dst"):
         del ctx._dst
