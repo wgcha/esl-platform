@@ -572,15 +572,15 @@ def _load_entry(d: str, ov: dict | None, raw: bool):
 
 def run_library_stage(spec: dict, echo: Callable[[str], None]) -> dict:
     """LIB_ANALYZE·LIB_COMPARE 의 코어 단계 1개(자식 프로세스). spec["stage"]: lib_analyze | lib_optdeck |
-    lib_report | lib_compare.
+    lib_xcompare | lib_report | lib_compare.
 
     spec["lib"] = {cfg, lib_root, entries:[{id, dir, overlay}], target:{id, dir, overlay}|None, options, filters,
     analysis_id, title}. 산출물은 spec["out"](= <esl_root>/_analysis/<id>/) 아래만(Writer: 라이브러리 폴더와 겹치면 거부,
     기존 파일은 _backup/<ts>/ 로 이동).
     """
     stage = spec["stage"]
-    fn = {"lib_analyze": _lib_analyze, "lib_optdeck": _lib_optdeck, "lib_report": _lib_report,
-          "lib_compare": _lib_compare}.get(stage)
+    fn = {"lib_analyze": _lib_analyze, "lib_optdeck": _lib_optdeck, "lib_xcompare": _lib_xcompare,
+          "lib_report": _lib_report, "lib_compare": _lib_compare}.get(stage)
     if fn is None:
         raise CoreError("INPUT_INVALID", f"알 수 없는 라이브러리 단계: {stage}")
     return _wrap(fn, spec, echo)
@@ -692,6 +692,104 @@ def _lib_optdeck(spec: dict, echo) -> dict:
     echo(f"[lib_optdeck] opt/{summ['deck']} subcase {summ['n_subcases']}, 설계 요소 {summ['n_design_elems']} / "
          f"비설계 {summ['n_nondesign_elems']}, 목적 {summ['objective']}")
     return {"files": summ["files"]}
+
+
+# ---------------------------------------------------------------- v0.25.3 하중 × 설계안 비교(esl_library_analysis_v2.md §7.2)
+XC_SCHEMA = "esl/xcompare/1"
+XC_JSON = "xcompare.json"
+XC_NPZ = "xcompare.npz"
+
+
+def xcompare_stub(status: str, code: str, text: str, *, now: str | None = None) -> dict:
+    """건너뜀·실패 xcompare.json(§7.1 키를 모두 가진 빈 문서 + status·reason). 화면·보고서는 이 사유 1줄 + 옛 구성."""
+    import datetime
+
+    return {"schema": XC_SCHEMA, "created_at": now or datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "status": status, "reason": {"code": code, "text": text}, "source": "full", "base_design": None,
+            "inputs": {}, "designs": [], "loads": [], "cells": [], "rows": [], "cols": [], "own": [],
+            "pairs_load": [], "pairs_design": [], "summary": {"sentences": [], "limit": None},
+            "thresholds": {}, "cut": {"loads": [], "designs": []}, "stats": {}, "warnings": []}
+
+
+def write_xcompare_stub(out: str, status: str, code: str, text: str) -> None:
+    """작업 폴더(<esl_root>/_analysis/<id>/)에 건너뜀·실패 문서를 원자적으로 쓴다(이전 시도의 xcompare.json 은 덮어씀)."""
+    import json
+    import os
+
+    from esl_platform.core.atomic import write_text_atomic
+
+    os.makedirs(out, exist_ok=True)
+    doc = xcompare_stub(status, code, text)
+    write_text_atomic(os.path.join(out, XC_JSON), json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+
+
+def _xcompare_progress(spec: dict):
+    """진행 파일 "<pct>|<문구>"(executor._core_progress 가 읽어 작업 progress_label 로)."""
+    path = spec.get("progress_path")
+    last = [None]
+
+    def put(done: int, total: int, label: str) -> None:
+        if not path:
+            return
+        pct = int(max(0.0, min(99.0, 100.0 * done / max(1, total))))
+        txt = f"{pct}|{label}"
+        if txt == last[0]:
+            return
+        last[0] = txt
+        from esl_platform.core.atomic import write_text_atomic
+
+        write_text_atomic(path, txt, "utf-8")
+    return put
+
+
+def _lib_xcompare(spec: dict, echo) -> dict:
+    """하중 × 설계안 비교(lib_xcompare). 분석 결과(analysis.json·mapped_loads.npz)를 읽어 esl.library.xcompare.run 을 부르고
+    xcompare.json·xcompare.npz 를 분석 폴더에 쓴다. 비교는 부가 산출물 — 어떤 예외든 분석 전체를 실패시키지 않고
+    xcompare.json status failed + 사유를 남긴다(취소·종료 신호는 그대로 전파)."""
+    import inspect
+    import os
+
+    import numpy as np
+
+    L = spec["lib"]
+    out = spec["out"]
+    try:
+        cfg = _lib_cfg(L["cfg"])
+        xc = _mod("esl.library.xcompare")
+        U = _mod("esl.library._util")
+        res, arrays = _read_analysis(out)
+        tgt = L.get("target")
+        target = _load_entry(tgt["dir"], tgt.get("overlay"), raw=True) if tgt else None
+        entries = [_load_entry(it["dir"], it.get("overlay"), raw=True) for it in L["entries"]]
+        o = L.get("options") or {}
+        opts = dict(cfg.get("xcompare") or {})
+        if o.get("base_design"):
+            opts["base_design"] = o["base_design"]
+        opts["analysis"] = res
+        env = L.get("xcompare_env") or {}
+        kw = {}
+        if "progress" in inspect.signature(xc.run).parameters:
+            put = _xcompare_progress(spec)
+            kw["progress"] = lambda done, total: put(done, total, f"설계안 {done}/{total}")
+        echo(f"[lib_xcompare] 하중 항목 {len(entries)}개, 대상 {tgt['id'] if tgt else '없음'}, 기준 설계안 "
+             f"{opts.get('base_design') or '자동'}")
+        doc, xarrays = xc.run(entries, target, opts, env, **kw)
+        w = _writer(spec)
+        w.makedirs(out)
+        U.write_json(w.fresh_file(os.path.join(out, XC_JSON), out), doc)
+        if xarrays:
+            np.savez_compressed(w.fresh_file(os.path.join(out, XC_NPZ), out), **{k: np.asarray(v) for k, v in xarrays.items()})
+        echo(f"[lib_xcompare] status {doc.get('status')}, 하중 {len(doc.get('loads') or [])} × 설계안 {len(doc.get('designs') or [])}, "
+             f"문장 {len((doc.get('summary') or {}).get('sentences') or [])}개")
+        for x in doc.get("warnings") or []:
+            echo(f"  경고: {x}")
+        return {"files": [XC_JSON] + ([XC_NPZ] if xarrays else []), "status": doc.get("status")}
+    except Exception as exc:                           # noqa: BLE001 - 비교 실패 = 경고(분석은 성공). 취소·종료(BaseException)는 전파
+        code = getattr(exc, "code", None) or "XC_FAILED"
+        text = (getattr(exc, "message", None) or str(exc) or type(exc).__name__)[:500]
+        echo(f"[lib_xcompare] 실패 — {code}: {text}")
+        write_xcompare_stub(out, "failed", str(code), text)
+        return {"files": [XC_JSON], "status": "failed"}
 
 
 def _lib_report(spec: dict, echo) -> dict:

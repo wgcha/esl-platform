@@ -435,7 +435,22 @@ def archive_history(cdir: str, job_type: str, job_id: str) -> int:
 
 
 # ---------------------------------------------------------------- 라이브러리 종합분석(P2)
-def _analysis_summary(res: dict[str, Any], opt: dict[str, Any] | None) -> dict[str, Any]:
+def _xcompare_summary(xc: dict[str, Any]) -> dict[str, Any]:
+    """AnalysisOut.result.xcompare(계약 esl_library_analysis_v2.md §7.3): {status, n_loads, n_designs, base_design, headline}.
+    headline = 첫 판정 문장 text — 범위 문장(SCOPE·SCOPE_1D) 다음의 첫 문장(없으면 범위 문장). ok 가 아니면 사유 text."""
+    sents = [x for x in ((xc.get("summary") or {}).get("sentences") or []) if isinstance(x, dict) and x.get("text")]
+    verdict = [x for x in sents if not str(x.get("code") or "").startswith("SCOPE")]
+    head = (verdict or sents or [None])[0]
+    if xc.get("status") != "ok":
+        headline = (xc.get("reason") or {}).get("text")
+    else:
+        headline = head.get("text") if head else None
+    return {"status": xc.get("status"), "n_loads": len(xc.get("loads") or []), "n_designs": len(xc.get("designs") or []),
+            "base_design": xc.get("base_design"), "headline": headline}
+
+
+def _analysis_summary(res: dict[str, Any], opt: dict[str, Any] | None,
+                      xc: dict[str, Any] | None = None) -> dict[str, Any]:
     cases = res.get("cases") or []
     svd = res.get("svd") or {}
     r = int(svd.get("n_modes") or 0)
@@ -468,6 +483,8 @@ def _analysis_summary(res: dict[str, Any], opt: dict[str, Any] | None) -> dict[s
     if opt:
         out["optdeck"] = {k: opt.get(k) for k in ("deck", "files", "objective", "n_subcases", "n_design_elems",
                                                   "n_nondesign_elems", "card_format", "reference_compliance")}
+    if xc is not None:                       # v0.25.3: 새 키만 추가(옛 분석 = 키 없음, 기존 키 불변)
+        out["xcompare"] = _xcompare_summary(xc)
     return out
 
 
@@ -501,8 +518,17 @@ def register_lib_analyze(conn: Connection, job: dict[str, Any], case: Any, adir:
             opt = co.read_json(op)
         except (OSError, ValueError):
             opt = None
+    xc = None
+    xp = os.path.join(adir, "xcompare.json")
+    if os.path.isfile(xp):
+        try:
+            xc = co.read_json(xp)
+            if not isinstance(xc, dict):
+                xc = None
+        except (OSError, ValueError):
+            xc = None
     base = an["dir_rel"]
-    summary = _jsonable(_analysis_summary(res, opt))
+    summary = _jsonable(_analysis_summary(res, opt, xc))
     lib_repo.update_analysis(
         conn, an["id"], result=summary, result_rel=f"{base}/analysis.json",
         report_rel=f"{base}/report.html" if os.path.isfile(os.path.join(adir, "report.html")) else None,
