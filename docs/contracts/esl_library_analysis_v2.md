@@ -221,12 +221,12 @@
 | 유리 / 불리 | rel ≤ −sig_pct / rel ≥ +sig_pct |
 | 가장 유리한 설계안 | `C_worst` 최소(최악 하중 기준 — 덱 목적 minmax 와 같은 눈) · 2위와 차이 < sig_pct 면 "비슷" |
 | 순위 바뀜 | 서로 다른 두 하중의 `best` 가 다르고, 두 하중 모두에서 1·2위 차이 ≥ sig_pct |
-| C·umax 엇갈림 | 같은 칸에서 rel_C ≤ −sig_pct 인데 rel_u ≥ +sig_pct(또는 반대) |
+| C·umax 엇갈림 | 같은 칸에서 rel_C ≤ −sig_pct 인데 rel_u ≥ +sig_pct(또는 반대). **열(최악 하중 기준)에도 같은 규칙**: rel_C_worst ≤ −sig 인데 rel_u_worst ≥ +sig(또는 반대)인 설계안은 "가장 유리"·"불리" 판정 대상에서 빼고 엇갈림 한 문장으로만(§15.3) |
 | 가장 불리한 하중 | 기준 설계안 열에서 umax 최대(문장에 C 최대 하중이 다르면 함께) |
 
 ### 4.3 낙하 그대로 비교 (같은 씬 키, 설계안 ≥ 2)
 
-씬 키 = `compare.SCENE_KEYS`(:47). 같은 키의 항목이 두 설계안 이상에 있으면 그 `self` 칸끼리 umax·C 비 — **실제 낙하 변형끼리의 비교**(전달·같은 하중 가정 없음). 문장 `S-OWN`. 이 비교가 있으면 설계안 유불리 문장에서 먼저 쓴다(D-0.25.3-7).
+씬 키 = `compare.SCENE_KEYS`(:47). 같은 키의 항목이 두 설계안 이상에 있으면 그 `self` 칸끼리 umax·C 비 — **실제 낙하 변형끼리의 비교**(전달·같은 하중 가정 없음). 문장 `S-OWN` — 순서는 §6.1 표대로 **설계안 유불리 문장(S-BEST · S-SAME · S-WORSE) 바로 다음**(같은 하중 비교의 판정 뒤에 실제 낙하 근거를 붙임 — 구현·시험 V-0253-16 과 같음, §15.3 정정. D-0.25.3-7 의 "먼저" = 근거로서의 우선이지 문장 순서가 아님). 씬이 여럿이면 |rel_u| 최대 씬 1개를 말하되, **같은 두 설계안의 다른 씬이 반대 방향(±sig 넘음)이면 숨기지 않고** `OWN_MIXED` 한 문장(가장 작아진 씬 · 가장 커진 씬)으로 말한다.
 
 ---
 
@@ -282,14 +282,15 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 | ID | 낼 조건 | 수준 | 문구 코드 | 채우는 값 |
 |---|---|---|---|---|
 | S-SCOPE | 항상 | info | `SCOPE` / `SCOPE_1D`(설계안 1개) | 하중 수 · 설계안 수 · 기준 이름 |
-| S-BEST | 설계안 ≥ 2, 가장 유리한 설계안이 기준과 다르고 차이 ≥ sig | good | `BEST` | 설계안 · rel_C_worst % · rel_u_worst % · 최악 하중 |
+| S-MEM | 메모리로 비운 설계안(칸 `XC_MEMORY`)이 있음(§15.3) | warn | `SKIP_MEMORY` | 설계안 수 · 이름 |
+| S-BEST | 설계안 ≥ 2, 가장 유리한 설계안이 기준과 다르고 차이 ≥ sig, **그 설계안 열이 엇갈림 아님** | good | `BEST` | 설계안 · rel_C_worst % · rel_u_worst % · 최악 하중 |
 | S-SAME | 설계안 ≥ 2, 모든 설계안 \|rel_C_worst\|·\|rel_u_worst\| < sig | info | `DESIGN_SAME` | sig % |
-| S-WORSE | 기준보다 불리한 설계안이 있음 | warn | `WORSE` | 설계안 · % · 하중 |
-| S-OWN | §4.3 짝이 있음(가장 차이 큰 씬 1개) | good/warn | `OWN_BETTER` / `OWN_WORSE` / `OWN_SAME` | 씬 · 두 설계안 · umax 비 % |
+| S-WORSE | 기준보다 불리한 설계안이 있음(**열 엇갈림 설계안 제외**) | warn | `WORSE` | 설계안 · % · 하중 |
+| S-OWN | §4.3 짝이 있음(가장 차이 큰 씬 1개, 같은 쌍 반대 방향 씬이 있으면 엇갈림) | good/warn/info | `OWN_BETTER` / `OWN_WORSE` / `OWN_SAME` / `OWN_MIXED`(warn) | 씬 · 두 설계안 · umax 비 % |
 | S-FLIP | 순위 바뀜 | warn | `RANK_FLIP` | 하중 A·유리 설계안 · 하중 B·유리 설계안 |
-| S-SPLIT | C·umax 엇갈림 | warn | `C_U_SPLIT` | 설계안 · 하중 · rel_C % · rel_u % · umax 구역 |
+| S-SPLIT | C·umax 엇갈림 — 열(최악 하중 기준) 먼저, 없으면 칸 | warn | `C_U_SPLIT_WORST`(열) / `C_U_SPLIT`(칸) | 설계안 · 하중 · rel_C % · rel_u % · (칸) umax 구역 |
 | S-WLOAD | 항상 | info | `WORST_LOAD` / `WORST_LOAD_TIE`(2위와 < sig) | 하중 · umax(단위) · 구역 · 모드 이름 |
-| S-PAIR | 하중 ≥ 2 — cos 최소 쌍 1개(+ cos ≥ 같음 기준인 쌍이 있으면 그 수) | info | `PAIR_{패턴}_{모드}`(3 × 3 = 9 문구) + 덧붙임 `ADD_CONC`·`ADD_SHIFT`·`ADD_MODE` | 두 하중 · cos · MAC · 방향 낱말 · 늘어난 성분 |
+| S-PAIR | 하중 ≥ 2 — cos 최소 쌍 1개(+ cos ≥ 같음 기준인 쌍이 있으면 그 수) | info | `PAIR_{패턴}_{모드}`(3 × 3 = 9 문구) · MAC 없음 = `PAIR_{패턴}_none` + 뺀 까닭 `PAIR_WHY_{기준 칸 skipped 코드}`(크기 다름·메모리, 그 밖 `PAIR_WHY_OTHER`) + 덧붙임 `ADD_CONC`·`ADD_SHIFT`·`ADD_MODE` | 두 하중 · cos · MAC · 방향 낱말 · 늘어난 성분 |
 | S-DMODE | 설계안 ≥ 2 — 최악 하중에서 설계안 간 MAC < `mac_same` | warn | `DESIGN_MODE_CHANGED` | 두 설계안 · MAC · 늘어난 성분 · umax 이동 구역 |
 | S-GROUP | 하중 ≥ 3 | info | `GROUPS` | 묶음 수 · 가장 큰 묶음의 씬 유형 |
 | S-TRUST | 조건부 PASS·확정 FAIL 하중, 전달 진단 경고(far_frac·반력), 매핑 보존 오차 임계 초과 | warn | `TRUST_VERDICT` / `TRUST_TRANSFER` | 하중 수 · 이름 |
@@ -306,13 +307,13 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 
 ### 6.3 숫자 규칙
 
-- 문장당 숫자 ≤ 2개(%·cos·MAC·mm 중). % 는 정수(절대값 < 1 = "1 % 미만"), cos·MAC 소수 2자리, 길이 유효 3자리 + 단위(`units_label`).
+- 문장당 숫자 ≤ 2개(%·cos·MAC·mm 중). % 는 정수(절대값 < 1 = "1 % 미만"), cos·MAC 소수 2자리, 길이 유효 3자리 + **길이 단위**(`inputs.length_unit` = 모델 단위계 `units_label`(rad /BEGIN "질량 길이 시간", 예 "Mg mm s")에서 길이만 — `narrate.length_unit`, 표 = 자원 `lib_summary_messages.json` 의 `length_units`(낱말·m 배율). 공백 3칸이면 가운데 칸, 아니면 표에 있는 길이 낱말 1개. 모르면 단위 없이 숫자만 — 단위계 문자열을 길이 단위로 쓰지 않는다). 화면 범례·보고서 umax 표도 같은 `length_unit`(§15.3 정정 — 전에는 `units_label` 그대로라 "1.20 Mg mm s").
 - 증감은 낱말로("12 % 작다") — 부호 숫자 금지. C 는 "컴플라이언스(작을수록 강함)" 를 첫 문장에서 한 번만 풀어 씀.
 - 문장에 항목 ID·셀 번호·SVD·k-medoids 낱말 금지(자원 시험 V-0253-17).
 
 ### 6.4 문구 자원 `resources/lib_summary_messages.json`
 
-`{"version": 1, "messages": {코드: 문구 틀}}` — `doe_messages.json` 과 같은 형식·같은 읽기 함수. 자리 표시자 `{이름}`. 예(확정 문구는 C1 이 자원에 — 아래는 뜻 고정용):
+`{"version": 1, "messages": {코드: 문구 틀}, "length_units": {names, scales_m, scale_rtol}}` — `doe_messages.json` 과 같은 형식·같은 읽기 함수(표는 `esl.io.messages.section`). 자리 표시자 `{이름}`, **조사 꼴 `{이름:이/가}`**(`이/가`·`은/는`·`을/를`·`와/과`·`으로/로` — 값의 끝소리로 고름: `narrate.josa`, 영숫자는 읽는 소리 — v001 → "이", v002 → "가", 끝 괄호 덧말은 건너뜀), **괄호 덧말 꼴 `{이름:paren}`**(`PAREN` "({x})", 값에 괄호가 있으면 `PAREN_ALT` " ‘{x}’" — 이중 괄호 방지). 위치 낱말 + 조사는 붙여 쓴다("왼쪽 아래에서"). 그 밖의 꼴 = `CONFIG_INVALID`(`check_rules`). 아래 예는 뜻 고정용(확정 문구 = 자원):
 
 - `SCOPE`: "하중 {n_loads}개(낙하 씬)를 설계안 {n_designs}개에 똑같이 주고 비교했습니다. 기준은 {base} 입니다."
 - `BEST`: "{design} 이 가장 유리합니다 — 가장 불리한 하중({load})에서도 기준보다 최대 변위가 {pct_u} % 작고 컴플라이언스(작을수록 강함)가 {pct_c} % 낮습니다."
@@ -346,6 +347,8 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 ```
 
 `xcompare.npz`: `grid_F` (K, D, nx, ny, 3 국부 성분) · `grid_u` (K, D, nx, ny) · `load_id`·`design_id` · `outline_<d>`(설계안 외곽 선분).
+
+(§15.3 추가 키: `inputs.length_unit`(변위 단위) · `cells[].skipped.detail?`(개발자용 원문 — `text` 는 자원 `REASON_*` 문구만) · `warnings[].detail?`(원문). `warnings[].text` = 자원 `WARN_<code>` 문구(칸·하중·설계안 라벨 포함) — 화면·보고서는 `text` 만, 코드는 `code` 키·data 속성.)
 
 `analysis.json`·`mapped_loads.npz`·`envelope.csv`·`representatives.csv`·`opt/**` 는 키·바이트 불변(§9).
 
@@ -491,6 +494,8 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 | 36 | 2560 × 1440: 1~3 단이 스크롤 없이 한 화면(Playwright 뷰포트), 1920 × 1080 에서 카드 안 스크롤만 |
 | 37 | `check:api`(필드명 일치) · 접힘 3개 기본 닫힘 · 주 버튼 1개 |
 
+(§15.2·§15.3 추가: 38 라벨 · 39 S-TRUST 매핑 · 40 한계 · 41 최악 하중 정의(DESIGN_SAME 포함, "가장 불리한 하중" 문구 0) · **42** 같은 설계안에 유리·불리 판정 동시 0(열 엇갈림 = 엇갈림 한 문장, 무작위 문서 400) · **43** 길이 단위 = 단위계에서 길이만(실제 파이프라인 항목 /BEGIN "Mg mm s" → 문장·보고서 표 "mm") · **44** 조사·띄어쓰기·이중 괄호 · **45** 메모리로 비운 열 문장·변형 비교 제외 사유(코어 XC_MEMORY 경로) · **46** 완전히 같은 하중 라벨 순번 · **47** 경고·빈 칸 글자 = 사용자 문구. V-1 나머지 = 스터디 d000 per_esl 대조(`test_xcompare_study.py`), V-26 전용 = 꺼낸 배치 판정 = 062dfd7c 골든, V-36 = 렌더 DOM 구조 단언(vitest — jsdom 은 배치 계산이 없어 높이·스크롤은 css 규칙 대조 그대로).)
+
 ---
 
 ## 11. 구현 분할 (파일 소유 겹침 0)
@@ -610,3 +615,39 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 - **실측(§8.2, C1 — 이 시험 환경 2코어 · SuperLU 만, cholmod 없음)**: 3만 노드 · 설계안 2 · 하중 12(cross 포함) = 69.7 s(분해 2 ·
   풀이 24), 최대 RSS 2.95 GB. 6만 노드는 cgroup 한도(≈ 5.7 GB)에서 OOM, 22만 노드 SuperLU 추정 15.5 GB → 현장(cholmod·pardiso)
   E-0253-5 에서 시간·메모리 실측. `memory_margin` 추정이 모자라면 그 설계안 칸 = `XC_MEMORY`(나머지는 계속).
+
+### 15.3 Verifier 지적 수정 메모 (2026-12-15, release/v0.25.3 — Verifier 0979146c: Major 2 · Minor 10)
+
+- **모순 판정 제거(Major 1)**: `S-BEST`·`S-WORSE` 는 열(`rel_C_worst`·`rel_u_worst`)이 엇갈린 설계안(C 유리 · umax 불리 또는 반대)을 판정하지
+  않는다(`narrate._col_split`). 그 설계안은 `S-SPLIT` 의 새 문구 **`C_U_SPLIT_WORST`** 한 문장("{설계안}은 기준과 비교해 강성과 변형이
+  엇갈립니다 — 컴플라이언스가 가장 큰 하중 기준으로 컴플라이언스는 … 모든 하중 중 최대 변위는 …"). 열 엇갈림이 없을 때만 칸 엇갈림
+  `C_U_SPLIT`. 재현(narr_probe.py) = V-0253-42.
+- **길이 단위(Major 2)**: §6.3 정정 — `inputs.length_unit = narrate.length_unit(units_label, 자원 length_units)`. 문장 `LEN`·화면 범례
+  (`FigLegend unit`)·보고서 umax 표가 이것만 쓴다. 기존 단위계 파서(`esl.rad` /BEGIN → `units_label` 은 빈 칸을 빼고 잇기 — 칸 위치가
+  사라짐, `mesh_input.length_unit` 은 /BEGIN 행이 필요)를 그대로 쓸 수 없어 표를 자원에 둠: 공백 3칸 = 가운데(같은 자리 규칙), 숫자 =
+  m 배율(1e-3 = mm), 그 밖 = 표 낱말 1개. 시험용 합성 항목(`xc_synth`)도 실제 꼴 "Mg mm s" 로 바꿈 + 실제 파이프라인 e2e(V-0253-43).
+- **조사·띄어쓰기(Minor 1)**: 자원 틀 꼴 `{이름:이/가}` 등(§6.4) + `narrate.josa`(한글 종성 · 숫자 영일이삼… · 로마자 엘엠엔알만 받침 ·
+  끝 괄호 덧말 건너뜀, 으로/로 = ㄹ 받침이면 로). 위치 낱말·라벨 뒤 조사는 붙여 씀. 이중 괄호: 라벨에 괄호가 있으면 `PAREN_ALT`
+  " ‘…’"(예 "컴플라이언스가 가장 큰 하중 ‘꼭지점 S2 · 146 (v001)’ 기준으로"). `WORST_LOAD` 는 "기준 설계안의 최대 변위(39.7 mm)는" 으로
+  바꿔 단위 뒤 조사를 없앰.
+- **DESIGN_SAME(Minor 2)**: "가장 불리한 하중" → "컴플라이언스가 가장 큰 하중 기준 컴플라이언스와 모든 하중 중 최대 변위의 차이"
+  (판정 `w_same` 의 정의 그대로). V-0253-41 이 모든 문구에서 "가장 불리한 하중" 0 을 검사.
+- **S-OWN 순서(Minor 3)**: 계약 §4.3 을 구현·§6.1 표 순서로 정정(유불리 문장 다음). 반대 방향 씬 숨김은 의도 아님 → `OWN_MIXED`(warn).
+- **메모리(Minor 4)**: 새 규칙 **`S-MEM`**(S-SCOPE 다음, warn, `SKIP_MEMORY` "메모리가 모자라 설계안 n개(…)는 풀지 않고 그 열을
+  비웠습니다."). `PAIR_*_none` 의 고정 사유("크기가 다른 모델")를 `{why}` 로 — 기준 칸 skipped 코드별 `PAIR_WHY_XC_SIZE_MISMATCH`·
+  `PAIR_WHY_XC_MEMORY`·`PAIR_WHY_OTHER`. 메모리 추정이 실측보다 낙관·cgroup 한도 무시(Verifier 13번)는 **보류**: 추정 함수
+  `evaluate.parallel_limit`·`shell.available_memory_bytes` 는 강성 스터디 공용(§9 — 호출만)이라 이 수정 범위 밖, 현장 E-0253-5 실측 뒤
+  별도 과제.
+- **핀 잘림(Minor 5)**: `GridFigure` viewBox 에 핀 반지름 + 2 여백(하중·변형 그림 같은 여백). 보고서 `heatmap` 은 축 여백(ox 46 · oy 24
+  · 아래 범례) 안이라 잘리지 않음 — 변경 없음(xc=None 바이트 불변).
+- **원시 코드(Minor 6)**: `warnings[].text` = 자원 `WARN_REACTION_RESIDUAL`·`WARN_MAPPING_CONSERVATION`·`WARN_XC_DISP_FAILED`·
+  `WARN_XC_MEMORY`·`WARN_OTHER`(코어 `_warning_texts`), 원문 = `detail`. 빈 칸 `skipped.text` = `REASON_*` 만(예외 원문 = `detail`).
+  화면 툴팁·경고 목록 = text, 코드·원문 = `data-code`·`data-detail`.
+- **라벨 순번(Minor 8)**: 씬 라벨 → 출처 괄호 → `compare.scene_label` 뒤에도 같으면 `LABEL_SEQ` "{label} [n]"(목록 순서대로 1, 2, …).
+- **대체값(Minor 9)**: 백엔드 `XC_FIELDS_MAX` 상수 삭제 — 저장 thresholds → 라이브러리 설정 `xcompare` → `core_adapter.xcompare_defaults()`
+  (= `settings.XCOMPARE_DEFAULTS`). 워커 `enabled` 도 같은 순서.
+- **집중도 정의(Minor 10, §5.1 보충)**: `conc = (상위 ⌊k⌋ 셀 ‖F_c‖ 합 + (k − ⌊k⌋)·다음 셀 ‖F_c‖) / 전체 합`, k = max(1, `conc_cell_frac` × 셀 수)
+  (셀 = 정규화 격자 nx × ny, 큰 순). 셀 수 × frac 이 정수가 아니면 경계 셀을 비율만큼 넣는 보간 — 격자 크기가 바뀌어도 값이 계단처럼
+  튀지 않게(예 48셀 × 0.1 = 4.8 셀 = 상위 4셀 + 5번째 셀 0.8). 균일 = frac, 한 셀 = 1(V-0253-8), 상한 1.
+- 시험(V-0253-1 나머지·26 전용·36 렌더·42~47): §10 끝 참고. 문구·표 = `resources/lib_summary_messages.json` 한 곳(배포 목록 변경 없음 — 같은 파일).
+
