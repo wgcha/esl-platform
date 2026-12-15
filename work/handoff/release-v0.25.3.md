@@ -2,7 +2,7 @@
 
 ## 접점 껍데기 커밋 (B1·F1 은 이 해시부터)
 
-- 접점 커밋: (push 뒤 채움)
+- 접점 커밋: **dc18e375** (push 완료)
 - `esl/library/xcompare.py` — `SCHEMA`·`DOC_KEYS`·`*_KEYS`·`NPZ_KEYS`·`OUTLINE_PREFIX`·`REASONS`·`XPLAN`·`SOURCES`·
   `run(entries, target, opts, env) -> (doc, arrays)`·`empty_doc(status, code, text, …)`(skipped·failed 문서)·
   `fields(doc, arrays, cells, max_cells)`(= `GET …/xcompare/fields` 응답 본문)·`save(doc, arrays, out_dir, writer)`·`load(out_dir)`·
