@@ -399,6 +399,7 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 | `center_shift_min` · `conc_cell_frac` · `conc_delta_min` · `mode_delta_min` | 0.05 · 0.1 · 0.1 · 0.1 | §5.3 |
 | `max_sentences` · `report_pairs` · `pair_fields_max` | 8 · 6 · 4 | 표시 상한 |
 | `transfer_far_warn` | 0.05 | 전달 far_frac 경고(S-TRUST) |
+| `mapping_cons_warn` | 1.0e-3 | 분석 매핑 셀 합력·합모멘트 보존 상대오차 경고(S-TRUST) — 통합 때 추가(§15.2, 임시값) |
 
 새로 만들지 않고 **그대로 받는 값**(B1 이 작업 params `xcompare_env` 로 — 강성 스터디 생성이 스냅샷에 넣는 것과 같은 읽기 경로): 솔버(`drill_factor`·`backend`·점검 키) · `solve.reaction_warn` · `rank.eval_region`·`eval_free_edge_mm`·`eval_boxes` · `load_transfer`(방법·work 설정) · `opt_run.mode`. 같은 값을 `xcompare` 아래에 복제하지 않는다(V-0253-19).
 
@@ -559,8 +560,53 @@ LLM 없음. **지표 → 판정(§4.2·§5.3) → 규칙 표 → 문구 자원**
 - **지지**: XPLAN `sup` 은 하중 항목의 3-2-1 → 설계안 안에서 지지 집합이 다르면 집합마다 분해(같은 메시 항목은 같은 3-2-1 이라
   보통 분해 = D). `xfer` 거리 한도 = 스터디 `load_transfer.support_tol_mm`, 없으면 2h(h = 설계안 모서리 길이 중앙값 — ①② 와 같음).
 - **S-TRUST**: 검증 PASS 아님 → `TRUST_VERDICT`, 아니면 전달 far_frac > `transfer_far_warn`·전달 경고·지지 fallback·
-  REACTION_RESIDUAL → `TRUST_TRANSFER`. "매핑 보존 오차 임계 초과" 는 §8.1 에 임계 키가 없어 넣지 않음(미해결 — 키를 정하면 추가).
+  REACTION_RESIDUAL → `TRUST_TRANSFER`. "매핑 보존 오차 임계 초과" 는 §8.1 에 임계 키가 없어 넣지 않음(→ §15.2 에서 해결).
 - **설계안 = mesh_sha256**: 항목 mesh_sha256 은 두께를 포함하지 않으므로 두께만 다른 버전은 한 설계안으로 묶인다(정의 그대로).
 - **단계 실행 함수**: `esl.library.cli.xcompare_stage(...)`(끔 = skipped · 예외 = failed 문서 저장, 예외를 밖으로 내지 않음) ·
   `cli.xcompare_env(doe_cfg, opt_cfg)`(§8.1 "그대로 받는 값" → env). 저장·읽기는 `xcompare.save`·`load` 두 함수만(run 은 IO 없음).
 
+### 15.2 통합 변경 메모 (2026-12-15, release/v0.25.3 INT — C1 372635ce · B1 28a84fc3 · F1 19d13854)
+
+- **워커 = 코어 진입점 한 곳**: `lib_xcompare` 자식 = `cli.xcompare_stage(out, writer, entries, target, analysis, cfg, env,
+  base_design, enabled)`(B1 의 run·save 직접 호출 제거). env = `cli.xcompare_env()`(코어 기본) 위에 작업 params `xcompare_env`
+  (API 가 강성 스터디와 같은 읽기 경로로 고정 — §8.1) + 실행 때 `raw_of`·`progress`·`units_label`. API env 에 `memory_margin`
+  (`bead_doe.run.memory_margin`) 추가 — 키 집합 = `cli.xcompare_env()` 키 집합(V-0253-31). 요청·설정이 끄면 executor 가 코어
+  자식 없이 skipped 문서(사유 문구 = 자원 `REASON_XC_DISABLED`). 코어 밖 예외·자식 강제 종료 = failed 문서 + 단계 SKIPPED +
+  작업 경고 1개(분석 SUCCEEDED) — 규칙 그대로. `xcompare_stage` 는 opts 에 `grid`(= analysis.json grid) 를 넣는다.
+- **보고서 단계**: 워커 `lib_report` 가 `xcompare.load(분석 폴더)` 를 `report_analysis.write(xc=)` 로 넘긴다(통합 전에는 빠져서
+  플랫폼 보고서가 늘 옛 구성이었음 — e2e 로 발견). 비교 파일이 없으면 `xc=None`(v0.25.2 바이트).
+- **오류 코드**: 없는·빈 칸 = 404 **`XC_NOT_AVAILABLE`** 하나(B1 의 `XC_CELL_NOT_FOUND` 없앰 — 코어 `fields` 와 같은 이름).
+- **화면·API 꼴 = 코어 실제 산출물**(F1 가정 정정): `refs.cells` = `[[load, design]]`, `refs.pairs` = `{kind: load, a, b} |
+  {kind: design, load, a, b}`(문자열 `"a:b"` 아님) · `summary.limit` = 문장 객체(응답 스키마 `XcompareSummary.limit:
+  XcompareSentence | null`) · `warnings[]` = `{code, design?, load?, text}` · `fields.cells[].outline` = 선분 `[[ξ0, η0], [ξ1, η1]]` ·
+  `cells[].kind` = `own | same_load`(화면 낱말 "낙하 그대로·같은 하중") · 판정 `verdict.pattern·mode` = `same | similar | diff`
+  (화면 낱말 같음·비슷·다름) · `loads[].cluster` 0 기반(화면 C{n+1}) · `rel_*` 비율 · `designs[].id` = `base_design` =
+  `cells[].design`(`D1`…). 목(`frontend/src/mock/fixtures/xcompare*.json`) = `make_fixture.py` 가 같은 바이트로 복사한 코어
+  산출물 — 프런트 V-0253-30 이 바이트·fields range 규칙·refs 대조.
+- **라벨(사용자 스크린샷 피드백 — 하중 이름에 설계안 이름이 섞여 헷갈리고 문장이 김)**: 코어가 만든다(`xcompare.design_label`·
+  `design_labels`·`load_label`·`load_labels`). 하중 = **씬 라벨만** = `LOAD_LABEL_ORIENT` "{낙하 유형 낱말} S{scene} · {orient}"
+  (orient 없으면 `LOAD_LABEL`, 낱말 `DROP_Corner|Edge|Face`) — 같은 라벨이 둘 이상이면 `LABEL_SRC` "{label} ({출처 설계안 라벨})",
+  그래도 같으면(같은 버전·다른 시나리오 등) 씬 라벨 자리에 기존 `compare.scene_label`. 설계안 = **버전만**(`DESIGN_LABEL`),
+  설계안끼리 모델 이름이 다를 때만 `DESIGN_LABEL_MODEL` "{모델} · {버전}", 같은 라벨이 둘이면 메시 해시 앞 6자리 괄호.
+  새 키 `cells[].label` = 칸 라벨 `CELL_LABEL` "{하중} × {설계안}"(하중 라벨이 출처 괄호로 그 설계안을 이미 말하면 하중 라벨만) —
+  화면 그림 제목·칸 툴팁·보고서 쌍 그림 제목이 같은 글자. `own[].label` = 씬 라벨(출처 괄호 없음), `GROUPS` 의 씬 유형도
+  `DROP_*` 낱말. 문구·구분자(`LIST_SEP` 포함)는 전부 자원에(V-0253-17 자리 표시자 대조). 만들기 화면 기준 설계안 목록도 같은 규칙.
+- **최악 하중 정의 구분(문장 모순 방지)**: `BEST`·`WORSE`·`DESIGN_MODE_CHANGED` 의 하중 = **"컴플라이언스가 가장 큰 하중"**
+  (`cols.worst_load` — 덱 minmax 와 같은 눈), d_u = "모든 하중 중 최대 변위"(`umax_worst`), `WORST_LOAD(_TIE)` = **"최대 변위가 가장
+  큰 하중"**(기준 설계안 umax 최대, §4.2). 전에는 둘 다 "가장 불리한 하중" 이라 fixture 에서 서로 다른 하중을 같은 말로 불렀다
+  (V-0253-41).
+- **S-TRUST 매핑 보존 오차**: 라이브러리 설정에 재사용할 임계 키가 없어(esl_p2_library §3 매핑은 보존 오차를 기록만) `xcompare`
+  블록에 새 키 **`mapping_cons_warn` 1.0e-3**(settings SCHEMA·`XCOMPARE_DEFAULTS`·`config/library.example.yaml` 같은 이름·값 —
+  임시값). 분석 `cases[].mapping.conservation_rel_max` > 이 값인 하중 = `warnings[]` `MAPPING_CONSERVATION` → `TRUST_TRANSFER`
+  하중 목록에(`narrate.TRUST_WARN_CODES`) — V-0253-39.
+- **한계(두께만 다른 버전)**: 정의(설계안 = `mesh_sha256`, 두께 없음) 유지. `LIMIT_FULL` 에 "설계안은 메시로 구분 — 두께·재료만
+  다른 버전은 한 설계안으로 묶임" 을 항상 붙이고, 새 키 `designs[].versions`(그 메시에 묶인 버전, 자연 정렬)가 2개 이상이면
+  `ADD_LIMIT_MERGED` "이번 비교에서는 {설계안} 에 {버전들} 가 함께 묶였습니다." — 화면 한계 줄·보고서 한계 절 같은 글자(V-0253-40).
+- **묶음**: 분석 zip "csv" = `*.csv` + `analysis.json` + **`xcompare.json`**, "raw" = npz(`xcompare.npz` 포함).
+- **e2e**: 같은 모델 3버전(v001 · v002 같은 크기 다른 메시 = cross · v003 1.2 배 = size 칸 비움) · 하중 3 → XCOMPARE
+  **SUCCEEDED**, `result.xcompare.status ok`, 설계안 라벨 v001·v002·v003, 하중 라벨 = 씬 라벨 + "(버전)", fields 200 · 빈 칸 404,
+  보고서 문장 = xcompare.json.
+- 시험 추가: V-0253-38(라벨)·39(S-TRUST 매핑)·40(한계)·41(최악 하중 정의) `tests/library/test_xcompare_labels.py`, 프런트 V-0253-30.
+- **실측(§8.2, C1 — 이 시험 환경 2코어 · SuperLU 만, cholmod 없음)**: 3만 노드 · 설계안 2 · 하중 12(cross 포함) = 69.7 s(분해 2 ·
+  풀이 24), 최대 RSS 2.95 GB. 6만 노드는 cgroup 한도(≈ 5.7 GB)에서 OOM, 22만 노드 SuperLU 추정 15.5 GB → 현장(cholmod·pardiso)
+  E-0253-5 에서 시간·메모리 실측. `memory_margin` 추정이 모자라면 그 설계안 칸 = `XC_MEMORY`(나머지는 계속).

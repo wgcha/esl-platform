@@ -748,6 +748,30 @@ $env:PGPASSWORD = $null
 
 ---
 
+### 4.13 v0.25.3 업데이트 안내(라이브러리 종합분석 v2 — 자연어 요약 + 하중 × 설계안 비교)
+
+**DB migration 없음.** **beadgraph 1.3.0 그대로**. 작업 종류는 그대로이고 `LIB_ANALYZE` 단계만 4 → 5(분석 · 덱 · **비교** `lib_xcompare` · 보고서 · 등록). 현장 확인표 `docs/manual/field_check_v0253.md`. 계약 `docs/contracts/esl_library_analysis_v2.md`(§15 구현·통합 메모).
+
+- **새 자원 `resources/lib_summary_messages.json`**(요약 문장·라벨 문구 원본 — 코드에는 키만). 설치·업데이트 스크립트(`install-common.ps1` `$EslAppItems`)·오프라인 묶음(`collect-offline.sh`·`.ps1`)에 들어 있다. 빠지면 비교 단계가 `CONFIG_INVALID` 로 실패(분석은 성공, 화면 "비교 요약 없음 — …").
+- **새 설정 — `library.yaml` 블록 `xcompare`**(설치본 `library.yaml` 은 업데이트 때 덮어쓰지 않으므로 블록·키가 없으면 기본값으로 채움. 같은 이름·값이 `esl/library/settings.py` 와 `config/library.example.yaml` 에 있음, 범위 밖 = 시작 시 `CONFIG_INVALID`):
+  | 키 | 기본 | 뜻 |
+  |---|---|---|
+  | `enabled` | true | 새 분석에서 비교 단계 실행(요청 `options.xcompare` 가 우선) |
+  | `max_loads` · `max_designs` | 12 · 4 | 행렬 크기 상한(넘으면 패턴 묶음 대표 → 최악 → Σ\|f\| 순 / 기준 + 항목 많은 순으로 자름) |
+  | `size_tol` | 0.02 | 크기 비 한도 — 넘는 모델(인치 다름) 칸은 비움 |
+  | `sig_pct` | 5.0 | "비슷" 한도(%) |
+  | `cos_diff` · `mac_same` · `mac_diff` | 0.8 · 0.9 · 0.7 | 하중 패턴 "다름"·변형 모드 같음/다름 한도("같음" = `convergence.cos_min`) — 현장 E-0253-6 으로 조정 |
+  | `center_shift_min` · `conc_cell_frac` · `conc_delta_min` · `mode_delta_min` | 0.05 · 0.1 · 0.1 · 0.1 | 하중 중심 이동·집중도·모드 성분 덧붙임 문장 한도 |
+  | `max_sentences` · `report_pairs` · `pair_fields_max` | 8 · 6 · 4 | 요약 문장·보고서 쌍 그림·화면 그림 API 칸 상한 |
+  | `transfer_far_warn` | 0.05 | 하중 전달 먼 노드 비 경고(요약 "조심" 문장) |
+  | `mapping_cons_warn` | 1.0e-3 | 분석 매핑 셀 합력·합모멘트 보존 상대오차 경고(요약 "조심" 문장) — 임시값 |
+- **그대로 받는 값**: 솔버·`solve.reaction_warn`·`rank.eval_region`·`load_transfer`·`opt_run.mode`·배치 판정(`select.step_graph.fixed_transfer`·`keepout.hole_min_perimeter_mm`)·`run.memory_margin` 은 강성 평가 스터디 설정(`esl_platform.yaml`)을 분석 생성 때 작업 params `xcompare_env` 로 고정한다(`xcompare` 블록에 복제하지 않음).
+- **시간·메모리**: 설계안마다 분해 1회 + 칸마다 풀이 1회(설계안은 차례로). 22만 노드 · 설계안 2 · 하중 12 = 현장 E-0253-5 실측(추정 3 ~ 6 분). `run.memory_margin` 추정으로 모자란 설계안은 칸을 비우고(`XC_MEMORY`) 계속한다. 진행 문구 "설계안 n/D".
+- **새 파일**: 분석 폴더 `<esl_root>/_analysis/<id>/xcompare.json`·`xcompare.npz`(그 밖 산출물·옛 분석은 바이트 불변). 분석 zip "csv" 에 `xcompare.json`, "raw" 에 `xcompare.npz`.
+- **새 API**: `GET /library/analyses/{id}/xcompare`·`…/xcompare/fields?cells=<하중>:<설계안>[,…]`(옛 분석·없는 칸 = 404 `XC_NOT_AVAILABLE`), 요청 `options.base_design`(분석 항목·대상 ID — 아니면 422 `BASE_DESIGN_INVALID`)·`options.xcompare`, 응답 `result.xcompare`(새 분석만).
+- **작업 재시작**: `ESL-Backend`·`ESL-Worker`.
+- 서버는 라이브러리 항목·Case·입력 폴더를 읽기만 한다(비교도 분석 폴더 안에만 쓴다).
+
 ## 10. 환경 점검
 
 관리 화면의 환경 점검이 아직 없으므로 두 가지로 확인한다. 설치·업데이트 스크립트는 시작 뒤 자동으로 표를 출력한다.
