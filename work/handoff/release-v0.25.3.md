@@ -12,7 +12,12 @@
   낱말), 목 = 실제 fixture(make_fixture.py 가 frontend/src/mock/fixtures/ 로 복사), V-0253-30 프런트 시험, check:api 통과
   (schemas XcompareSummary.limit = XcompareSentence|None). e2e XCOMPARE = SUCCEEDED·ok(3버전). **발견**: 워커 _lib_report 가
   xc 를 안 넘겨 보고서가 옛 구성이었음 → xcompare.load 로 넘김.
-- [ ] 6 bundle csv · 7 시험 전체 · 8 스크린샷 · 9 문서
+- [x] 6 bundle csv 에 xcompare.json(raw 에 xcompare.npz) — test_p3_ux::test_analysis_bundle
+- [x] 8 스크린샷 work/screens/v0253_lib_xcompare_real_{2560,1280}.png (스크립트 /home/claude/int253_scripts/xcshot.mjs, 목 빌드
+  /home/claude/dist-mock-int-0253). 문장 모순 없음(BEST = C 최대 하중, WLOAD = umax 최대 하중 — 문장에 정의 적음)
+- [x] 9 문서: CHANGELOG·VERSION 0.25.3·버전 시험 2곳·user.md·admin.md §4.13·field_check_v0253·계약 §15.2·D-0.25.3-21~24
+- [ ] 7 시험 전체: `nohup /tmp/int253/run_all.sh`(STEPS="core backend worker vitest checkapi tsc", 진행 /tmp/int253/progress.txt,
+  로그 /tmp/int253/<step>.log) → 끝나면 이 메모·wip-*.md 삭제 커밋
 
 
 ## 접점 껍데기 커밋 (B1·F1 은 이 해시부터)
