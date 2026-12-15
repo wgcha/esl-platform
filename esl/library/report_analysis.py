@@ -472,8 +472,11 @@ def _deck_section(r) -> str:
 
 
 def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_summary: dict | None = None,
-          info: dict | None = None) -> str:
-    """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다."""
+          info: dict | None = None, xc: dict | None = None) -> str:
+    """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다.
+
+    xc(v0.25.3 esl_library_analysis_v2.md §7.5) = {"doc": xcompare.json 문서, "arrays": xcompare.npz 배열 | None} | None.
+    None = v0.25.2 와 같은 바이트(V-0253-22). doc.status 가 ok 가 아니면 옛 구성 + 머리 아래 사유 1줄."""
     if arrays is None:
         arrays = U.load_npz(os.path.join(os.path.dirname(os.path.abspath(out_html)), "mapped_loads.npz"))
     r = analysis_result
