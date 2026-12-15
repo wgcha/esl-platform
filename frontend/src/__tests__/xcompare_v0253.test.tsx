@@ -1,13 +1,14 @@
 // v0.25.3 F1 — 종합분석 v2 화면(계약 esl_library_analysis_v2.md §10.5 V-0253-32~37) + 통합 V-0253-30(목 = 실제 코어 산출물)
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
 import { css, cssGradient, mapFor, srgb, textOn } from "../lib/colormap";
 import { makeXcBrief, makeXcFields, makeXcompare } from "../mock/xcmock";
 import { designChoices } from "../pages/library/AnalysisNew";
 import { cellKey, cellLabel, defaultPair, figTitle, pctText, refsAllCells, refsToCells, relToT } from "../pages/library/xcompare/util";
+import { GridFigure } from "../pages/library/xcompare/GridFigure";
 import type { EntryOut, XcompareFieldsOut, XcompareOut } from "../api/types";
 
 afterEach(cleanup);
@@ -127,9 +128,12 @@ describe("V-0253-33 행렬", () => {
     expect(Number(cell(LC, D2).getAttribute("data-t"))).toBeGreaterThan(0.5);
     const empty = cell(LB, D2);
     expect(empty.getAttribute("data-empty")).toBe("true");
-    expect(empty.getAttribute("title")).toBe(`${e.label} — 크기(인치)가 다른 모델이라 같은 하중을 주지 않음 (XC_SIZE_MISMATCH)`);
+    // 툴팁 = 사용자 문구만, 코드는 개발자용 data 속성(Verifier Minor 6)
+    expect(empty.getAttribute("title")).toBe(`${e.label} — 크기(인치)가 다른 모델이라 같은 하중을 주지 않음`);
+    expect(empty.getAttribute("data-code")).toBe("XC_SIZE_MISMATCH");
     expect(empty.textContent).toContain("크기 달라 제외");
     expect(empty.textContent).not.toContain("XC_");
+    expect(empty.getAttribute("title")).not.toMatch(/[A-Z]+_[A-Z_]+/);
   });
   it("칸 2개를 눌러 쌍을 고름(세 번째 누름 = 앞 칸 교체)", async () => {
     xc();
@@ -172,7 +176,10 @@ describe("V-0253-34 쌍 그림", () => {
     expect((screen.getByTestId("xc-ramp-disp") as HTMLElement).style.background.replace(/ /g, "")).toBe(cssGradient(mapFor("seq")).replace(/ /g, ""));
     expect((screen.getByTestId("xc-ramp-load") as HTMLElement).style.background.replace(/ /g, "")).toBe(cssGradient(mapFor("div")).replace(/ /g, ""));
     expect(screen.getByTestId("xc-legend-disp").textContent).toContain("높음 = 빨강");
-    expect(screen.getByTestId("xc-legend-disp").textContent).toContain(doc.inputs.units_label!);
+    // 변위 단위 = 단위계에서 길이만(코어 inputs.length_unit — "Mg mm s" 가 아니라 "mm")
+    expect(doc.inputs.length_unit).toBe("mm");
+    expect(screen.getByTestId("xc-legend-disp").textContent).toContain(` ${doc.inputs.length_unit}`);
+    expect(screen.getByTestId("xc-legend-disp").textContent).not.toContain(doc.inputs.units_label!);
     expect(screen.getAllByTestId("xc-pin").length).toBe(2);
     // 값 4개 + 쌍 문장 + 판정 낱말
     const pl = doc.pairs_load.find((p) => p.a === LA && p.b === LB)!;
@@ -195,6 +202,57 @@ describe("V-0253-34 쌍 그림", () => {
   });
 });
 
+describe("Verifier Minor 5·6 — 핀 잘림 · 원시 코드", () => {
+  it("격자 가장자리 umax 핀도 viewBox 안(여백) — 하중·변형 그림 같은 여백", () => {
+    const vals = [
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ];
+    for (const pin of [
+      { xi: 1, eta: 0 },
+      { xi: 0, eta: 1 },
+      { xi: 0.5, eta: 0.5 },
+    ]) {
+      const { container, unmount } = render(<GridFigure kind="disp" values={vals} range={6} pin={pin} label="t" />);
+      const svg = container.querySelector("svg")!;
+      const [x0, y0, w, h] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      for (const c of container.querySelectorAll(".xc-pin circle")) {
+        const cx = Number(c.getAttribute("cx"));
+        const cy = Number(c.getAttribute("cy"));
+        const r = Number(c.getAttribute("r"));
+        expect(cx - r, JSON.stringify(pin)).toBeGreaterThanOrEqual(x0);
+        expect(cy - r).toBeGreaterThanOrEqual(y0);
+        expect(cx + r).toBeLessThanOrEqual(x0 + w);
+        expect(cy + r).toBeLessThanOrEqual(y0 + h);
+      }
+      unmount();
+    }
+    const a = render(<GridFigure kind="load" values={[[1]]} range={1} label="a" />).container.querySelector("svg")!.getAttribute("viewBox");
+    const b = render(<GridFigure kind="disp" values={[[1]]} range={1} pin={{ xi: 1, eta: 1 }} label="b" />).container.querySelector("svg")!.getAttribute("viewBox");
+    expect(a).toBe(b);
+  });
+  it("경고 목록 = 코어 사용자 문구(text), 코드는 data 속성만", async () => {
+    const d = makeXcompare();
+    d.warnings = [
+      { code: "REACTION_RESIDUAL", design: D1, load: LA, text: `${cellOf(LA, D1).label}: 지지 반력 잔차가 큽니다(상대 0.0123) — 이 칸은 조심해서 보세요.` },
+      { code: "MAPPING_CONSERVATION", load: LB, text: "면 S5 · 3: 분석 격자로 옮긴 하중의 보존 오차가 큽니다(상대 0.00123).", detail: null },
+      { code: "XC_DISP_FAILED", design: D2, text: "v002: 변위를 기준 설계안 노드로 옮기지 못해 변형 모양 비교(MAC)를 뺐습니다.", detail: "TRANSFER_FAILED: boom" },
+    ];
+    xc(d);
+    const ul = await screen.findByTestId("xc-warnings");
+    const lis = [...ul.querySelectorAll("li")];
+    expect(lis.map((li) => li.textContent)).toEqual(d.warnings.map((w) => w.text));
+    expect(ul.textContent).not.toMatch(/REACTION_RESIDUAL|MAPPING_CONSERVATION|XC_DISP_FAILED|TRANSFER_FAILED/);
+    expect(lis.map((li) => li.getAttribute("data-code"))).toEqual(["REACTION_RESIDUAL", "MAPPING_CONSERVATION", "XC_DISP_FAILED"]);
+    expect(lis[2].getAttribute("data-detail")).toBe("TRANSFER_FAILED: boom");
+  });
+  it("코어 fixture 문장 = 조사 붙여 씀(자원 문구 그대로 표시)", () => {
+    const t = doc.summary.sentences.map((x) => x.text).join(" ");
+    for (const bad of ["왼쪽 아래 에서", "v002 이", " 입니다", "))"]) expect(t).not.toContain(bad);
+  });
+});
+
 describe("V-0253-35 옛 분석", () => {
   it("비교 요약 없음 1줄 + 지금 화면 그대로(접힘 요약·설정 · 파일 · 보고서 펼침)", async () => {
     const { container } = renderApp(URL_); // demoXcompare 없음 = 옛 분석 꼴
@@ -210,6 +268,34 @@ describe("V-0253-35 옛 분석", () => {
 });
 
 describe("V-0253-36 레이아웃", () => {
+  it("렌더 DOM: 요약 → [행렬 | 쌍] 한 줄 → 경고 → 접힘 3(닫힘) 순서 · 카드 몸통 = 스크롤 칸 · 행렬 칸 = 하중 × 설계안", async () => {
+    const { container } = xc();
+    const root = await screen.findByTestId("xcompare");
+    await screen.findAllByTestId("xc-fig-load");
+    // 1단: 요약 카드가 맨 앞, 문장 수 ≤ max_sentences(+ 한계 1줄은 목록 밖)
+    const kids = [...root.children];
+    expect(kids[0].querySelector('[data-testid="xc-summary"]')).toBeTruthy();
+    expect(root.querySelectorAll('[data-testid="xc-sentence"]').length).toBeLessThanOrEqual(doc.thresholds.max_sentences as number);
+    expect(within(screen.getByTestId("xc-summary")).getByTestId("xc-limit")).toBeTruthy();
+    // 2·3단: .xc-main 한 줄에 카드 2개(왼쪽 = 행렬, 오른쪽 = 쌍) — 각 카드 몸통(.card-body)이 스크롤 칸
+    const main = kids[1] as HTMLElement;
+    expect(main.className).toContain("xc-main");
+    const cards = [...main.children].filter((x) => x.classList.contains("card"));
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('[data-testid="xc-matrix"]')).toBeTruthy();
+    expect(cards[1].querySelector('[data-testid="xc-pair"]')).toBeTruthy();
+    for (const c of cards) expect(c.querySelector(":scope > .card-body")).toBeTruthy();
+    // 쌍 카드 = 그림 2 × 2 + 범례 + 값 4개
+    expect(cards[1].querySelectorAll(".xc-pair-grid > *").length).toBe(4);
+    expect(cards[1].querySelectorAll('[data-testid="xc-values"] > div').length).toBe(4);
+    // 접힘 3개 = 비교 화면 뒤, 기본 닫힘
+    const folds = ["fold-summary", "fold-files", "fold-report"].map((id) => screen.getByTestId(id) as HTMLDetailsElement);
+    for (const f of folds) {
+      expect(f.open).toBe(false);
+      expect(root.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(container.querySelectorAll('[data-testid="xc-cell"]').length).toBe(doc.loads.length * doc.designs.length);
+  });
   it("1~3단 = 요약 카드(내부 스크롤 ≤ 220px) → 행렬 5 : 쌍 7, 카드 안 스크롤(css 규칙)", async () => {
     xc();
     await screen.findByTestId("xcompare");

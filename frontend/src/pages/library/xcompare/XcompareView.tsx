@@ -131,9 +131,10 @@ function MatrixCard({ doc, metric, onMetric, sel, hl, onCell }: { doc: XcompareO
 function Cell({ c, label, metric, isBase, best, selected, hl, onClick, map, k }: { c: XcompareCell | undefined; label: string; metric: Metric; isBase: boolean; best: boolean; selected: boolean; hl: boolean; onClick: () => void; map: ReturnType<typeof mapFor>; k: string }) {
   const cls = `xc-cell${selected ? " sel" : ""}${hl ? " hl" : ""}`;
   if (!c || c.skipped || valOf(c, metric) == null) {
-    const why = `${label} — ${c?.skipped ? `${c.skipped.text} (${c.skipped.code})` : "값 없음"}`;
+    // 툴팁 = 사용자 문구만(코어 자원 REASON_*), 코드·원문은 개발자용 data 속성
+    const why = `${label} — ${c?.skipped ? c.skipped.text : "값 없음"}`;
     return (
-      <td className={`${cls} empty`} data-testid="xc-cell" data-cell={k} data-empty="true" title={why}>
+      <td className={`${cls} empty`} data-testid="xc-cell" data-cell={k} data-empty="true" data-code={c?.skipped?.code} data-detail={c?.skipped?.detail ?? undefined} title={why}>
         <span className="xc-pct">–</span>
         <span className="xc-val">{skipShort(c?.skipped?.code)}</span>
       </td>
@@ -224,7 +225,7 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
         {data && (
           <div className="xc-legends">
             <FigLegend kind="load" range={data.range.F} unit="N" />
-            <FigLegend kind="disp" range={data.range.u} unit={doc.inputs?.units_label ?? undefined} />
+            <FigLegend kind="disp" range={data.range.u} unit={doc.inputs?.length_unit ?? undefined} />
           </div>
         )}
         {sentence && (
@@ -288,9 +289,12 @@ export function XcompareView({ analysisId, doc }: { analysisId: string; doc: Xco
         <PairCard analysisId={analysisId} doc={doc} keys={sel} />
       </div>
       {doc.warnings.length > 0 && (
-        <ul className="reasons small warn-text">
+        <ul className="reasons small warn-text" data-testid="xc-warnings">
           {doc.warnings.map((w, i) => (
-            <li key={`${w.code}-${i}`}>{w.text}</li>
+            // 글자 = 코어 자원 WARN_* 문구(칸·하중·설계안 라벨 포함), 코드·원문은 개발자용 data 속성
+            <li key={`${w.code}-${i}`} data-code={w.code} data-detail={w.detail ?? undefined}>
+              {w.text}
+            </li>
           ))}
         </ul>
       )}

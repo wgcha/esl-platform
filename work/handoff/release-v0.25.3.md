@@ -7,7 +7,7 @@
 - [x] A 코어: narrate(조사 함수·열 엇갈림·OWN_MIXED·S-MEM·PAIR 사유·길이 단위) · 자원 · xcompare(length_unit·경고 문구·라벨 순번) · 보고서 단위
 - [x] A 시험: V-42(narr_probe) · V-43(길이 단위 실제 파이프라인) · V-44(조사) · V-45(메모리) · V-46(라벨 순번) · V-47(경고 문구) · V-1 d000 · V-26 배치 · V-41 DESIGN_SAME · fixture 재생성
 - [x] B 백엔드·워커: XC_FIELDS_MAX·enabled 기본 → 설정
-- [ ] C 프런트: 핀 잘림 · 원시 코드 숨김 · 범례 단위 length_unit · V-36 렌더 시험
+- [x] C 프런트: 핀 잘림 · 원시 코드 숨김 · 범례 단위 length_unit · V-36 렌더 시험
 - [ ] D 문서: 계약 §4.3·§6.1·§6.3·§15.3 · decisions D-25~ · CHANGELOG
 - [ ] E 영향 묶음 시험 · 062dfd7c 대비 xc=None 바이트 · 스크린샷 real_2560·1280
 

@@ -1412,6 +1412,13 @@ export interface XcompareReason {
   text: string;
 }
 
+/** 칸 비운 사유(코어 xcompare._skip): text = 사용자 문구(자원 REASON_*), detail = 개발자용 원문(화면은 data 속성만) */
+export interface XcompareSkip {
+  code: string;
+  text: string;
+  detail?: string | null;
+}
+
 export interface XcompareDesign {
   /** D1… (버전 자연 정렬) */
   id: string;
@@ -1482,7 +1489,7 @@ export interface XcompareCell {
   rel_u: number | null;
   transfer: XcompareTransfer | null;
   reaction_rel: number | null;
-  skipped: XcompareReason | null;
+  skipped: XcompareSkip | null;
 }
 
 export interface XcompareRow {
@@ -1564,7 +1571,10 @@ export interface XcompareWarning {
   code: string;
   design?: string | null;
   load?: string | null;
+  /** 사용자 문구(코어 자원 WARN_*) — 화면·보고서에 그대로 */
   text: string;
+  /** 개발자용 원문(예외 코드·메시지) — 화면은 data 속성만 */
+  detail?: string | null;
 }
 
 /** GET /library/analyses/{id}/xcompare = xcompare.json 그대로 */
@@ -1575,7 +1585,8 @@ export interface XcompareOut {
   reason?: XcompareReason | null;
   source: string | null;
   base_design: string | null;
-  inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null };
+  /** units_label = 모델 단위계(rad /BEGIN "Mg mm s"), length_unit = 그 길이 단위(변위 단위 — 코어 narrate.length_unit) */
+  inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null; length_unit?: string | null };
   designs: XcompareDesign[];
   loads: XcompareLoad[];
   cells: XcompareCell[];

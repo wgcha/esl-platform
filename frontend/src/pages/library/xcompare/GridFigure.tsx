@@ -31,6 +31,9 @@ export function GridFigure({
   const c = 18;
   const W = nx * c;
   const H = ny * c;
+  // 여백 = umax 핀 바깥 원 반지름 + 선 굵기 — 격자 가장자리 핀이 잘리지 않게(하중·변형 그림 같은 여백이라 크기 같음)
+  const PIN_R = 5;
+  const PAD = PIN_R + 2;
   const role = kind === "load" ? "div" : "seq";
   const map = mapFor(role);
   const R = range > 0 ? range : 1;
@@ -40,7 +43,7 @@ export function GridFigure({
   return (
     <figure className="xc-fig" data-testid={testId} data-kind={kind} data-role={role} data-range={String(range)}>
       <figcaption className="xc-fig-cap small">{label}</figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet">
+      <svg viewBox={`${-PAD} ${-PAD} ${W + 2 * PAD} ${H + 2 * PAD}`} data-pad={PAD} role="img" aria-label={label} preserveAspectRatio="xMidYMid meet">
         {values.map((col, i) =>
           col.map((v, j) => (
             <rect key={`${i}-${j}`} x={i * c} y={H - (j + 1) * c} width={c} height={c} fill={css(map, t(v))}>
@@ -76,7 +79,7 @@ export function GridFigure({
         <rect className="outline" x={0.5} y={0.5} width={W - 1} height={H - 1} />
         {pin && pin.xi != null && pin.eta != null && (
           <g className="xc-pin" data-testid="xc-pin">
-            <circle cx={pin.xi * W} cy={H - pin.eta * H} r={5} />
+            <circle cx={pin.xi * W} cy={H - pin.eta * H} r={PIN_R} />
             <circle cx={pin.xi * W} cy={H - pin.eta * H} r={1.6} />
           </g>
         )}
