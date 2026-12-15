@@ -24610,7 +24610,7 @@
     },
     "/esl/api/library/analyses/{aid}/xcompare/fields": {
       "get": {
-        "description": "v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_CELL_NOT_FOUND.",
+        "description": "v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_NOT_AVAILABLE.",
         "operationId": "analysis_xcompare_fields_esl_api_library_analyses__aid__xcompare_fields_get",
         "parameters": [
           {

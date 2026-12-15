@@ -696,6 +696,7 @@ def _lib_optdeck(spec: dict, echo) -> dict:
 
 # ---------------------------------------------------------------- v0.25.3 하중 × 설계안 비교(esl_library_analysis_v2.md §7.2)
 XC_JSON = "xcompare.json"
+XC_NPZ = "xcompare.npz"
 
 
 def xcompare_stub(status: str, code: str | None, text: str | None) -> dict:
@@ -703,15 +704,24 @@ def xcompare_stub(status: str, code: str | None, text: str | None) -> dict:
     return _wrap(_attr("esl.library.xcompare", "empty_doc"), status, code, text)
 
 
-def write_xcompare_stub(out: str, status: str, code: str, text: str) -> None:
+def xcompare_reason_text(code: str) -> str | None:
+    """사유 코드 → 코어 문구 자원(resources/lib_summary_messages.json ``REASON_<code>``) — 없으면 None."""
+    try:
+        return _attr("esl.library.xcompare", "_messages")().get(f"REASON_{code}")
+    except Exception:  # noqa: BLE001 - 자원이 없어도 사유 코드는 남긴다
+        return None
+
+
+def write_xcompare_stub(out: str, status: str, code: str, text: str | None = None) -> None:
     """작업 폴더(<esl_root>/_analysis/<id>/)에 건너뜀·실패 문서를 원자적으로 쓴다(이전 시도의 xcompare.json 은 덮어씀).
-    코어를 못 불러오면(CoreUnavailable) 같은 키의 최소 문서."""
+    text 가 없으면 코어 문구 자원의 ``REASON_<code>``. 코어를 못 불러오면(CoreUnavailable) 같은 키의 최소 문서."""
     import datetime
     import json
     import os
 
     from esl_platform.core.atomic import write_text_atomic
 
+    text = text or xcompare_reason_text(code) or code
     try:
         doc = xcompare_stub(status, code, text)
     except Exception:  # noqa: BLE001 - 코어 모듈이 없어도 사유는 남긴다
@@ -753,21 +763,23 @@ def _xcompare_progress(spec: dict):
 
 
 def _lib_xcompare(spec: dict, echo) -> dict:
-    """하중 × 설계안 비교(lib_xcompare). 분석 결과(analysis.json)를 읽어 esl.library.xcompare.run 을 부르고 xcompare.json·
-    xcompare.npz 를 분석 폴더에 쓴다(코어 save). 비교는 부가 산출물 — 어떤 예외든 분석 전체를 실패시키지 않고 xcompare.json
-    status failed + 사유를 남긴다(취소·종료 신호 = BaseException 은 전파)."""
+    """하중 × 설계안 비교(lib_xcompare) = 코어 진입점 ``esl.library.cli.xcompare_stage`` 한 곳(끔 = skipped, 코어 예외 = failed
+    문서 — 분석은 성공). env = 코어 기본(``cli.xcompare_env()``) 위에 작업 params ``xcompare_env``(API 가 강성 스터디와 같은 읽기
+    경로로 고정, §8.1) + 실행 때만 쓰는 raw_of·progress·units_label. 그 밖의 예외(항목·분석 읽기 등)도 분석을 실패시키지 않고
+    xcompare.json status failed + 사유를 남긴다(취소·종료 신호 = BaseException 은 전파)."""
     import os
 
     L = spec["lib"]
     out = spec["out"]
     try:
         cfg = _lib_cfg(L["cfg"])
-        xc = _mod("esl.library.xcompare")
-        st = _mod("esl.library.settings")
+        cli = _mod("esl.library.cli")
         res, _arrays = _read_analysis(out)
         tgt = L.get("target")
-        target = _load_entry(tgt["dir"], tgt.get("overlay"), raw=True) if tgt else None
         items = {it["id"]: it for it in L["entries"]}
+        if tgt:
+            items.setdefault(tgt["id"], tgt)
+        target = _load_entry(tgt["dir"], tgt.get("overlay"), raw=False) if tgt else None
         entries = [_load_entry(it["dir"], it.get("overlay"), raw=False) for it in L["entries"]]
 
         def raw_of(entry_id: str):
@@ -775,25 +787,22 @@ def _lib_xcompare(spec: dict, echo) -> dict:
             return _load_entry(it["dir"], it.get("overlay"), raw=True).raw
 
         o = L.get("options") or {}
-        opts = {"base_design": o.get("base_design") or None, "source": "full",
-                "thresholds": _wrap(st.xcompare_thresholds, cfg), "analysis": res, "grid": res.get("grid")}
-        env = dict(L.get("xcompare_env") or {})
+        env = {**_wrap(cli.xcompare_env), **(L.get("xcompare_env") or {})}
         env["raw_of"] = raw_of
         if env.get("units_label") is None:
             first = target or (entries[0] if entries else None)
             env["units_label"] = ((first.meta.get("model") or {}).get("units_label") or None) if first else None
         env["progress"] = _xcompare_progress(spec)
         echo(f"[lib_xcompare] 하중 항목 {len(entries)}개, 대상 {tgt['id'] if tgt else '없음'}, 기준 설계안 "
-             f"{opts['base_design'] or '자동'}")
-        doc, xarrays = _wrap(xc.run, entries, target, opts, env)
+             f"{o.get('base_design') or '자동'}")
         w = _writer(spec)
         w.makedirs(out)
-        files = _wrap(xc.save, doc, xarrays, out, w)
-        echo(f"[lib_xcompare] status {doc.get('status')}, 하중 {len(doc.get('loads') or [])} × 설계안 "
-             f"{len(doc.get('designs') or [])}, 문장 {len((doc.get('summary') or {}).get('sentences') or [])}개 → "
-             + ", ".join(files))
+        asked = o.get("xcompare")
+        doc = _wrap(cli.xcompare_stage, out, w, entries, target, res, cfg, env, o.get("base_design") or None,
+                    enabled=None if asked is None else bool(asked), echo=echo)
+        files = [XC_JSON] + ([XC_NPZ] if doc.get("status") == "ok" and os.path.isfile(os.path.join(out, XC_NPZ)) else [])
         for x in doc.get("warnings") or []:
-            echo(f"  경고: {x}")
+            echo(f"  경고: {x.get('text') if isinstance(x, dict) else x}")
         return {"files": files, "status": doc.get("status")}
     except Exception as exc:                           # noqa: BLE001 - 비교 실패 = 경고(분석은 성공). 취소·종료(BaseException)는 전파
         code = getattr(exc, "code", None) or "XC_FAILED"

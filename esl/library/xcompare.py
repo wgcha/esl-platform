@@ -155,10 +155,10 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
     msgs = env.get("messages") or _messages()
     progress = env.get("progress") or (lambda _s: None)
     ctx = _Ctx(entries, target, env, th)
-    designs, cut_designs = _pick_designs(ctx, o.get("base_design"), int(th["max_designs"]))
+    designs, cut_designs = _pick_designs(ctx, o.get("base_design"), int(th["max_designs"]), msgs)
     loads, cut_loads = _pick_loads(entries, o.get("analysis") or {}, int(th["max_loads"]))
     base = designs[0]["id"] if not any(d["is_base"] for d in designs) else next(d["id"] for d in designs if d["is_base"])
-    lrecs = _load_records(loads, designs, o.get("analysis") or {})
+    lrecs, scene_lab = _load_records(loads, designs, o.get("analysis") or {}, msgs)
     g = o.get("grid") or (ctx.design_entry(base).meta.get("grid") or {})
     nx, ny = int(g["nx"]), int(g["ny"])
     K, D = len(loads), len(designs)
@@ -178,15 +178,18 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
     _rel_to_base(cells, lid, order, base)
     rows = _rows(cells, lid, order)
     cols = _cols(cells, lid, order, base)
-    own = _own(cells, lrecs, order, base)
+    own = _own(cells, lrecs, order, base, scene_lab)
     # ---- 등가하중·변형 모드 비교(§5)
     pairs_load = _pairs_load(ctx, loads, lrecs, designs, base, cells, ud, grid_F, grid_M, th)
     pairs_design = _pairs_design(ctx, lid, designs, cells, ud, th, warns, msgs)
+    warns += _mapping_warnings(lrecs, o.get("analysis") or {}, th)
+    _cell_labels(cells, lrecs, designs, scene_lab, msgs)
     doc = {"schema": SCHEMA, "created_at": U.utcnow(), "status": "ok", "reason": None, "source": source,
            "base_design": base,
            "inputs": {"entry_ids": [e.entry_id for e in entries], "mesh_sha256": [d["mesh_sha256"] for d in designs],
                       "cfg_sha256": _cfg_sha(th, env), "units_label": _units(ctx, env)},
-           "designs": [{k: d[k] for k in DESIGN_KEYS} | {"is_base": d["is_base"]} for d in designs],
+           "designs": [{k: d[k] for k in DESIGN_KEYS} | {"is_base": d["is_base"], "versions": d["versions"]}
+                       for d in designs],
            "loads": lrecs, "cells": [cells[(k, dd)] for k in lid for dd in order],
            "rows": rows, "cols": cols, "own": own, "pairs_load": pairs_load, "pairs_design": pairs_design,
            "summary": {"sentences": [], "limit": None}, "thresholds": th,
@@ -327,7 +330,7 @@ def _version_rank(designs) -> dict:
     return {v: i for i, v in enumerate(vs)}
 
 
-def _pick_designs(ctx, base_entry, max_designs) -> tuple[list, list]:
+def _pick_designs(ctx, base_entry, max_designs, msgs=None) -> tuple[list, list]:
     """설계안 = 서로 다른 mesh_sha256(대표 항목 = 대상 → 첫 항목). 버전 자연 정렬, 기준 = base_design → 대상 → 첫째.
     상한 초과 = 기준 + 항목 수 많은 순(동률 = 정렬 순)."""
     groups: dict = {}
@@ -339,9 +342,17 @@ def _pick_designs(ctx, base_entry, max_designs) -> tuple[list, list]:
                          "version": None if md.get("version") is None else str(md.get("version")),
                          "product": md.get("product"), "n_nodes": int(md.get("n_nodes") or 0) or None,
                          "frame": e.meta["frame"], "n": 0, "is_base": False}
+    vers: dict = {}
+    for e in ctx.all_entries:                 # 같은 메시(= 한 설계안)에 묶인 버전들 — 두께만 다른 버전도 묶인다(한계 문장)
+        v = (e.meta.get("model") or {}).get("version")
+        if v is not None:
+            vers.setdefault(e.meta.get("mesh_sha256"), set()).add(str(v))
     for e in ctx.entries:
         groups[e.meta.get("mesh_sha256")]["n"] += 1
     ds = list(groups.values())
+    from esl.library import compare as cmp
+    for d in ds:
+        d["versions"] = cmp.sort_versions(vers.get(d["mesh_sha256"]) or [])
     vr = _version_rank(ds)
     ds.sort(key=lambda d: (vr.get(d["version"], len(vr)), str(d["product"]), str(d["mesh_sha256"])))
     if base_entry:
@@ -361,11 +372,10 @@ def _pick_designs(ctx, base_entry, max_designs) -> tuple[list, list]:
         keep = {id(d) for d in [x for x in ds if x["is_base"]] + rest[:max(0, max_designs - 1)]}
         cut = [d["mesh_sha256"] for d in ds if id(d) not in keep]
         ds = [d for d in ds if id(d) in keep]
-    labels = [" ".join(str(x) for x in (d["product"], d["version"]) if x is not None) or str(d["mesh_sha256"])[:6]
-              for d in ds]
+    labels = design_labels(ds, msgs)
     for i, d in enumerate(ds):
         d["id"] = f"D{i + 1}"
-        d["label"] = labels[i] + (f" ({str(d['mesh_sha256'])[:6]})" if labels.count(labels[i]) > 1 else "")
+        d["label"] = labels[i]
         if d["n_nodes"] is None:
             d["n_nodes"] = int(np.asarray(ctx.raw(ctx.by_id[d["entry_id"]])["node_id"]).size)
     ctx.designs = {d["id"]: d for d in ds}
@@ -390,30 +400,85 @@ def _pick_loads(entries, an_res, max_loads) -> tuple[list, list]:
     return [e for e in entries if e.entry_id in pick], [i for i in ids if i not in pick]
 
 
-def load_label(meta: dict) -> str:
-    """하중 표시 이름 = 제품 · 버전 · 유형 orient · Scene 번호(항목 ID 없음 — §6.3)."""
-    m = meta.get("model") or {}
+# ---------------------------------------------------------------- 표시 이름(라벨) — 문장·행렬·그림 제목·보고서가 같은 라벨
+# 문구·구분자는 resources/lib_summary_messages.json(LOAD_LABEL*·DESIGN_LABEL*·LABEL_SRC·DROP_*) — 코드에는 키만.
+def _msgs(msgs) -> dict:
+    return msgs if msgs is not None else _messages()
+
+
+def design_label(d: dict, multi_product: bool, msgs=None) -> str:
+    """설계안 라벨 = 버전만(DESIGN_LABEL), 설계안끼리 모델 이름이 다를 때만 "모델 · 버전"(DESIGN_LABEL_MODEL).
+    버전이 없으면 모델 → 메시 해시 앞 6자리."""
+    m = _msgs(msgs)
+    v, p = d.get("version"), d.get("product")
+    if v is None:
+        return str(p) if p is not None else str(d.get("mesh_sha256") or "")[:6]
+    if multi_product and p is not None:
+        return m["DESIGN_LABEL_MODEL"].format(product=p, version=v)
+    return m["DESIGN_LABEL"].format(version=v)
+
+
+def design_labels(ds, msgs=None) -> list:
+    """설계안 목록 → 라벨(같은 라벨이 둘 이상이면 LABEL_SRC 로 메시 해시 앞 6자리를 괄호에)."""
+    m = _msgs(msgs)
+    multi = len({d.get("product") for d in ds if d.get("product") is not None}) > 1
+    labs = [design_label(d, multi, m) for d in ds]
+    return [m["LABEL_SRC"].format(label=x, src=str(d.get("mesh_sha256") or "")[:6]) if labs.count(x) > 1 else x
+            for x, d in zip(labs, ds)]
+
+
+def load_label(meta: dict, msgs=None) -> str:
+    """하중 라벨 = 씬 라벨만(설계안 이름 없음): 낙하 유형 낱말(DROP_*) · Scene 번호 · orient — 같은 씬 필드
+    (``compare.SCENE_KEYS`` 의 drop_type·scene·orient, 낙하 분류는 drop_class 우선). 예 "꼭지점 S3 · 146"."""
+    m = _msgs(msgs)
     s = meta.get("scene") or {}
-    parts = [str(x) for x in (m.get("product"), m.get("version")) if x is not None]
-    parts.append(f"{s.get('drop_class') or s.get('drop_type') or '?'}{s.get('orient') or ''}")
-    parts.append(f"S{s.get('scene') if s.get('scene') is not None else '?'}")
-    return " ".join(parts)
+    kind = s.get("drop_class") or s.get("drop_type")
+    word = m.get(f"DROP_{kind}", str(kind)) if kind else "?"
+    scene = s.get("scene") if s.get("scene") is not None else "?"
+    if s.get("orient"):
+        return m["LOAD_LABEL_ORIENT"].format(drop=word, scene=scene, orient=s.get("orient"))
+    return m["LOAD_LABEL"].format(drop=word, scene=scene)
 
 
-def _load_records(loads, designs, an_res) -> list:
+def load_labels(loads, designs, msgs=None) -> list:
+    """하중 항목 목록 → 라벨. 씬 라벨이 같은 하중이 둘 이상이면 출처(그 하중 항목의 설계안 라벨 — 버전)를 괄호로
+    (LABEL_SRC, 예 "꼭지점 S3 · 146 (v073)"). 그래도 같으면(같은 버전·다른 시나리오 등) 씬 라벨 자리에 기존
+    ``compare.scene_label``(시나리오·seq·round·suffix 포함)."""
+    from esl.library import compare as cmp
+    m = _msgs(msgs)
+    dlab = {d["mesh_sha256"]: d["label"] for d in designs}
+    multi = len({d.get("product") for d in designs if d.get("product") is not None}) > 1
+
+    def src(e):
+        if e.meta.get("mesh_sha256") in dlab:
+            return dlab[e.meta.get("mesh_sha256")]
+        md = e.meta.get("model") or {}
+        return design_label({"version": md.get("version"), "product": md.get("product"),
+                             "mesh_sha256": e.meta.get("mesh_sha256")}, multi, m)
+
+    short = [load_label(e.meta, m) for e in loads]
+    out = [m["LABEL_SRC"].format(label=x, src=src(e)) if short.count(x) > 1 else x for x, e in zip(short, loads)]
+    return [m["LABEL_SRC"].format(label=cmp.scene_label(e.meta), src=src(e)) if out.count(x) > 1 else x
+            for x, e in zip(out, loads)]
+
+
+def _load_records(loads, designs, an_res, msgs=None) -> tuple[list, dict]:
+    """하중 행 기록 + {하중 id: 씬 라벨(출처 괄호 없음)} — 후자는 낙하 그대로(own) 행 이름."""
     from esl.library import compare as cmp
     dm = {d["mesh_sha256"]: d["id"] for d in designs}
     cl = {c.get("entry_id"): c.get("cluster") for c in an_res.get("cases") or []}
-    out = []
-    for e in loads:
+    labels = load_labels(loads, designs, msgs)
+    out, scene_lab = [], {}
+    for e, lab in zip(loads, labels):
         q = e.meta.get("quality") or {}
-        out.append({"id": e.entry_id, "label": load_label(e.meta), "scene_key": "|".join(cmp.scene_key(e.meta)),
+        scene_lab[e.entry_id] = load_label(e.meta, msgs)
+        out.append({"id": e.entry_id, "label": lab, "scene_key": "|".join(cmp.scene_key(e.meta)),
                     "design": dm.get(e.meta.get("mesh_sha256")), "verdict": q.get("verdict"),
                     "cluster": cl.get(e.entry_id),
                     "sum_abs_f": float((e.meta.get("summary") or {}).get("sum_abs_f") or 0.0),
                     "drop_class": (e.meta.get("scene") or {}).get("drop_class")
                     or (e.meta.get("scene") or {}).get("drop_type")})
-    return out
+    return out, scene_lab
 
 
 # ---------------------------------------------------------------- 관계 판정·계획 열 함수 (§3.2)
@@ -718,7 +783,33 @@ def _cols(cells, lid, order, base) -> list:
     return out
 
 
-def _own(cells, lrecs, order, base) -> list:
+def _cell_labels(cells, lrecs, designs, scene_lab, msgs) -> None:
+    """칸 라벨(그림 제목·툴팁 — 화면·보고서 같은 글자) = CELL_LABEL "하중 × 설계안". 하중 라벨이 이미 그 설계안(출처 괄호)을
+    말하면(자기 설계안 칸 + 출처 괄호 붙은 라벨) 하중 라벨만."""
+    dl = {d["id"]: d["label"] for d in designs}
+    for L in lrecs:
+        for d in designs:
+            c = cells.get((L["id"], d["id"]))
+            if c is None:
+                continue
+            named = L["design"] == d["id"] and L["label"] != scene_lab.get(L["id"], L["label"])
+            c["label"] = L["label"] if named else msgs["CELL_LABEL"].format(load=L["label"], design=dl[d["id"]])
+
+
+def _mapping_warnings(lrecs, an_res, th) -> list:
+    """분석 매핑(대상 메시 위 셀 합력·합모멘트 보존, esl_p2_library §3) 상대오차 > ``mapping_cons_warn`` 인 하중 →
+    경고 {code MAPPING_CONSERVATION, load, text}(S-TRUST 가 "조심" 문장으로). 자기 메시 항목(매핑 없음)은 제외."""
+    lim = float(th["mapping_cons_warn"])
+    cons = {c.get("entry_id"): (c.get("mapping") or {}).get("conservation_rel_max") for c in an_res.get("cases") or []}
+    out = []
+    for L in lrecs:
+        v = cons.get(L["id"])
+        if v is not None and float(v) > lim:
+            out.append({"code": "MAPPING_CONSERVATION", "load": L["id"], "text": f"MAPPING_CONSERVATION {float(v):.3g}"})
+    return out
+
+
+def _own(cells, lrecs, order, base, scene_lab=None) -> list:
     """낙하 그대로(§4.3): 같은 씬 키의 self 칸이 설계안 2개 이상 → 행. a = 기준(없으면 앞), b = |rel_u| 최대."""
     by: dict = {}
     for L in lrecs:
@@ -744,8 +835,7 @@ def _own(cells, lrecs, order, base) -> list:
         if best is None:
             continue
         cb = g[best][1]
-        lab = La["label"].split(" ")
-        out.append({"scene_key": key, "label": " ".join(lab[-2:]) if len(lab) >= 2 else La["label"],
+        out.append({"scene_key": key, "label": (scene_lab or {}).get(La["id"], La["label"]),
                     "cells": [{"design": dd, "load": g[dd][0]["id"], "umax": g[dd][1]["umax"], "C": g[dd][1]["C"]}
                               for dd in ds],
                     "a": a, "b": best, "rel_u": bd, "rel_C": _ratio(cb["C"], ca["C"])})

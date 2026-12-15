@@ -349,7 +349,7 @@ def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res
         return doc
     try:
         doc, arrays = xcm.run(entries, target, {"base_design": base_design, "source": "full", "thresholds": th,
-                                                "analysis": analysis_res}, env)
+                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env)
     except Exception as exc:  # noqa: BLE001 — 비교 실패는 분석을 막지 않는다(D-0.25.3-15)
         code = exc.code if isinstance(exc, EslError) else "XC_FAILED"
         text = f"{msgs.get('REASON_XC_FAILED', 'XC_FAILED')}: " + (

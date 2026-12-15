@@ -163,7 +163,7 @@ def analysis_xcompare(aid: str, request: Request, principal: Principal = Depends
 def analysis_xcompare_fields(aid: str, request: Request,
                              cells: str = Query(min_length=1, max_length=2000, description="<load>:<design>[,…] (≤ pair_fields_max 칸)"),
                              principal: Principal = Depends(get_principal)) -> dict[str, Any]:
-    """v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_CELL_NOT_FOUND."""
+    """v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_NOT_AVAILABLE."""
     return svc.xcompare_fields(get_ctx(request), aid, cells, principal)
 
 

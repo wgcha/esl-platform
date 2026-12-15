@@ -34,7 +34,7 @@ SLOTS = {
     "DESIGN_MODE_CHANGED": ("load", "a", "b", "mac"),
     "GROUPS": ("n_groups", "kind"), "TRUST_VERDICT": ("n", "names"), "TRUST_TRANSFER": ("n", "names"),
     "CUT_LOADS": ("n_kept", "n_cut"), "CUT_DESIGNS": ("n_kept", "n_cut"), "SKIP_SIZE": ("n",),
-    "LIMIT_FULL": (),
+    "LIMIT_FULL": (), "ADD_LIMIT_MERGED": ("design", "versions"),
     # 덧붙임(문장 끝에 이어 붙는 조각)
     "ADD_WORST_C": ("load_c",), "ADD_CONC": ("b", "zone"), "ADD_SHIFT": ("dir",), "ADD_MODE": ("b", "mode"),
     "ADD_SAME_N": ("n_same",), "ADD_UMOVE": ("zone",),
@@ -42,11 +42,16 @@ SLOTS = {
     "DELTA_LESS_MID": ("pct",), "DELTA_MORE_MID": ("pct",), "DELTA_SAME_MID": (), "DELTA_LESS_END": ("pct",),
     "DELTA_MORE_END": ("pct",), "DELTA_SAME_END": (), "PCT": ("v",), "PCT_LT1": (), "LEN": ("v", "unit"),
     "REPORT_NO_XC": ("reason",),
+    # 표시 이름(xcompare.design_label·load_label·load_labels — 문장·행렬·그림 제목·보고서가 같은 라벨)
+    "LOAD_LABEL": ("drop", "scene"), "LOAD_LABEL_ORIENT": ("drop", "scene", "orient"), "DESIGN_LABEL": ("version",),
+    "DESIGN_LABEL_MODEL": ("product", "version"), "LABEL_SRC": ("label", "src"), "CELL_LABEL": ("load", "design"),
 }
 ZONES = ("LB", "CB", "RB", "LM", "CM", "RM", "LT", "CT", "RT")
 DIRS = ("L", "R", "B", "T", "LB", "RB", "LT", "RT")
 MODE_KEYS = ("bend", "twist", "dent", "none")
-WORD_CODES = tuple(f"ZONE_{z}" for z in ZONES) + tuple(f"DIR_{d}" for d in DIRS) + tuple(f"MODE_{m}" for m in MODE_KEYS)
+DROP_KEYS = ("Corner", "Edge", "Face")            # esl.library.scene_meta.DROP_CLASS 값
+WORD_CODES = (tuple(f"ZONE_{z}" for z in ZONES) + tuple(f"DIR_{d}" for d in DIRS) + tuple(f"MODE_{m}" for m in MODE_KEYS)
+              + tuple(f"DROP_{k}" for k in DROP_KEYS) + ("LIST_SEP",))
 
 # 규칙 표(§6.1) — 열: id · when(판정 함수 이름, 이 모듈 안 순수 함수) · level · code(가능한 문구 코드) · slots · refs.
 # level "auto" = 판정 함수가 정함(S-OWN good/warn/info). 같은 판정이 여러 개면 차이가 가장 큰 1개만.
@@ -68,6 +73,8 @@ RULES = (
     {"id": "S-LIMIT", "when": "w_limit", "level": "muted", "code": ("LIMIT_FULL",), "refs": "none"},
 )
 RULE_COLS = ("id", "when", "level", "code", "refs")
+# S-TRUST 가 "조심" 하중으로 세는 경고 코드(xcompare warnings[].code): 반력 잔차(evaluate) · 분석 매핑 보존 오차(mapping_cons_warn)
+TRUST_WARN_CODES = ("REACTION_RESIDUAL", "MAPPING_CONSERVATION")
 
 
 def check_rules(rules=RULES, messages: dict | None = None) -> None:
@@ -448,12 +455,12 @@ def w_group(v):
             k = str(x.get("drop_class") or "?")
             kinds[k] = kinds.get(k, 0) + 1
     kind = sorted(kinds, key=lambda k: (-kinds[k], k))[0]
-    return {"code": "GROUPS", "slots": {"n_groups": len(sizes), "kind": kind}}
+    return {"code": "GROUPS", "slots": {"n_groups": len(sizes), "kind": v.m.get(f"DROP_{kind}", kind)}}
 
 
 def _names(v, ids) -> str:
     lab = [v.llab[i] for i in ids]
-    return ", ".join(lab[:3]) + (" …" if len(lab) > 3 else "")
+    return v.m["LIST_SEP"].join(lab[:3]) + (" …" if len(lab) > 3 else "")
 
 
 def w_trust(v):
@@ -471,7 +478,7 @@ def w_trust(v):
                 if k not in warn:
                     warn.append(k)
     for w in v.doc.get("warnings") or []:
-        if isinstance(w, dict) and w.get("code") == "REACTION_RESIDUAL" and w.get("load") in v.llab \
+        if isinstance(w, dict) and w.get("code") in TRUST_WARN_CODES and w.get("load") in v.llab \
                 and w["load"] not in warn:
             warn.append(w["load"])
     if warn:
@@ -492,4 +499,11 @@ def w_cut(v):
 
 
 def w_limit(v):
-    return {"code": "LIMIT_FULL", "slots": {}}
+    """한계(항상). 한 설계안에 버전이 여럿 묶였으면(메시가 같음 — 두께만 다른 버전 포함) 그 설계안·버전을 덧붙인다."""
+    add = []
+    for d in v.designs:
+        vs = [str(x) for x in d.get("versions") or []]
+        if len(vs) > 1:
+            add.append(("ADD_LIMIT_MERGED", {"design": d["label"], "versions": v.m["LIST_SEP"].join(vs)}))
+            break
+    return {"code": "LIMIT_FULL", "slots": {}, "add": add}

@@ -446,13 +446,12 @@ class Executor:
         asked = (L.get("options") or {}).get("xcompare")
         enabled = bool(asked) if asked is not None else bool(((L.get("cfg") or {}).get("xcompare") or {}).get("enabled", True))
         out = {"core_stage": "lib_xcompare"}
-        if not enabled:
-            text = ("요청에서 비교를 끔(options.xcompare=false)" if asked is not None
-                    else "설정 xcompare.enabled=false 라 비교를 만들지 않음")
-            core_adapter.write_xcompare_stub(self.cdir, "skipped", "XC_DISABLED", text)
+        if not enabled:                      # 코어 자식 없이 건너뜀 문서(사유 문구 = 코어 자원 REASON_XC_DISABLED)
+            where = "options.xcompare=false" if asked is not None else "xcompare.enabled=false"
+            core_adapter.write_xcompare_stub(self.cdir, "skipped", "XC_DISABLED")
             with open(log_path, "a", encoding="utf-8") as fh:
-                fh.write(f"[lib_xcompare] 건너뜀 — {text}\n")
-            return "SKIPPED", {**out, "skipped": text, "status": "skipped"}
+                fh.write(f"[lib_xcompare] 건너뜀 — {where}\n")
+            return "SKIPPED", {**out, "skipped": where, "status": "skipped"}
         try:
             try:
                 self._run_core(st, log_path)

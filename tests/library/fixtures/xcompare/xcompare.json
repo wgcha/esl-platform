@@ -15,37 +15,43 @@
    "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
    "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0"
   ],
-  "cfg_sha256": "4be85c9a2e3665c682aac8b903d12e7deeadd6b321053b9e44652afa6ff7c613",
+  "cfg_sha256": "065cc68b228b10aaf91eb4814e5dbff7a29bd8557d3f1520014b977267606735",
   "units_label": "mm"
  },
  "designs": [
   {
    "id": "D1",
-   "label": "55X v001",
+   "label": "v001",
    "mesh_sha256": "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
    "topo_sha256": "5d58b80066598a5be2404277e697de61b8c1b3d6afea0bc2193f71ad05c46173",
    "entry_id": "E20261201A",
    "n_nodes": 425,
    "version": "v001",
    "product": "55X",
-   "is_base": true
+   "is_base": true,
+   "versions": [
+    "v001"
+   ]
   },
   {
    "id": "D2",
-   "label": "55X v002",
+   "label": "v002",
    "mesh_sha256": "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0",
    "topo_sha256": "617fec0d217d819eb560ca2b114396e0df72b0722d65d40c1cef49ba45ef9490",
    "entry_id": "E20261202C",
    "n_nodes": 651,
    "version": "v002",
    "product": "55X",
-   "is_base": false
+   "is_base": false,
+   "versions": [
+    "v002"
+   ]
   }
  ],
  "loads": [
   {
    "id": "E20261201A",
-   "label": "55X v001 Corner3 S2",
+   "label": "꼭지점 S2 · 3 (v001)",
    "scene_key": "free|2|corner||2|3|",
    "design": "D1",
    "verdict": "PASS",
@@ -55,7 +61,7 @@
   },
   {
    "id": "E20261201B",
-   "label": "55X v001 Face1 S5",
+   "label": "면 S5 · 1",
    "scene_key": "free|5|face||5|1|",
    "design": "D1",
    "verdict": "CONDITIONAL",
@@ -65,7 +71,7 @@
   },
   {
    "id": "E20261202C",
-   "label": "55X v002 Corner3 S2",
+   "label": "꼭지점 S2 · 3 (v002)",
    "scene_key": "free|2|corner||2|3|",
    "design": "D2",
    "verdict": "PASS",
@@ -99,7 +105,8 @@
    "rel_u": 0.0,
    "transfer": null,
    "reaction_rel": 2.4566097862819884e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "꼭지점 S2 · 3 (v001)"
   },
   {
    "load": "E20261201A",
@@ -134,7 +141,8 @@
     "support": "transfer"
    },
    "reaction_rel": 2.012230327007508e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "꼭지점 S2 · 3 (v001) × v002"
   },
   {
    "load": "E20261201B",
@@ -160,7 +168,8 @@
    "rel_u": 0.0,
    "transfer": null,
    "reaction_rel": 3.4653632420406873e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "면 S5 · 1 × v001"
   },
   {
    "load": "E20261201B",
@@ -195,7 +204,8 @@
     "support": "transfer"
    },
    "reaction_rel": 1.5827116433547746e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "면 S5 · 1 × v002"
   },
   {
    "load": "E20261202C",
@@ -230,7 +240,8 @@
     "support": "transfer"
    },
    "reaction_rel": 2.59251473051066e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "꼭지점 S2 · 3 (v002) × v001"
   },
   {
    "load": "E20261202C",
@@ -256,7 +267,8 @@
    "rel_u": -0.19169227095361752,
    "transfer": null,
    "reaction_rel": 2.819117007775622e-13,
-   "skipped": null
+   "skipped": null,
+   "label": "꼭지점 S2 · 3 (v002)"
   }
  ],
  "rows": [
@@ -311,7 +323,7 @@
  "own": [
   {
    "scene_key": "free|2|corner||2|3|",
-   "label": "Corner3 S2",
+   "label": "꼭지점 S2 · 3",
    "cells": [
     {
      "design": "D1",
@@ -468,7 +480,7 @@
     "id": "S-SCOPE",
     "level": "info",
     "code": "SCOPE",
-    "text": "하중 3개(낙하 씬)를 설계안 2개에 똑같이 주고 비교했습니다. 기준은 55X v001 이고, 강성은 컴플라이언스(작을수록 강함)로 봅니다.",
+    "text": "하중 3개(낙하 씬)를 설계안 2개에 똑같이 주고 비교했습니다. 기준은 v001 이고, 강성은 컴플라이언스(작을수록 강함)로 봅니다.",
     "refs": {
      "cells": [],
      "pairs": []
@@ -478,7 +490,7 @@
     "id": "S-BEST",
     "level": "good",
     "code": "BEST",
-    "text": "55X v002 이 가장 유리합니다 — 가장 불리한 하중(55X v001 Corner3 S2)에서 기준보다 컴플라이언스가 16 % 작고, 최대 변위가 29 % 작습니다.",
+    "text": "v002 이 가장 유리합니다 — 컴플라이언스가 가장 큰 하중(꼭지점 S2 · 3 (v001)) 기준으로 기준보다 컴플라이언스가 16 % 작고, 모든 하중 중 최대 변위는 29 % 작습니다.",
     "refs": {
      "cells": [
       [
@@ -497,7 +509,7 @@
     "id": "S-OWN",
     "level": "good",
     "code": "OWN_BETTER",
-    "text": "같은 낙하 씬(Corner3 S2)의 실제 변형끼리 보면 55X v002 의 최대 변위가 55X v001 보다 15 % 작습니다.",
+    "text": "같은 낙하 씬(꼭지점 S2 · 3)의 실제 변형끼리 보면 v002 의 최대 변위가 v001 보다 15 % 작습니다.",
     "refs": {
      "cells": [
       [
@@ -516,7 +528,7 @@
     "id": "S-WLOAD",
     "level": "info",
     "code": "WORST_LOAD",
-    "text": "가장 불리한 하중은 55X v001 Face1 S5 입니다 — 기준 설계안의 최대 변위 39.7 mm 가 왼쪽 아래 에서 생기고 변형은 뒤틀림 위주입니다. 컴플라이언스로는 55X v001 Corner3 S2 가 가장 큽니다.",
+    "text": "최대 변위가 가장 큰 하중은 면 S5 · 1 입니다 — 기준 설계안에서 39.7 mm 가 왼쪽 아래 에서 생기고 변형은 뒤틀림 위주입니다. 컴플라이언스로는 꼭지점 S2 · 3 (v001) 가 가장 큽니다.",
     "refs": {
      "cells": [
       [
@@ -535,7 +547,7 @@
     "id": "S-PAIR",
     "level": "info",
     "code": "PAIR_diff_diff",
-    "text": "55X v001 Corner3 S2 와 55X v001 Face1 S5 는 하중 패턴이 다르고(cos 0.36) 변형 모드도 다릅니다(MAC 0.15). 55X v001 Face1 S5 에서 뒤틀림 성분이 늘어납니다. 하중 패턴이 같은 쌍은 1쌍입니다.",
+    "text": "꼭지점 S2 · 3 (v001) 와 면 S5 · 1 는 하중 패턴이 다르고(cos 0.36) 변형 모드도 다릅니다(MAC 0.15). 면 S5 · 1 에서 뒤틀림 성분이 늘어납니다. 하중 패턴이 같은 쌍은 1쌍입니다.",
     "refs": {
      "cells": [
       [
@@ -560,7 +572,7 @@
     "id": "S-GROUP",
     "level": "info",
     "code": "GROUPS",
-    "text": "하중 패턴은 2개 묶음으로 나뉘고 가장 큰 묶음은 Corner 씬입니다.",
+    "text": "하중 패턴은 2개 묶음으로 나뉘고 가장 큰 묶음은 꼭지점 씬입니다.",
     "refs": {
      "cells": [],
      "pairs": []
@@ -570,7 +582,7 @@
     "id": "S-TRUST",
     "level": "warn",
     "code": "TRUST_VERDICT",
-    "text": "검증이 확정 PASS 가 아닌 하중 1개(55X v001 Face1 S5)는 결과를 조심해서 보세요.",
+    "text": "검증이 확정 PASS 가 아닌 하중 1개(면 S5 · 1)는 결과를 조심해서 보세요.",
     "refs": {
      "cells": [
       [
@@ -586,7 +598,7 @@
    "id": "S-LIMIT",
    "level": "muted",
    "code": "LIMIT_FULL",
-   "text": "전 노드 등가하중을 같은 크기로 준 선형 정적 비교입니다 — 순위를 보는 용도이며 값 자체는 낙하 결과가 아닙니다.",
+   "text": "전 노드 등가하중을 같은 크기로 준 선형 정적 비교입니다 — 순위를 보는 용도이며 값 자체는 낙하 결과가 아닙니다. 설계안은 메시(절점·요소 배치)로 구분하므로 두께·재료만 다른 버전은 한 설계안으로 묶입니다.",
    "refs": {
     "cells": [],
     "pairs": []
@@ -610,6 +622,7 @@
   "report_pairs": 6,
   "pair_fields_max": 4,
   "transfer_far_warn": 0.05,
+  "mapping_cons_warn": 0.001,
   "cos_min": 0.95
  },
  "cut": {

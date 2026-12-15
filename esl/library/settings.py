@@ -167,7 +167,7 @@ SCHEMA = {
         "center_shift_min": _num(0.0), "conc_cell_frac": _num(0.0, 1.0, lo_open=True),
         "conc_delta_min": _num(0.0), "mode_delta_min": _num(0.0),
         "max_sentences": _int(1), "report_pairs": _int(0), "pair_fields_max": _int(2),
-        "transfer_far_warn": _num(0.0, 1.0),
+        "transfer_far_warn": _num(0.0, 1.0), "mapping_cons_warn": _num(0.0, lo_open=True),
     },
 }
 
@@ -187,7 +187,8 @@ DEFAULTS = {("optdeck", "cases"): "all", ("optdeck", "max_cases"): 60,
 XCOMPARE_DEFAULTS = {"enabled": True, "max_loads": 12, "max_designs": 4, "size_tol": 0.02, "sig_pct": 5.0,
                      "cos_diff": 0.8, "mac_same": 0.9, "mac_diff": 0.7, "center_shift_min": 0.05,
                      "conc_cell_frac": 0.1, "conc_delta_min": 0.1, "mode_delta_min": 0.1, "max_sentences": 8,
-                     "report_pairs": 6, "pair_fields_max": 4, "transfer_far_warn": 0.05}
+                     "report_pairs": 6, "pair_fields_max": 4, "transfer_far_warn": 0.05,
+                     "mapping_cons_warn": 1.0e-3}
 DEFAULTS[("xcompare",)] = dict(XCOMPARE_DEFAULTS)
 DEFAULTS.update({("xcompare", k): v for k, v in XCOMPARE_DEFAULTS.items()})
 

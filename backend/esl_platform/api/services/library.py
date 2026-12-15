@@ -612,7 +612,7 @@ def xcompare_env(ctx: AppContext) -> dict[str, Any]:
     받는** 값. xcompare 블록에 복제하지 않고 강성 스터디 생성이 스냅샷에 넣는 것과 같은 읽기 경로를 쓴다 —
     solver(= 스터디 doe.cfg.opt_run.solver) · reaction_warn(solve.reaction_warn) · eval_region(rank_snapshot) ·
     load_transfer(resolve_load_transfer, 요청 덮어쓰기 없음) · mode(opt_run.mode) · frame(select.step_graph.fixed_transfer 의
-    frame_* + opt_run.keepout.hole_min_perimeter_mm). raw_of·progress·units_label 은 워커가 실행 때 채운다."""
+    frame_* + opt_run.keepout.hole_min_perimeter_mm) · memory_margin(run). raw_of·progress·units_label 은 워커가 실행 때 채운다."""
     from . import doe
 
     c = doe.cfg(ctx)
@@ -626,7 +626,8 @@ def xcompare_env(ctx: AppContext) -> dict[str, Any]:
         "mode": copy.deepcopy(oc["mode"]),
         "frame": {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
                   "frame_resid_mm": ft["frame_resid_mm"],
-                  "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])}})
+                  "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])},
+        "memory_margin": float(c["run"]["memory_margin"])})          # §8.2 설계안 분해 전 메모리 추정(스터디 run 과 같은 값)
 
 
 def analysis_out(ctx: AppContext, conn, a: dict[str, Any], principal: Principal | None = None,
@@ -895,14 +896,14 @@ def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal 
     for load, design in want:
         meta = index.get((load, design))
         if meta is None or meta.get("skipped"):
-            raise not_found("XC_CELL_NOT_FOUND", f"비교 칸이 없거나 비어 있습니다: {load}:{design}")
+            raise not_found("XC_NOT_AVAILABLE", f"비교 칸이 없거나 비어 있습니다: {load}:{design}")
     try:
         with np.load(path, allow_pickle=False) as z:
             arrays = {k: z[k] for k in z.files}
         return core_adapter.xcompare_fields(doc, arrays, want, limit)
     except core_adapter.CoreError as exc:
-        if exc.code == "XC_NOT_AVAILABLE":
-            raise not_found("XC_CELL_NOT_FOUND", exc.message) from None
+        if exc.code == "XC_NOT_AVAILABLE":                 # 오류 코드 = 코어와 같은 이름 하나(§7.3)
+            raise not_found("XC_NOT_AVAILABLE", exc.message) from None
         raise _core_error(exc) from None
     except (OSError, ValueError, KeyError) as exc:
         raise DomainError("XC_FILE_INVALID", f"xcompare.npz 를 읽을 수 없습니다: {exc}", status=500) from None

@@ -176,7 +176,7 @@ def test_v28_xcompare_fields(client, engine, case, esl_root):
     # 없는 칸 404, 비운 칸(skipped)도 404
     for bad in (f"{l1}:D9", f"nope:{d1}", f"{l2}:{d2}"):
         r = client.get(f, params={"cells": bad}, headers=R)
-        assert r.status_code == 404 and _code(r) == "XC_CELL_NOT_FOUND", bad
+        assert r.status_code == 404 and _code(r) == "XC_NOT_AVAILABLE", bad
     # 형식 오류
     for bad in ("abc", ":x", "x:", ",,"):
         r = client.get(f, params={"cells": bad}, headers=R)
@@ -303,7 +303,11 @@ def test_v31_xcompare_env_matches_study_snapshot(client, engine, case, esl_root,
     assert env["frame"] == {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
                             "frame_resid_mm": ft["frame_resid_mm"],
                             "hole_min_perimeter_mm": snap["opt_run"]["keepout"]["hole_min_perimeter_mm"]}
+    assert env["memory_margin"] == snap["bead_doe"]["run"]["memory_margin"]
     assert env == j(lib_svc.xcompare_env(app_ctx))
+    # 키 집합 = 코어 cli.xcompare_env(CLI 기본) 키 집합 — 워커는 코어 기본 위에 이 값을 덮는다
+    from esl.library import cli as lib_cli
+    assert set(env) == set(lib_cli.xcompare_env())
     # 같은 값을 xcompare 설정 블록에 복제하지 않는다(§8.1, V-0253-19)
     xc_cfg = (app_ctx.config.library or {}).get("xcompare") or {}
     for k in ("solver", "solve", "reaction_warn", "eval_region", "rank", "load_transfer", "mode", "opt_run", "frame"):

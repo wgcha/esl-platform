@@ -810,7 +810,7 @@ def _xc_matrix(xdoc: dict, metric: str) -> str:
                 tds.append(f"<td class='skip' title='{_e(why)}'>—</td>")
                 continue
             star = (rows.get(L["id"]) or {}).get(best_k) == d["id"]
-            tip = f"{L['label']} × {d['label']} ({c.get('relation')})"
+            tip = f"{c.get('label') or L['label'] + ' × ' + d['label']} ({c.get('relation')})"
             tds.append(cell_td(c.get(rk), c.get(vk), star, tip))
         out.append(f"<tr><td>{_e(L['label'])}{tag} {_verdict(L.get('verdict'))}</td>{''.join(tds)}</tr>")
     wk, rwk = ("C_worst", "rel_C_worst") if metric == "C" else ("umax_worst", "rel_u_worst")
@@ -881,8 +881,8 @@ def _xc_pairs(xdoc: dict, xarr) -> str:
         modes = [((c.get("mode") or {}).get("name")) for c in (ca, cb)]
         vals.append("모드 " + " | ".join(str(m or "—") for m in modes))
 
-        def lab(c):
-            return f"{llab.get(c[0], c[0])} × {dfr.get(c[1], {}).get('label', c[1])}"
+        def lab(c):                   # 칸 라벨 = 코어가 만든 cells[].label(화면 그림 제목과 같은 글자)
+            return (cells.get(tuple(c)) or {}).get("label") or f"{llab.get(c[0], c[0])} × {dfr.get(c[1], {}).get('label', c[1])}"
         figs = []
         for c, F, u, cc in ((a, Fa, ua, ca), (b, Fb, ub, cb)):
             fr = dfr[c[1]].get("frame") if dfr.get(c[1]) else None

@@ -74,3 +74,4 @@ xcompare:                            # 종합분석 v2(v0.25.3): 하중 × 설�
   report_pairs: 6                    # 보고서 쌍 그림 상한
   pair_fields_max: 4                 # 화면 그림 API 한 번에 칸 수 상한
   transfer_far_warn: 0.05            # 하중 전달 먼 노드 하중 비 경고 한도
+  mapping_cons_warn: 1.0e-3          # 분석 매핑(대상 메시) 셀 합력·합모멘트 보존 상대오차가 이 값을 넘으면 "조심" 문장(S-TRUST) — 임시값

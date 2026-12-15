@@ -1,4 +1,16 @@
-# release/v0.25.3 이어받기 (C1 코어)
+# release/v0.25.3 이어받기 (통합 INT — C1·B1·F1)
+
+## 통합 진행 (INT, /tmp/int253/ 로그·env.sh)
+- [x] 1 병합: b1(28a84fc3)·f1(19d13854) → 58d84c47 (충돌 없음)
+- [x] 2a 워커 = `cli.xcompare_stage` 한 곳(env = `cli.xcompare_env()` 기본 위에 작업 params `xcompare_env`, API env 에
+  `memory_margin` 추가). executor 끔 = 코어 자식 없이 skipped(문구 = 코어 자원 REASON_XC_DISABLED). 오류 코드 XC_NOT_AVAILABLE 하나.
+- [x] 3 라벨(코어): 하중 = 씬 라벨(DROP_*·LOAD_LABEL*), 중복이면 LABEL_SRC "(버전)", 설계안 = 버전(모델 다르면 "모델 · 버전"),
+  칸 라벨 cells[].label(CELL_LABEL). BEST·WORSE·DMODE = "컴플라이언스가 가장 큰 하중", WORST_LOAD = "최대 변위가 가장 큰 하중".
+- [x] 4 `xcompare.mapping_cons_warn` 1e-3(3곳) → warnings MAPPING_CONSERVATION → S-TRUST TRUST_TRANSFER.
+- [x] 5 LIMIT_FULL 에 두께·재료 한계 + designs[].versions ≥ 2 이면 ADD_LIMIT_MERGED.
+- [ ] 2b 프런트 맞춤(refs 배열·객체, limit 객체, warnings 객체, cells.label, mock = 실제 fixture) · check:api · e2e 조임
+- [ ] 6 bundle csv · 7 시험 전체 · 8 스크린샷 · 9 문서
+
 
 ## 접점 껍데기 커밋 (B1·F1 은 이 해시부터)
 

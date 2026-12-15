@@ -67,7 +67,7 @@ def test_disabled_by_request_writes_skipped(tmp_path, monkeypatch):
 def test_disabled_by_setting_and_request_overrides(tmp_path, monkeypatch):
     ex, _ = _ex(tmp_path, monkeypatch, cfg={"xcompare": {"enabled": False}})
     assert ex._run_xcompare({"step_no": 3}, str(tmp_path / "s.log"))[0] == "SKIPPED"
-    assert "설정" in _doc(tmp_path)["reason"]["text"]
+    assert _doc(tmp_path)["reason"]["text"] == core_adapter.xcompare_reason_text("XC_DISABLED")   # 문구 = 코어 자원
     called = []
     ex, _ = _ex(tmp_path, monkeypatch, options={"xcompare": True}, cfg={"xcompare": {"enabled": False}},
                 run_core=lambda *a: called.append(1))
@@ -148,8 +148,10 @@ def test_lib_xcompare_child_failure_writes_stub(tmp_path):
 
 
 def test_lib_xcompare_child_success_path(tmp_path, monkeypatch):
-    """코어 xcompare.run 을 가짜로 바꿔 정상 경로: 코어 save 로 json·npz 기록, env·opts 전달(임계·기준 설계안·raw_of·progress)."""
+    """정상 경로 = 코어 진입점 cli.xcompare_stage 한 곳(코어 run 만 가짜): 코어 save 로 json·npz, env = 코어 기본(cli.xcompare_env)
+    위에 작업 params xcompare_env + raw_of·progress·units_label, opts = 임계·기준 설계안·분석 격자."""
     import numpy as np
+    from esl.library import cli
     from esl.library import xcompare as real
 
     seen = {}
@@ -161,13 +163,11 @@ def test_lib_xcompare_child_success_path(tmp_path, monkeypatch):
         doc = real.empty_doc("ok")
         return doc, {"grid_u": np.zeros((1, 1, 2, 2)), "load_id": np.array(["L"]), "design_id": np.array(["D"])}
 
-    fake = types.SimpleNamespace(run=run, save=real.save, empty_doc=real.empty_doc)
-    real_mod = core_adapter._mod
-    monkeypatch.setattr(core_adapter, "_mod", lambda n: fake if n == "esl.library.xcompare" else real_mod(n))
+    monkeypatch.setattr(real, "run", run)
     monkeypatch.setattr(core_adapter, "_lib_cfg", lambda c: c)
     monkeypatch.setattr(core_adapter, "_load_entry",
-                        lambda d, ov, raw: types.SimpleNamespace(raw="raw-" + os.path.basename(d), meta={
-                            "model": {"units_label": "mm"}}))
+                        lambda d, ov, raw: types.SimpleNamespace(entry_id=os.path.basename(d), raw="raw-" + os.path.basename(d),
+                                                                 meta={"model": {"units_label": "mm"}}))
     monkeypatch.setattr(core_adapter, "_read_analysis", lambda out: ({"cases": [], "grid": {"nx": 6, "ny": 4}}, {}))
     prog = tmp_path / "p.progress"
     (tmp_path / "out").mkdir()
@@ -180,11 +180,19 @@ def test_lib_xcompare_child_success_path(tmp_path, monkeypatch):
     out = core_adapter.run_library_stage(spec, lambda m: None)
     assert out["status"] == "ok" and out["files"] == ["xcompare.json", "xcompare.npz"]
     assert seen["env"]["solver"] == {"x": 1} and seen["env"]["units_label"] == "mm"
+    dflt = cli.xcompare_env()
+    assert seen["env"]["memory_margin"] == dflt["memory_margin"] and seen["env"]["mode"] == dflt["mode"]   # params 에 없는 키 = 코어 기본
     assert seen["opts"]["base_design"] == "e1" and seen["opts"]["source"] == "full" and seen["opts"]["grid"] == {"nx": 6, "ny": 4}
     assert seen["opts"]["thresholds"]["sig_pct"] == 7.0 and "cos_min" in seen["opts"]["thresholds"]    # 설정 + convergence.cos_min
     assert prog.read_text(encoding="utf-8") == "50|설계안 1/2"
     assert json.loads((out_dir / "xcompare.json").read_text(encoding="utf-8"))["status"] == "ok"
     assert (out_dir / "xcompare.npz").is_file()
+    # 요청이 끄면(코어 자식까지 온 경우에도) 코어가 skipped 문서 — 사유 문구 = 코어 자원
+    spec["lib"]["options"] = {"xcompare": False}
+    out = core_adapter.run_library_stage(spec, lambda m: None)
+    d = json.loads((out_dir / "xcompare.json").read_text(encoding="utf-8"))
+    assert out == {"files": ["xcompare.json"], "status": "skipped"} and d["reason"]["code"] == "XC_DISABLED"
+    assert d["reason"]["text"] == core_adapter.xcompare_reason_text("XC_DISABLED")
 
 
 def test_fields_adapter_delegates_to_core():
