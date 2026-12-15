@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/endpoints";
 import { ApiError, downloadFile, warnText } from "../../api/client";
-import type { AnalysisFileOut, AnalysisResult, JobState } from "../../api/types";
+import type { AnalysisFileOut, AnalysisResult, JobState, XcompareOut } from "../../api/types";
 import { useApp } from "../../app/AppContext";
 import { Shell, MENU_LIBRARY } from "../../shell/Shell";
 import { goneToList } from "../../components/ItemDeleteButton";
@@ -17,6 +17,8 @@ import { CopyPath, TOO_LARGE_TEXT } from "../../components/CopyPath";
 import { usePolling } from "../../lib/usePolling";
 import { bytes, dt } from "../../lib/format";
 import { f3 } from "../../lib/colormap";
+import { XcompareView } from "./xcompare/XcompareView";
+import "./xcompare/xcompare.css";
 import { DECK_LABEL, EnvelopeMap, NORM_LABEL, OBJ_LABEL, VerdictBadge, dropText, entryLabel, filtersText, libPath, parseEnvelopeCsv } from "./common";
 
 const ACTIVE: string[] = ["QUEUED", "RUNNING"];
@@ -129,6 +131,14 @@ export function AnalysisDetail() {
   const entries = usePolling(() => api.libraryEntries({ project_id: projectId }), 0, [projectId]);
   const target = a?.target_entry_id ? entries.data?.find((e) => e.id === a.target_entry_id) : undefined;
   const r = a?.result;
+  // v0.25.3 §7.4: result.xcompare 가 있으면 새 구성(요약 → 행렬 → 쌍 그림 → 접힘 3개), 없으면 지금 화면 그대로 + 한 줄
+  const brief = r?.xcompare ?? null;
+  const xcDoc = usePolling<XcompareOut | "none">(() => (done && brief ? api.xcompare(analysisId).catch(() => "none" as const) : Promise.resolve("none" as const)), 0, [analysisId, done, !!brief]);
+  const xcd = xcDoc.data === "none" ? null : xcDoc.data;
+  const xc = xcd && xcd.status === "ok" && brief?.status === "ok" ? xcd : null;
+  const xcLoading = !!brief && xcDoc.data === null;
+  const xcReason = xc ? null : brief ? (xcd?.reason?.text ?? `비교 단계 ${brief.status === "skipped" ? "건너뜀" : "실패"}`) : "이전 분석 — 비교 단계가 없습니다";
+  const [reportOpened, setReportOpened] = useState(false);
 
   const reason = !a ? "불러오는 중…" : done ? null : ACTIVE.includes(a.status) ? "분석이 끝나면 볼 수 있습니다" : "분석이 끝나지 않았습니다 — 보고서 없음";
   const nRep = r ? r.load_cases.filter((x) => x.role === "medoid").length : 0;
@@ -151,10 +161,16 @@ export function AnalysisDetail() {
       </div>
       <ErrorLine text={an.error} />
       {a?.job_id && !done && <JobProgress jobId={a.job_id} onDone={() => void an.reload()} />}
+      {done && r && xc && <XcompareView analysisId={analysisId} doc={xc} />}
+      {done && r && !xc && !xcLoading && (
+        <p className="xc-none small muted" data-testid="xc-none">
+          비교 요약 없음 — {xcReason}
+        </p>
+      )}
       {a && (
         <details className="card fold" data-testid="fold-summary">
           <summary>
-            요약·설정
+            {xc ? "상세 숫자" : "요약·설정"}
             {r && (
               <span className="muted fold-sub">
                 {" "}
@@ -260,7 +276,14 @@ export function AnalysisDetail() {
           </div>
         </details>
       )}
-      <ReportViewer title="종합분석 보고서" url={api.analysisReportUrl(analysisId)} filename={`analysis_${analysisId}_report.html`} reason={reason} dep={a?.status} />
+      {xc ? (
+        <details className="card fold" data-testid="fold-report" onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && setReportOpened(true)}>
+          <summary>보고서</summary>
+          <div className="fold-body">{reportOpened && <ReportViewer title="종합분석 보고서" url={api.analysisReportUrl(analysisId)} filename={`analysis_${analysisId}_report.html`} reason={reason} dep={a?.status} />}</div>
+        </details>
+      ) : (
+        <ReportViewer title="종합분석 보고서" url={api.analysisReportUrl(analysisId)} filename={`analysis_${analysisId}_report.html`} reason={reason} dep={a?.status} />
+      )}
     </Shell>
   );
 }

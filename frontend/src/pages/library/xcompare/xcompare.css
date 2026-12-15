@@ -1,0 +1,260 @@
+/* 종합분석 v2(계약 §7.4): 2560×1440 에서 1~3단이 한 화면, 넘치면 카드 안 스크롤. 색은 토큰·colormap(인라인)만 — 새 색 하드코딩 없음 */
+.xc-root {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+.xc-summary {
+  max-height: 220px;
+  overflow: auto;
+}
+.xc-sentences {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.2rem;
+}
+.xc-sent {
+  border-left: 4px solid var(--line-strong);
+  background: var(--surface-2);
+  border-radius: 0 4px 4px 0;
+}
+.xc-sent.ok {
+  border-left-color: var(--ok);
+}
+.xc-sent.warn {
+  border-left-color: var(--wait);
+}
+.xc-sent.info {
+  border-left-color: var(--accent);
+}
+.xc-sent.muted {
+  border-left-color: var(--line-strong);
+  color: var(--muted);
+}
+.xc-sent.active {
+  background: var(--accent-weak);
+}
+.xc-sent-btn {
+  all: unset;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+  line-height: 1.45;
+}
+.xc-sent-btn:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.xc-limit {
+  margin: 0.4rem 0 0;
+}
+.xc-main {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: var(--gap);
+  align-items: stretch;
+  height: clamp(24rem, calc(100vh - 25rem), 62rem);
+  min-height: 0;
+}
+.xc-main > .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.xc-main > .card > .card-body {
+  min-height: 0;
+  overflow: auto;
+}
+.xc-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.xc-toggle button {
+  all: unset;
+  padding: 0.2rem 0.7rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.xc-toggle button.on {
+  background: var(--accent);
+  color: var(--surface);
+}
+.xc-matrix-wrap {
+  overflow: auto;
+}
+.xc-matrix {
+  border-collapse: separate;
+  border-spacing: 2px;
+  width: 100%;
+}
+.xc-matrix th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.15rem 0.3rem;
+  vertical-align: middle;
+}
+.xc-matrix thead th {
+  text-align: center;
+}
+.xc-load-h {
+  min-width: 11rem;
+  max-width: 16rem;
+}
+.xc-load-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xc-load-sub {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-weight: 400;
+  font-size: 0.8rem;
+}
+.xc-tag {
+  color: var(--muted);
+}
+.xc-cell {
+  position: relative;
+  text-align: center;
+  padding: 0.25rem 0.3rem;
+  border-radius: 4px;
+  cursor: pointer;
+  min-width: 5.5rem;
+  background: var(--surface-2);
+}
+.xc-cell.empty {
+  background: var(--line);
+  color: var(--muted);
+  cursor: help;
+}
+.xc-cell.hl {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.xc-cell.sel {
+  outline: 3px solid var(--text);
+  outline-offset: -1px;
+}
+.xc-pct {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.xc-val {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.9;
+}
+.xc-best {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  font-size: 0.8rem;
+}
+.xc-worst {
+  cursor: default;
+  border-top: 2px solid var(--line-strong);
+}
+.xc-hint {
+  margin-top: 0.4rem;
+}
+.xc-pair {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.xc-pair-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem 0.8rem;
+}
+.xc-fig {
+  margin: 0;
+  min-width: 0;
+}
+.xc-fig svg {
+  display: block;
+  width: 100%;
+  max-height: 22vh;
+}
+.xc-fig-cap {
+  margin-bottom: 0.15rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xc-fig-empty {
+  min-height: 4rem;
+}
+.xc-outline {
+  stroke: var(--text);
+  stroke-width: 1.2;
+  fill: none;
+}
+.xc-arrow line {
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.xc-arrow polygon {
+  fill: var(--text);
+}
+.xc-pin circle:first-child {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+.xc-pin circle:last-child {
+  fill: var(--text);
+}
+.xc-legends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+.xc-legend {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.xc-legend .ramp {
+  display: inline-block;
+  width: 7rem;
+  height: 0.7rem;
+  border: 1px solid var(--line-strong);
+}
+.xc-pair-sentence {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-left: 4px solid var(--accent);
+  background: var(--surface-2);
+}
+.xc-values {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+.xc-values dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.xc-values dd {
+  margin: 0;
+  font-weight: 600;
+}
+.xc-values dd.small {
+  font-weight: 400;
+}
+.xc-none {
+  margin: 0 0 var(--gap);
+}
