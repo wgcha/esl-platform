@@ -7,7 +7,7 @@ import { renderApp } from "../test/render";
 import { css, cssGradient, mapFor, srgb, textOn } from "../lib/colormap";
 import { makeXcFields, makeXcompare } from "../mock/xcmock";
 import { designChoices } from "../pages/library/AnalysisNew";
-import { pctText, relToT } from "../pages/library/xcompare/util";
+import { figTitle, pctText, relToT } from "../pages/library/xcompare/util";
 import type { EntryOut } from "../api/types";
 
 afterEach(cleanup);
@@ -63,7 +63,9 @@ describe("V-0253-33 행렬", () => {
     // 비운 칸
     const empty = cell("le-4", "d-v073");
     expect(empty.getAttribute("data-empty")).toBe("true");
-    expect(empty.getAttribute("title")).toBe("모델 크기가 달라 같은 하중을 줄 수 없어 비웠습니다");
+    expect(empty.getAttribute("title")).toBe("모델 크기가 달라 같은 하중을 줄 수 없어 비웠습니다 (XC_SIZE_MISMATCH)");
+    expect(empty.textContent).toContain("크기 달라 제외");
+    expect(empty.textContent).not.toContain("XC_");
     // 최악 하중 기준 줄
     expect(within(screen.getByTestId("xc-worst-row")).getByText("최악 하중 기준")).toBeTruthy();
     // 토글: umax 로 — ● 가 le-2 에서 v074 (umax 2.0)
@@ -181,5 +183,7 @@ describe("V-0253-37 접힘·주 버튼·API", () => {
     expect(pctText(-0.123)).toBe("−12%");
     expect(pctText(0.004)).toBe("<1%");
     expect(pctText(null)).toBe("–");
+    expect(figTitle("하중", "M · v072 · 꼭지점", "M · v072")).toBe("하중 · M · v072 · 꼭지점");
+    expect(figTitle("변형", "꼭지점 FRB", "M · v074")).toBe("변형 · 꼭지점 FRB · M · v074");
   });
 });

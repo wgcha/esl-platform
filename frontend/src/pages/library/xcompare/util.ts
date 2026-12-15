@@ -87,3 +87,19 @@ export function sentenceForPair(doc: XcompareOut, keys: string[]): XcompareSente
     return derived.length === 2 && derived.every((k) => want.has(k)) && s.id !== "S-LIMIT";
   });
 }
+
+/** 비운 칸 사유 코드 → 칸 안 짧은 문구(코어 자원의 REASON_* 는 문장이라 칸에 안 맞음 — 칸용 문구는 여기 한 곳). 모르는 코드 = "제외" */
+export const SKIP_SHORT: Record<string, string> = {
+  XC_SIZE_MISMATCH: "크기 달라 제외",
+  XC_MEMORY: "메모리 부족",
+  XC_SOLVE_FAILED: "풀이 실패",
+  XC_SOURCE_UNAVAILABLE: "출처 꺼짐",
+  XC_NO_DESIGN: "설계안 없음",
+  XC_NOT_IMPLEMENTED: "구현 중",
+};
+export const skipShort = (code: string | undefined | null) => (code ? SKIP_SHORT[code] ?? "제외" : "");
+
+/** 그림 제목 — 설계안 라벨이 하중 라벨에 이미 들어 있으면(앞부분 겹침) 생략 */
+export function figTitle(kindLabel: string, loadLabel: string, designLabel: string): string {
+  return designLabel && !loadLabel.includes(designLabel) ? `${kindLabel} · ${loadLabel} · ${designLabel}` : `${kindLabel} · ${loadLabel}`;
+}

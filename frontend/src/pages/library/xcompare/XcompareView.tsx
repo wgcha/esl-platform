@@ -8,7 +8,7 @@ import { errorText } from "../../../api/client";
 import { css, f3, mapFor, srgb, textOn } from "../../../lib/colormap";
 import { VerdictBadge } from "../common";
 import { FigLegend, GridFigure } from "./GridFigure";
-import { type Metric, cellKey, defaultPair, findCell, pairDesignOf, pairLoadOf, parseKey, pctText, refsAllCells, refsToCells, relOf, relToT, sentenceForPair, valOf } from "./util";
+import { type Metric, cellKey, figTitle, skipShort, defaultPair, findCell, pairDesignOf, pairLoadOf, parseKey, pctText, refsAllCells, refsToCells, relOf, relToT, sentenceForPair, valOf } from "./util";
 import "./xcompare.css";
 
 /** 수준 → 왼쪽 띠 톤(기존 ok·warn 톤 재사용) */
@@ -131,11 +131,11 @@ function MatrixCard({ doc, metric, onMetric, sel, hl, onCell }: { doc: XcompareO
 function Cell({ c, metric, isBase, best, selected, hl, onClick, map, k }: { c: XcompareCell | undefined; metric: Metric; isBase: boolean; best: boolean; selected: boolean; hl: boolean; onClick: () => void; map: ReturnType<typeof mapFor>; k: string }) {
   const cls = `xc-cell${selected ? " sel" : ""}${hl ? " hl" : ""}`;
   if (!c || c.skipped || valOf(c, metric) == null) {
-    const why = c?.skipped ? `${c.skipped.text}` : "값 없음";
+    const why = c?.skipped ? `${c.skipped.text} (${c.skipped.code})` : "값 없음";
     return (
       <td className={`${cls} empty`} data-testid="xc-cell" data-cell={k} data-empty="true" title={why}>
         <span className="xc-pct">–</span>
-        <span className="xc-val">{c?.skipped?.code ?? ""}</span>
+        <span className="xc-val">{skipShort(c?.skipped?.code)}</span>
       </td>
     );
   }
@@ -201,7 +201,7 @@ function PairCard({ analysisId, doc, keys }: { analysisId: string; doc: Xcompare
 
   const fig = (c: XcompareFieldsOut["cells"][number] | undefined, kind: "load" | "disp") => {
     if (!c || !data) return <div className="xc-fig xc-fig-empty muted small">{err ? "불러오지 못함" : data === null && keys.length ? "불러오는 중…" : ""}</div>;
-    const label = `${kind === "load" ? "하중" : "변형"} · ${loadLabel(c.load)} · ${designLabel(c.design)}`;
+    const label = figTitle(kind === "load" ? "하중" : "변형", loadLabel(c.load), designLabel(c.design));
     return kind === "load" ? (
       <GridFigure kind="load" values={c.F_n} range={data.range.F} arrows={{ xi: c.F_xi, eta: c.F_eta }} outline={c.outline} label={label} testId="xc-fig-load" />
     ) : (
