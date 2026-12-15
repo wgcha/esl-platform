@@ -9,7 +9,7 @@
 - [x] B 백엔드·워커: XC_FIELDS_MAX·enabled 기본 → 설정
 - [x] C 프런트: 핀 잘림 · 원시 코드 숨김 · 범례 단위 length_unit · V-36 렌더 시험
 - [x] D 문서: 계약 §4.3·§6.1·§6.3·§15.3 · decisions D-25~ · CHANGELOG
-- [ ] E 영향 묶음 시험 · 062dfd7c 대비 xc=None 바이트 · 스크린샷 real_2560·1280
+- [ ] E 영향 묶음 시험 · [x] 062dfd7c 대비 xc=None 바이트(같은 경로·같은 설정 base vs new: 32 바이트 같음 + 10 시각만 다름, /tmp/fix253/bc_cmp2.py) · [x] 스크린샷 real_2560·1280(핀 viewBox 안·2560 에서 1~3단 하단 1412 < 1440)
 
 ## 결정 메모
 - 조사 = 자원 틀 자리 표시자 꼴 `{이름:이/가}`(narrate._Fmt·josa·final_sound), 괄호 덧말 `{이름:paren}` → PAREN/PAREN_ALT(‘…’).
