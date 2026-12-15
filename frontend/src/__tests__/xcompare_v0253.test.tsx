@@ -152,7 +152,7 @@ describe("V-0253-36 레이아웃", () => {
     const css_ = readFileSync(path.resolve(__dirname, "../pages/library/xcompare/xcompare.css"), "utf8");
     expect(css_).toMatch(/\.xc-summary\s*{[^}]*max-height:\s*220px;[^}]*overflow:\s*auto/);
     expect(css_).toMatch(/grid-template-columns:\s*minmax\(0,\s*5fr\)\s*minmax\(0,\s*7fr\)/);
-    expect(css_).toMatch(/\.xc-main\s*{[^}]*height:\s*clamp\([^}]*100vh/);
+    expect(css_).toMatch(/\.xc-main\s*{[^}]*height:\s*max\([^}]*100vh/);
     expect(css_).toMatch(/\.xc-main > \.card > \.card-body\s*{[^}]*overflow:\s*auto/);
     // 행 ≤ 12 · 열 ≤ 4 라 행렬 자체는 스크롤 없이 — 칸 수 = 하중 × 설계안
     expect(document.querySelectorAll('[data-testid="xc-cell"]').length).toBe(doc.loads.length * doc.designs.length);

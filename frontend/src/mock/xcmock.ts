@@ -78,10 +78,10 @@ export function makeXcompare(): XcompareOut {
         shift: 0.1 * (j - i),
         conc_a: 0.5,
         conc_b: 0.5 + 0.05 * j,
-        mac: Math.max(0.4, 0.95 - 0.15 * (j - i)),
+        mac: Math.max(0.4, 0.95 - 0.07 * (j - i) ** 2),
         cluster_same: LOADS[i].cluster === LOADS[j].cluster,
         same_scene: i === 0 && j === 2,
-        verdict: { pattern: j - i === 1 ? "비슷" : "다름", mode: j - i === 1 ? "같음" : "다름" },
+        verdict: { pattern: j - i === 1 ? "비슷" : "다름", mode: j - i === 1 ? "비슷" : "다름" },
       });
   const pairs_design: XcomparePairDesign[] = [
     { load: "le-2", a: "d-v072", b: "d-v074", mac: 0.62, mode_delta: { bend: -0.2, twist: 0.1, dent: 0.1 }, umax_shift: 0.3, verdict: { mode: "다름" } },
