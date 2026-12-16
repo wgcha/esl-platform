@@ -121,9 +121,45 @@ def test_source_keys_from_core_table():
 
 def test_source_defaults_from_core_not_literal():
     """설정 xcompare 새 키(sources·default_source·jig.max_factorizations)의 대체값은 코어 상수 읽기 — 워커 리터럴 없음(§9.1).
-    코어가 아직 키를 갖지 않으면(C1 병합 전) 이 시험은 건너뛴다."""
-    d = core_adapter.xcompare_defaults()
-    if "sources" not in d:
-        pytest.skip("코어 XCOMPARE_SRC_DEFAULTS 아직 없음(C1 껍데기 병합 전)")
+    3곳 같은 이름·값: 코어 XCOMPARE_SRC_DEFAULTS · config/library.example.yaml · 워커 xcompare_defaults()."""
+    import yaml
     from esl.library import settings as st
-    assert d["sources"] == list(st.XCOMPARE_SRC_DEFAULTS["sources"])
+    from esl_test_support import REPO
+
+    d = core_adapter.xcompare_defaults()
+    for k, v in st.XCOMPARE_SRC_DEFAULTS.items():
+        assert d[k] == v, k
+    for k, v in st.XCOMPARE_DEFAULTS.items():                 # 판정 임계 키도 그대로(기존 호출자 — enabled·pair_fields_max)
+        assert d[k] == v, k
+    ex = yaml.safe_load((REPO / "config" / "library.example.yaml").read_text(encoding="utf-8"))["xcompare"]
+    assert {k: ex[k] for k in st.XCOMPARE_SRC_DEFAULTS} == st.XCOMPARE_SRC_DEFAULTS
+    src = (REPO / "worker" / "esl_worker" / "core_adapter.py").read_text(encoding="utf-8")
+    assert '"jig_spring"' not in src and "max_factorizations\": " not in src     # 워커에 출처 기본값 리터럴 없음
+
+
+def test_clear_sources_confined_to_analysis_dir(tmp_path):
+    """실패 때 치우는 대상 = 그 분석 폴더(<esl_root>/_analysis/<id>/) 바로 안의 xcompare_<키>.json/.npz · xcompare_sources.json 뿐.
+    하위 폴더·형제 분석 폴더·위 폴더·이름 꼴이 다른 파일(전 노드 xcompare.json/.npz 포함)·폴더 링크 너머는 그대로."""
+    root = tmp_path / "_analysis"
+    a, b = root / "a1", root / "a2"
+    for d in (a, b, a / "sub", a / "opt"):
+        d.mkdir(parents=True)
+    keep = ["xcompare.json", "xcompare.npz", "analysis.json", "report.html", "xcompare_.json", "xcompare_JIG.json",
+            "xcompare_jig_spring.json.bak", "xcompare_jig_spring.csv", "my_xcompare_jig_spring.json"]
+    gone = ["xcompare_jig_spring.json", "xcompare_jig_spring.npz", "xcompare_sources.json", "xcompare_jig_disp.npz"]
+    for n in keep + gone:
+        (a / n).write_bytes(b"x")
+    for d in (b, a / "sub", a / "opt", root):
+        for n in gone:
+            (d / n).write_bytes(b"x")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "xcompare_jig_spring.json").write_bytes(b"x")
+    (a / "xcompare_link.json").symlink_to(outside / "xcompare_jig_spring.json")      # 파일 링크 = 링크 자신만 지움(대상 그대로)
+    (a / "xcompare_dir.json").mkdir()                                               # 이름이 맞는 폴더 = 지우지 않음
+    core_adapter.clear_xcompare_sources(str(a))
+    assert sorted(os.listdir(a)) == sorted(keep + ["sub", "opt", "xcompare_dir.json"])
+    for d in (b, a / "sub", a / "opt", root):
+        assert sorted(os.listdir(d)) == sorted(gone + (["a1", "a2"] if d == root else [])), d
+    assert (outside / "xcompare_jig_spring.json").read_bytes() == b"x"
+    core_adapter.clear_xcompare_sources(str(tmp_path / "없음"))                      # 없는 폴더 = 아무 일 없음

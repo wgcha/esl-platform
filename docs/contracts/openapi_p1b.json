@@ -19558,76 +19558,35 @@
       },
       "XcompareSourceItem": {
         "additionalProperties": true,
+        "description": "색인 items[] — 코어 ``xcompare.finish_sources`` 가 늘 채운다(npz 만 status ≠ ok 일 때 null — 배열 없음).",
         "properties": {
           "file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File"
+            "title": "File",
+            "type": "string"
           },
           "key": {
             "title": "Key",
             "type": "string"
           },
           "label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
+            "title": "Label",
+            "type": "string"
           },
           "n_cells_ok": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Cells Ok"
+            "title": "N Cells Ok",
+            "type": "integer"
           },
           "n_cells_ref": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Cells Ref"
+            "title": "N Cells Ref",
+            "type": "integer"
           },
           "n_loads": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Loads"
+            "title": "N Loads",
+            "type": "integer"
           },
           "n_loads_ok": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "N Loads Ok"
+            "title": "N Loads Ok",
+            "type": "integer"
           },
           "npz": {
             "anyOf": [
@@ -19651,15 +19610,8 @@
             ]
           },
           "short": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Short"
+            "title": "Short",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -19673,7 +19625,14 @@
         },
         "required": [
           "key",
-          "status"
+          "label",
+          "short",
+          "status",
+          "file",
+          "n_loads",
+          "n_loads_ok",
+          "n_cells_ok",
+          "n_cells_ref"
         ],
         "title": "XcompareSourceItem",
         "type": "object"
@@ -19702,26 +19661,12 @@
             "title": "Created At"
           },
           "default": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default"
+            "title": "Default",
+            "type": "string"
           },
           "effective": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effective"
+            "title": "Effective",
+            "type": "string"
           },
           "items": {
             "items": {
@@ -19758,7 +19703,9 @@
           }
         },
         "required": [
-          "schema"
+          "schema",
+          "default",
+          "effective"
         ],
         "title": "XcompareSourcesOut",
         "type": "object"

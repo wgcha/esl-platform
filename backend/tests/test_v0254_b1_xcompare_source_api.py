@@ -28,8 +28,9 @@ def _index(loads, **over):
                      {"key": "jig_spring", "label": "지그 스프링", "short": "지그", "status": "ok",
                       "file": "xcompare_jig_spring.json", "npz": "xcompare_jig_spring.npz", "n_loads": len(loads),
                       "n_loads_ok": len(loads), "n_cells_ok": 3, "n_cells_ref": 1},
-                     {"key": "jig_disp", "label": "지그 변위", "short": "변위", "status": "skipped",
-                      "reason": {"code": "XC_JIG_NO_SOURCE", "text": "자료 없음"}, "file": None, "npz": None}],
+                     {"key": "jig_disp", "label": "지그 변위", "short": "지그 변위", "status": "skipped",
+                      "reason": {"code": "XC_JIG_NO_SOURCE", "text": "자료 없음"}, "file": "xcompare_jig_disp.json", "npz": None,
+                      "n_loads": len(loads), "n_loads_ok": 0, "n_cells_ok": 0, "n_cells_ref": 0}],     # 코어 꼴(파일 = 건너뜀 문서)
            "agree": [{"a": "jig_spring", "b": "full", "verdict": "diff", "best_a": "D2", "best_b": "D1", "rows_n": 2,
                       "rows_flip": []}],
            "sentence": JIG_SENT, "stats": {"seconds": 1.0, "n_factorizations": 6}}
@@ -178,13 +179,23 @@ def test_v34_result_xcompare_source_keys():
     assert out["sources"] == [{"key": "full", "label": "전 노드 ESL", "status": "ok"},
                               {"key": "jig_spring", "label": "지그 스프링", "status": "ok"},
                               {"key": "jig_disp", "label": "지그 변위", "status": "skipped"}]
-    # 기존 규칙(범위 문장 SCOPE* 다음 첫 문장) 그대로 — effective 문서에서는 S-SRC 가 S-SCOPE 바로 다음
-    assert out["headline"] == JIG_SENT["text"] and out["status"] == "ok"
-    # headline = effective 출처 문서의 첫 판정 문장(범위 문장 다음) — 전 노드 문서와 다르게
+    # D-0.25.4-23 대표 문장: 설계안 판정(S-BEST) 이 S-SRC(범위 문장 바로 다음)보다 앞선다
+    assert [x["id"] for x in jd["summary"]["sentences"]][:3] == ["S-SCOPE", "S-SRC", "S-BEST"]
+    assert out["headline"] == "D2 가 유리합니다." and out["status"] == "ok"
+    # headline = effective 출처 문서의 대표 문장 — 전 노드 문서와 다르게
     jd2 = copy.deepcopy(jd)
-    jd2["summary"]["sentences"][1:] = [{"id": "S-BEST", "level": "good", "code": "BEST", "text": "지그 기준으로 D1 이 유리합니다.", "refs": {}}]
+    jd2["summary"]["sentences"][2:] = [{"id": "S-BEST", "level": "good", "code": "BEST", "text": "지그 기준으로 D1 이 유리합니다.", "refs": {}}]
     assert register._analysis_summary(_res(), None, _doc(loads, designs), idx, jd2)["xcompare"]["headline"] == \
         "지그 기준으로 D1 이 유리합니다."
+    # 판정 문장이 없으면 범위·출처 문장(S-SCOPE·S-SRC·S-SRCMISS)을 뺀 첫 문장, 그것도 없으면 첫 문장
+    jd3 = copy.deepcopy(jd)
+    miss = {"id": "S-SRCMISS", "level": "warn", "code": "SRC_MISSING_LOADS", "text": "자료 없는 하중 1개.", "refs": {}}
+    wl = {"id": "S-WLOAD", "level": "info", "code": "WORST_LOAD", "text": "최대 변위가 가장 큰 하중은 L1 입니다.", "refs": {}}
+    jd3["summary"]["sentences"][2:] = [miss, wl]
+    assert register._analysis_summary(_res(), None, _doc(loads, designs), idx, jd3)["xcompare"]["headline"] == wl["text"]
+    jd3["summary"]["sentences"][2:] = [miss]
+    assert register._analysis_summary(_res(), None, _doc(loads, designs), idx, jd3)["xcompare"]["headline"] == \
+        jd3["summary"]["sentences"][0]["text"]
     # effective = full 이면 전 노드 문서 그대로
     idx_full = _index(loads, effective="full")
     o2 = register._analysis_summary(_res(), None, _doc(loads, designs), idx_full, _doc(loads, designs))["xcompare"]

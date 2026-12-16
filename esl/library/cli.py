@@ -371,8 +371,13 @@ def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res
         echo("[xcompare] 끔 — skipped")
         return doc
     try:
+        n_src = len(st.xcompare_sources(cfg)["sources"])
+    except Exception:  # noqa: BLE001 — 출처 설정 오류는 출처 단계가 문서로 남긴다(여기선 진행 문구만)
+        n_src = 1
+    env_full = env if n_src < 2 else {**env, "progress": _src_progress(env.get("progress"), 1, n_src)}
+    try:
         doc, arrays = xcm.run(entries, target, {"base_design": base_design, "source": "full", "thresholds": th,
-                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env)
+                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env_full)
     except Exception as exc:  # noqa: BLE001 — 비교 실패는 분석을 막지 않는다(D-0.25.3-15)
         code = exc.code if isinstance(exc, EslError) else "XC_FAILED"
         text = f"{msgs.get('REASON_XC_FAILED', 'XC_FAILED')}: " + (
@@ -391,6 +396,13 @@ def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res
         echo(f"[xcompare] 출처 단계 실패(전 노드 비교는 그대로) — "
              + (f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}"))
     return doc
+
+
+def _src_progress(put, i: int, n: int):
+    """§8.1 진행 문구 "출처 i/n · 설계안 j/D — 이름"(출처가 2개 이상일 때만 — 전 노드만 = v0.25.3 문구 "설계안 j/D" 그대로)."""
+    if put is None:
+        return None
+    return lambda s: put(f"출처 {i}/{n} · {s}")
 
 
 def xcompare_sources_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res: dict, cfg: dict, env: dict,
@@ -422,7 +434,7 @@ def xcompare_sources_stage(out_dir: str, writer: U.Writer, entries, target, anal
             docs[key], arrs[key] = xcm.run_source(key, full_doc, entries, target,
                                                   {"base_design": base_design, "thresholds": th, "analysis": analysis_res,
                                                    "grid": (analysis_res or {}).get("grid"), "jig": sc["jig"]},
-                                                  {**env, "progress": progress})
+                                                  {**env, "progress": _src_progress(progress, i + 2, len(sc["sources"]))})
         except Exception as exc:  # noqa: BLE001 — 지그 출처 실패는 분석도 전 노드 비교도 막지 않는다(§5·D-0.25.4-18)
             text = f"{msgs.get('REASON_XC_JIG_FAILED', 'XC_JIG_FAILED')}: " + (
                 f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}")

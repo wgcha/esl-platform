@@ -631,7 +631,7 @@ def xcompare_env(ctx: AppContext) -> dict[str, Any]:
                   "frame_resid_mm": ft["frame_resid_mm"],
                   "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])},
         # v0.25.4 §9.1: 지그 출처 입력 — rank.jig 의 세 값(env jig) · rank.jig_grid 블록 전부(env jig_grid, tie_force 포함). 복제 없이 설정 그대로
-        "jig": {k: jig[k] for k in ("normal_kink_deg", "aux321_dup_deg", "aux_reaction_warn") if k in jig},
+        "jig": {k: jig[k] for k in core_adapter.xcompare_env_jig_keys()},
         "jig_grid": copy.deepcopy(rk.get("jig_grid") or {}),
         "memory_margin": float(c["run"]["memory_margin"])})          # §8.2 설계안 분해 전 메모리 추정(스터디 run 과 같은 값)
 
@@ -862,7 +862,6 @@ def _xc_unavailable() -> DomainError:
 
 
 XC_SOURCES_JSON = "xcompare_sources.json"
-XC_FULL = "full"
 _XC_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
 
@@ -891,7 +890,7 @@ def _xc_source_files(ctx: AppContext, a: dict[str, Any], source: str | None) -> 
     """(json 이름, npz 이름). source 없음·full = 전 노드 파일(xcompare.json·npz — 지금과 같음), 그 밖 = xcompare_<키>.json·npz.
     키 검사: 모르는 키·꺼진 출처(later) = 422 XC_SOURCE_UNAVAILABLE(알려진 키 = 색인 items ∪ 코어 SOURCES 의 state ≠ later),
     알려진 키인데 파일이 없으면 호출자가 404 XC_NOT_AVAILABLE."""
-    if source is None or source == XC_FULL:
+    if source is None or source == core_adapter.xcompare_full_source():
         return XC_JSON, XC_NPZ
     known: set[str] = set(core_adapter.xcompare_source_keys())
     ip = safe_case_file(_adir(ctx, a), XC_SOURCES_JSON)

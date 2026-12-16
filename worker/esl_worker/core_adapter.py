@@ -737,21 +737,38 @@ def write_xcompare_stub(out: str, status: str, code: str, text: str | None = Non
 
 
 def clear_xcompare_sources(out: str) -> None:
-    """v0.25.4: 이전 시도가 남긴 ``xcompare_<키>.json/.npz`` · ``xcompare_sources.json`` 을 지운다(전 노드 xcompare.json·npz 는 그대로)."""
+    """v0.25.4: 이전 시도가 남긴 ``xcompare_<키>.json/.npz`` · ``xcompare_sources.json`` 을 지운다(전 노드 xcompare.json·npz 는 그대로).
+    대상 = ``out``(그 분석 폴더) **바로 안**의 이름 꼴이 맞는 파일(링크면 링크 자신)뿐 — 하위·위 폴더·폴더 항목·링크 너머는 건드리지 않는다."""
     import os
     import re
 
-    pat = re.compile(r"^xcompare_[a-z][a-z0-9_]*\.(json|npz)$")
+    pat = re.compile(r"xcompare_[a-z][a-z0-9_]*\.(json|npz)")
     try:
         names = os.listdir(out)
     except OSError:
         return
     for n in names:
-        if pat.match(n):
+        p = os.path.join(out, n)
+        if pat.fullmatch(n) and (os.path.islink(p) or os.path.isfile(p)):
             try:
-                os.remove(os.path.join(out, n))
+                os.remove(p)
             except OSError:
                 pass
+
+
+def xcompare_full_source() -> str:
+    """전 노드 출처 키(코어 ``esl.library.xcompare.FULL_SOURCE`` — 파일 이름 xcompare.json 그대로인 출처)."""
+    return str(_attr("esl.library.xcompare", "FULL_SOURCE"))
+
+
+def xcompare_env_jig_keys() -> tuple[str, ...]:
+    """작업 params ``xcompare_env.jig`` 에 넣는 스터디 rank.jig 키(코어 ``esl.library.cli.XC_ENV_JIG_KEYS`` — 복제 금지 §9.1)."""
+    return tuple(_attr("esl.library.cli", "XC_ENV_JIG_KEYS"))
+
+
+def xcompare_headline(sentences) -> dict | None:
+    """대표 문장 고르기(코어 ``esl.library.narrate.headline`` — 우선 표 HEADLINE_IDS·HEADLINE_SKIP 한 곳, D-0.25.4-23)."""
+    return _wrap(_attr("esl.library.narrate", "headline"), sentences)
 
 
 def xcompare_source_keys() -> list[str]:
@@ -760,7 +777,7 @@ def xcompare_source_keys() -> list[str]:
         src = _attr("esl.library.xcompare", "SOURCES")
         return [k for k, v in src.items() if (v or {}).get("state") != "later"]
     except Exception:  # noqa: BLE001
-        return ["full"]
+        return [xcompare_full_source()]
 
 
 def xcompare_defaults() -> dict:
@@ -768,7 +785,10 @@ def xcompare_defaults() -> dict:
     설정·저장 thresholds 에 키가 없을 때의 대체값을 여기서만 읽는다(백엔드·워커에 리터럴 금지)."""
     import copy
 
-    return copy.deepcopy(dict(_attr("esl.library.settings", "XCOMPARE_DEFAULTS")))
+    out = copy.deepcopy(dict(_attr("esl.library.settings", "XCOMPARE_DEFAULTS")))
+    # v0.25.4 §9.1: 하중 출처 키(sources·default_source·jig.max_factorizations) = 코어 XCOMPARE_SRC_DEFAULTS(판정 임계와 분리된 상수)
+    out.update(copy.deepcopy(dict(_attr("esl.library.settings", "XCOMPARE_SRC_DEFAULTS"))))
+    return out
 
 
 def xcompare_fields(doc: dict, arrays: dict, cells, max_cells: int | None = None) -> dict:
@@ -893,32 +913,16 @@ def _lib_xcompare(spec: dict, echo) -> dict:
 
 
 def _xcompare_sources_for_report(out: str) -> dict | None:
-    """xcompare_sources.json 이 있으면 {"index": 색인, "docs": {키: {"doc", "arrays"}}}(코어 ``xcompare.load(out, source=키)`` — status ok
-    출처만, 읽기 실패 출처는 뺀다). 색인 없음(옛·전 노드만 분석) = None."""
-    import os
-
+    """보고서 ``xc_sources``(§8.4) = 코어 ``esl.library.cli.sources_view(out)`` 그대로 — {"index": 색인, "docs": {키: {"doc", "arrays"}}}.
+    색인 없음(옛·전 노드만 분석) = None(write 에 인수 자체를 안 넘김 = v0.25.3 호출). 출처 파일을 못 읽으면 보고서는 v0.25.3 구성으로."""
     try:
-        ld_s = _attr("esl.library.xcompare", "load_sources")
-        ld = _attr("esl.library.xcompare", "load")
+        view = _attr("esl.library.cli", "sources_view")
     except CoreUnavailable:
         return None
-    if not os.path.isfile(os.path.join(out, "xcompare_sources.json")):
+    try:
+        return _wrap(view, out)
+    except Exception:  # noqa: BLE001 - 출처 문서를 못 읽어도 보고서는 만든다(전 노드 구성)
         return None
-    index = _wrap(ld_s, out)
-    if not index:
-        return None
-    docs = {}
-    for it in index.get("items") or []:
-        key = it.get("key")
-        if not key or it.get("status") != "ok":
-            continue
-        try:
-            got = _wrap(ld, out, None if key == "full" else key)
-        except Exception:  # noqa: BLE001 - 한 출처를 못 읽어도 보고서는 만든다
-            got = None
-        if got is not None:
-            docs[key] = {"doc": got[0], "arrays": got[1]}
-    return {"index": index, "docs": docs}
 
 
 def _lib_report(spec: dict, echo) -> dict:

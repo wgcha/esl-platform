@@ -4,7 +4,7 @@
 import type { XcompareBrief, XcompareFieldsOut, XcompareOut, XcompareSourcesOut } from "../api/types";
 import fx from "./fixtures/xcompare.json";
 import fxFields from "./fixtures/xcompare_fields.json";
-// v0.25.4: 지그 스프링 출처 — C1 접점 fixture 가 오면 바이트 복사로 교체(계약 §6·§8 예시 모양)
+// v0.25.4: 지그 스프링 출처·색인 = 실제 코어 산출물(make_fixture.py --mock 바이트 복사 — V-0254-35)
 import fxJig from "./fixtures/xcompare_jig_spring.json";
 import fxJigFields from "./fixtures/xcompare_jig_spring_fields.json";
 import fxSources from "./fixtures/xcompare_sources.json";
@@ -22,11 +22,17 @@ export function makeXcompare(): XcompareOut {
   return JSON.parse(JSON.stringify(DOC)) as XcompareOut;
 }
 
-/** AnalysisOut.result.xcompare = 워커 register._xcompare_summary 와 같은 규칙(범위 문장 다음 첫 판정 문장) */
+/** 대표 문장 우선 표 = 코어 esl.library.narrate HEADLINE_IDS · HEADLINE_SKIP(D-0.25.4-23 — 목 시험이 코어 소스와 대조) */
+export const XC_HEADLINE_IDS = ["S-BEST", "S-SAME", "S-WORSE"] as const;
+export const XC_HEADLINE_SKIP = ["S-SCOPE", "S-SRC", "S-SRCMISS"] as const;
+
+/** AnalysisOut.result.xcompare = 워커 register._xcompare_summary 와 같은 규칙(코어 narrate.headline: 설계안 판정 문장 →
+ *  범위·출처 문장을 뺀 첫 문장 → 첫 문장) */
 export function makeXcBrief(doc: XcompareOut = makeXcompare()): XcompareBrief {
   const ss = doc.summary.sentences.filter((s) => s.text);
-  const verdict = ss.filter((s) => !s.code.startsWith("SCOPE"));
-  const head = (verdict.length ? verdict : ss)[0];
+  const judged = XC_HEADLINE_IDS.map((id) => ss.find((s) => s.id === id)).find((s) => s);
+  const rest = ss.filter((s) => !(XC_HEADLINE_SKIP as readonly string[]).includes(s.id));
+  const head = judged ?? (rest.length ? rest : ss)[0];
   const headline = doc.status !== "ok" ? (doc.reason?.text ?? null) : (head?.text ?? null);
   return { status: doc.status, n_loads: doc.loads.length, n_designs: doc.designs.length, base_design: doc.base_design, headline };
 }
@@ -55,5 +61,6 @@ export const makeXcSourceDoc = (key: string): XcompareOut | null => (key === "ji
 export const makeXcSources = (): XcompareSourcesOut => JSON.parse(JSON.stringify(SOURCES)) as XcompareSourcesOut;
 export function makeXcBriefSources(idx: XcompareSourcesOut = makeXcSources()): XcompareBrief {
   const doc = makeXcSourceDoc(idx.effective) ?? makeXcompare();
-  return { ...makeXcBrief(doc), source: idx.effective, sources: idx.order.map((k) => ({ key: k, label: idx.items.find((i) => i.key === k)!.label, status: idx.items.find((i) => i.key === k)!.status })) };
+  // 워커 register 와 같이 색인 items 순서 그대로
+  return { ...makeXcBrief(doc), source: idx.effective, sources: idx.items.map((i) => ({ key: i.key, label: i.label, status: i.status })) };
 }

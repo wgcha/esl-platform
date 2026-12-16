@@ -121,6 +121,10 @@ TRUST_JIG_CODES = ("JIG_FIT_POOR", "JIG_LOAD_CANCEL", "JIG_TIE_RELATIVE")
 # 출처 일치 판정 → (문구 코드, 수준) — §6.3 표(na = 문장 없음, 색인 기록용 SRC_NA)
 SRC_VERDICT_CODES = {"same": ("SRC_AGREE", "info"), "partial": ("SRC_PARTIAL", "info"), "diff": ("SRC_DIFF", "warn"),
                      "na": ("SRC_NA", None)}
+# 대표 문장(AnalysisOut.result.xcompare.headline — D-0.25.4-23): 설계안 판정 문장을 이 순서로 먼저 찾고, 없으면 범위·출처 문장
+# (HEADLINE_SKIP)을 뺀 첫 문장, 그것도 없으면 첫 문장. 출처 문장(S-SRC·S-SRCMISS)은 출처 토글·색인 문장이 따로 보여 준다.
+HEADLINE_IDS = ("S-BEST", "S-SAME", "S-WORSE")
+HEADLINE_SKIP = ("S-SCOPE", "S-SRC", "S-SRCMISS")
 
 
 # ---------------------------------------------------------------- 조사(받침) · 괄호 덧말 — 자원 문구의 자리 표시자 꼴
@@ -324,6 +328,18 @@ def force_unit(units_label, table: dict | None) -> str | None:
         if abs(f - float(sc)) <= rtol * abs(float(sc)):
             return str(name)
     return None
+
+
+def headline(sentences) -> dict | None:
+    """요약 문장 목록(문서 ``summary.sentences``) → 대표 문장 1개(HEADLINE_IDS 순 → HEADLINE_SKIP 을 뺀 첫 문장 → 첫 문장) | None.
+    순수 — 문장을 만들지 않고 고르기만 한다(글자 = 파일 그대로). v0.25.3 문서(출처 문장 없음)는 판정 문장이 S-MEM 보다 앞선다."""
+    ss = [x for x in sentences or () if isinstance(x, dict) and x.get("text")]
+    for sid in HEADLINE_IDS:
+        for x in ss:
+            if x.get("id") == sid:
+                return x
+    rest = [x for x in ss if x.get("id") not in HEADLINE_SKIP]
+    return (rest or ss or [None])[0]
 
 
 def check_rules(rules=RULES, messages: dict | None = None) -> None:

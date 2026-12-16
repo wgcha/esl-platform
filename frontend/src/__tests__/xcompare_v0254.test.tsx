@@ -5,6 +5,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { afterEach, describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
 import { makeXcSourceDoc, makeXcSources } from "../mock/xcmock";
+import { findCell, pctText } from "../pages/library/xcompare/util";
 import type { XcompareOut, XcompareSourcesOut } from "../api/types";
 
 afterEach(cleanup);
@@ -14,6 +15,8 @@ const full = makeXcSourceDoc("full")!;
 const jig = makeXcSourceDoc("jig_spring")!;
 const [LA, LB, LC] = full.loads.map((l) => l.id);
 const [D1, D2] = full.designs.map((d) => d.id);
+// 목 = 실제 코어 산출물(make_fixture.py --mock): 지그 스프링 = 하중 A·B 만(C 는 Case 없음 → 행 비움), 전 노드 = 세 하중 모두
+const relC = (doc: XcompareOut, l: string, d: string) => pctText(findCell(doc, l, d)!.rel_C);
 const sentences = async () => within(await screen.findByTestId("xc-summary")).getAllByTestId("xc-sentence").map((li) => li.textContent);
 
 describe("V-0254-37 출처 토글", () => {
@@ -27,13 +30,14 @@ describe("V-0254-37 출처 토글", () => {
     expect(await sentences()).toEqual(jig.summary.sentences.map((s) => s.text));
     const m = await screen.findByTestId("xc-matrix");
     const val = (l: string, d: string) => (m.querySelector(`[data-cell="${l}:${d}"]`) as HTMLElement).textContent;
-    expect(val(LA, D2)).toContain("−16%");
+    expect(relC(jig, LA, D2)).not.toBe(relC(full, LA, D2)); // 출처마다 다른 값(실제 산출물)
+    expect(val(LA, D2)).toContain(relC(jig, LA, D2));
     await waitFor(() => expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe(`${LA}:${D1},${LB}:${D1}`));
     await screen.findAllByTestId("xc-fig-disp");
     fireEvent.click(on("full"));
     await waitFor(() => expect(on("full").getAttribute("aria-pressed")).toBe("true"));
     expect(await sentences()).toEqual([...full.summary.sentences.map((s) => s.text)]);
-    expect(val(LA, D2)).toContain("−16%");
+    expect(val(LA, D2)).toContain(relC(full, LA, D2));
     expect(val(LC, D1)).not.toContain("–"); // 전 노드 = 모든 하중 행이 채워짐
     // 고른 칸은 유지(전 노드에도 있음)
     expect(screen.getByTestId("xc-pair").getAttribute("data-cells")).toBe(`${LA}:${D1},${LB}:${D1}`);
@@ -128,13 +132,20 @@ describe("V-0254-39 S-SRC 꼬리표", () => {
 
 describe("V-0254-40 참고 칸 · 지그 자료 없는 행 · 강성 툴팁", () => {
   it("참고 칸 꼬리표 = jig_map.ref 칸만 · 툴팁 = 경고 문구 · 전 노드 보기엔 없음", async () => {
-    src();
+    // 실제 산출물은 참고 칸이 없다(같은 판 다른 분할 → 강제 부여 0) — cross 칸 하나를 참고 칸으로 고쳐 끼운다(코어 force_diag 꼴)
+    const j = makeXcSourceDoc("jig_spring")!;
+    expect(j.cells.filter((c) => c.jig_map?.ref)).toHaveLength(0);
+    const c0 = findCell(j, LA, D2)!;
+    expect(c0.relation).toBe("cross");
+    c0.jig_map = { ...c0.jig_map!, ref: true, n_force: 1, n_far: 1, codes: ["JIG_GRID_TIE_FORCED", "JIG_GRID_TIE_FAR"] };
+    j.warnings = [{ code: "JIG_GRID_TIE_FAR", load: LA, design: D2, text: "체결부 1곳을 12.5 mm 옮겨 강제로 붙였습니다." }];
+    src(undefined, { jig_spring: j });
     const m = await screen.findByTestId("xc-matrix");
     const cell = (l: string, d: string) => m.querySelector(`[data-cell="${l}:${d}"]`) as HTMLElement;
     expect(within(m).getAllByTestId("xc-ref").map((e) => e.textContent)).toEqual(["참고"]);
     expect(cell(LA, D2).querySelector('[data-testid="xc-ref"]')).toBeTruthy();
     expect(cell(LB, D2).querySelector('[data-testid="xc-ref"]')).toBeNull(); // cross 이지만 참고 아님
-    expect(cell(LA, D2).getAttribute("title")).toContain(jig.warnings[0].text);
+    expect(cell(LA, D2).getAttribute("title")).toContain(j.warnings[0].text);
     expect(cell(LA, D2).getAttribute("title")).not.toContain("JIG_GRID");
     fireEvent.click(screen.getByRole("button", { name: "전 노드 ESL" }));
     await waitFor(() => expect(screen.queryByTestId("xc-ref")).toBeNull());
@@ -201,5 +212,50 @@ describe("V-0254-42 한 줄 · 새 버튼 0", () => {
     const css = readFileSync(path.resolve(__dirname, "../pages/library/xcompare/xcompare.css"), "utf8");
     expect(css).toMatch(/\.xc-toggles\s*\{[^}]*display:\s*inline-flex/);
     expect(document.querySelectorAll('[data-primary="true"]').length).toBe(0);
+  });
+});
+
+describe("V-0254-35 목 = 실제 코어 산출물 · 대표 문장 · 첫 요청", () => {
+  const REPO = path.resolve(__dirname, "../../..");
+  const FX = path.join(REPO, "tests", "library", "fixtures", "xcompare");
+  it("목 fixture 5개 = 코어 fixture 바이트(make_fixture.py --mock) · 지그 문서 = 실제 지그 출처(Case 지그 · 행 비움)", () => {
+    for (const n of ["xcompare.json", "xcompare_fields.json", "xcompare_jig_spring.json", "xcompare_sources.json", "xcompare_jig_spring_fields.json"])
+      expect(readFileSync(path.resolve(__dirname, "../mock/fixtures", n), "utf8"), n).toBe(readFileSync(path.join(FX, n), "utf8"));
+    expect(jig.source).toBe("jig_spring");
+    expect(jig.loads.find((l) => l.id === LC)!.jig!.status).toBe("missing");
+    expect(jig.cells.filter((c) => c.load === LC).every((c) => c.skipped?.code === "XC_JIG_NO_SOURCE")).toBe(true);
+    expect(jig.inputs.force_unit).toBe("N");
+  });
+  it("대표 문장 우선 표 = 코어 narrate.HEADLINE_IDS·HEADLINE_SKIP · 지그 기본 → S-BEST(S-SRC 아님)", async () => {
+    const { XC_HEADLINE_IDS, XC_HEADLINE_SKIP, makeXcBrief, makeXcBriefSources } = await import("../mock/xcmock");
+    const py = readFileSync(path.join(REPO, "esl", "library", "narrate.py"), "utf8");
+    const tup = (name: string) => [...py.match(new RegExp(`^${name} = \\(([^)]*)\\)`, "m"))![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect([...XC_HEADLINE_IDS]).toEqual(tup("HEADLINE_IDS"));
+    expect([...XC_HEADLINE_SKIP]).toEqual(tup("HEADLINE_SKIP"));
+    const b = makeXcBriefSources();
+    expect(jig.summary.sentences[1].id).toBe("S-SRC");
+    expect(b.headline).toBe(jig.summary.sentences.find((s) => s.id === "S-BEST")!.text);
+    expect(b.source).toBe("jig_spring");
+    expect(makeXcBrief(full).headline).toBe(full.summary.sentences.find((s) => s.id === "S-BEST")!.text);
+  });
+  it("첫 요청: 색인 있으면 ?source=<result.xcompare.source>, 없으면 쿼리 없음(v0.25.3 요청 그대로)", async () => {
+    const seen: string[] = [];
+    const spy = () => {
+      const f = globalThis.fetch;
+      globalThis.fetch = ((u: RequestInfo | URL, i?: RequestInit) => {
+        seen.push(String(u));
+        return f(u, i);
+      }) as typeof fetch;
+    };
+    src();
+    spy();
+    await screen.findByTestId("xc-src-toggle");
+    expect(seen.filter((u) => /\/xcompare(\?|$)/.test(u))[0]).toMatch(/\/library\/analyses\/an-1\/xcompare\?source=jig_spring$/);
+    cleanup();
+    seen.length = 0;
+    renderApp(URL_, "power", (s) => s.demoXcompare());
+    spy();
+    await screen.findByTestId("xc-matrix");
+    expect(seen.filter((u) => /\/xcompare(\?|$)/.test(u))).toEqual([expect.stringMatching(/\/library\/analyses\/an-1\/xcompare$/)]);
   });
 });

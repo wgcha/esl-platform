@@ -56,3 +56,20 @@
 - 전 노드 fixture `xcompare.json` 은 v0.25.3 바이트 그대로(새 코드로 다시 만들면 inputs.force_unit 추가) — 통합 때 `make_fixture.py --full --mock`.
 - 프런트 목 복사는 `--mock`(F1 소유 폴더).
 - V-0254-4 는 위 "구현 사실" 대로 스터디 같은 메시 지그와 값 대조 불가(구조 대조).
+
+## 통합(INT) 진행 — 메인 지시: B1·F1 병합 → 접점 → 실제 산출물 왕복 → 시험 → 문서
+
+| 단계 | 상태 |
+|---|---|
+| 1. 병합 b1(630dd456)·f1(1d836fa8) | 완료(충돌 0) |
+| 2. 접점(env jig·jig_grid 시험 · XCOMPARE_SRC_DEFAULTS 실제 · sources_view · 진행 문구 · headline · 스키마 null · fixture 교체 · V-35) | 완료 |
+| 3. 계약 §17 + D-0.25.4-23~ | 대기 |
+| 4. 화면 높이 판단 | 대기 |
+| 5. 시험 전체(/tmp/int254/run_all.sh) | 대기 |
+| 6. 스크린샷 | 대기 |
+| 7. VERSION·CHANGELOG·manual·field_check · 인수 메모 삭제 | 대기 |
+
+- 접점 결정: report xc_sources = cli.sources_view 그대로(core_adapter 중복 로직 삭제) · 진행 문구 "출처 i/n · 설계안 j/D"(cli._src_progress — 출처 ≥ 2 일
+  때만) · headline = narrate.headline(HEADLINE_IDS S-BEST→S-SAME→S-WORSE, 없으면 SCOPE·SRC·SRCMISS 뺀 첫 문장) · 색인 스키마 = 코어 꼴(npz 만 null)
+  · backend env jig 키 = cli.XC_ENV_JIG_KEYS · 전 노드 키 = xcompare.FULL_SOURCE.
+- 새 시험: worker/tests/test_v0254_int_xcompare_real.py(V-35 ★ 자식 프로세스) · tests/library/test_v0254_int_headline.py · vitest V-0254-35 3개.

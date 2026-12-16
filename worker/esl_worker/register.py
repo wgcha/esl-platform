@@ -438,14 +438,15 @@ def archive_history(cdir: str, job_type: str, job_id: str) -> int:
 def _xcompare_summary(xc: dict[str, Any], idx: dict[str, Any] | None = None,
                       eff: dict[str, Any] | None = None) -> dict[str, Any]:
     """AnalysisOut.result.xcompare(계약 esl_library_analysis_v2.md §7.3): {status, n_loads, n_designs, base_design, headline}.
-    headline = 첫 판정 문장 text — 범위 문장(SCOPE·SCOPE_1D) 다음의 첫 문장(없으면 범위 문장). ok 가 아니면 사유 text.
+    headline = 대표 문장 text — 코어 ``narrate.headline``(D-0.25.4-23: 설계안 판정 S-BEST → S-SAME → S-WORSE, 없으면 범위·출처 문장을
+    뺀 첫 문장, 없으면 첫 문장). ok 가 아니면 사유 text.
     v0.25.4(§8.2): 출처 색인(idx)이 있으면 새 키 2개 source(= effective) · sources[{key, label, status}] 를 더하고, headline 은 effective
-    출처 문서(eff — 전 노드면 xc 그대로)의 첫 판정 문장. 색인이 없으면 새 키 없음(응답 불변)."""
+    출처 문서(eff — 전 노드면 xc 그대로)의 대표 문장. 색인이 없으면 새 키 없음(응답 불변)."""
+    from . import core_adapter
+
     if idx is not None and eff is not None:
         xc = eff
-    sents = [x for x in ((xc.get("summary") or {}).get("sentences") or []) if isinstance(x, dict) and x.get("text")]
-    verdict = [x for x in sents if not str(x.get("code") or "").startswith("SCOPE")]
-    head = (verdict or sents or [None])[0]
+    head = core_adapter.xcompare_headline((xc.get("summary") or {}).get("sentences") or [])
     if xc.get("status") != "ok":
         headline = (xc.get("reason") or {}).get("text")
     else:

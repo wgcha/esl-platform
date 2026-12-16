@@ -327,14 +327,24 @@ def test_v31_xcompare_env_matches_study_snapshot(client, engine, case, esl_root,
                             "frame_resid_mm": ft["frame_resid_mm"],
                             "hole_min_perimeter_mm": snap["opt_run"]["keepout"]["hole_min_perimeter_mm"]}
     assert env["memory_margin"] == snap["bead_doe"]["run"]["memory_margin"]
-    assert env == j(lib_svc.xcompare_env(app_ctx))
-    # 키 집합 = 코어 cli.xcompare_env(CLI 기본) 키 집합 — 워커는 코어 기본 위에 이 값을 덮는다
+    # v0.25.4 §9.1: jig = 스터디 스냅샷 rank.jig 의 경계 3값, jig_grid = 스냅샷 rank.jig_grid 블록(스냅샷 표식 schema 만 뺀 전부)
+    rs = doe.rank_snapshot(c)
     from esl.library import cli as lib_cli
-    assert set(env) == set(lib_cli.xcompare_env())
+    assert env["jig"] == {k: j(rs["jig"])[k] for k in lib_cli.XC_ENV_JIG_KEYS}
+    assert env["jig_grid"] == {k: v for k, v in j(rs["jig_grid"]).items() if k != "schema"}
+    assert env["jig_grid"]["tie_force"]["enabled"] is True                  # 새 스냅샷과 같은 채움(강제 부여 켬)
+    assert env == j(lib_svc.xcompare_env(app_ctx))
+    # 키 집합 = 코어 cli.xcompare_env(CLI 기본) 키 집합 — 워커는 코어 기본 위에 이 값을 덮는다(jig·jig_grid 안쪽 키 집합도 같음)
+    core_env = lib_cli.xcompare_env()
+    assert set(env) == set(core_env)
+    assert set(env["jig"]) == set(core_env["jig"]) and set(env["jig_grid"]) == set(core_env["jig_grid"])
+    assert set(env["jig_grid"]["tie_force"]) == set(core_env["jig_grid"]["tie_force"])
     # 같은 값을 xcompare 설정 블록에 복제하지 않는다(§8.1, V-0253-19)
     xc_cfg = (app_ctx.config.library or {}).get("xcompare") or {}
-    for k in ("solver", "solve", "reaction_warn", "eval_region", "rank", "load_transfer", "mode", "opt_run", "frame"):
+    for k in ("solver", "solve", "reaction_warn", "eval_region", "rank", "load_transfer", "mode", "opt_run", "frame",
+              "jig_grid", "normal_kink_deg", "aux321_dup_deg", "aux_reaction_warn", "cell_mm", "tie_force"):
         assert k not in xc_cfg, k
+    assert set((xc_cfg.get("jig") or {})) <= {"max_factorizations"}       # xcompare.jig = 분해 예산뿐(스터디 지그 값 복제 없음)
     # 설정에서 읽은 값(하드코딩 아님): 설정 드릴 계수와 같다
     assert env["solver"]["drill_factor"] == app_ctx.settings.opt_run.solver.drill_factor
 

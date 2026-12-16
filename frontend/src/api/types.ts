@@ -1680,7 +1680,8 @@ export interface XcompareSourceItem {
   status: XcompareStatus;
   reason?: XcompareReason | null;
   file: string;
-  npz: string;
+  /** status ≠ ok = null(배열 없음) */
+  npz: string | null;
   n_loads: number;
   n_loads_ok: number;
   n_cells_ok: number;

@@ -1284,25 +1284,26 @@ class XcompareOut(_XcDoc):
 
 
 class XcompareSourceItem(_XcDoc):
+    """색인 items[] — 코어 ``xcompare.finish_sources`` 가 늘 채운다(npz 만 status ≠ ok 일 때 null — 배열 없음)."""
     key: str
-    label: str | None = None
-    short: str | None = None
+    label: str
+    short: str
     status: Literal["ok", "skipped", "failed"]
     reason: XcompareReason | None = None
-    file: str | None = None
+    file: str
     npz: str | None = None
-    n_loads: int | None = None
-    n_loads_ok: int | None = None
-    n_cells_ok: int | None = None
-    n_cells_ref: int | None = None
+    n_loads: int
+    n_loads_ok: int
+    n_cells_ok: int
+    n_cells_ref: int
 
 
 class XcompareSourcesOut(_XcDoc):
     """GET …/xcompare/sources = xcompare_sources.json 그대로(esl/xcompare_sources/1, 계약 §6.1)."""
     schema_: str = Field(alias="schema")           # "esl/xcompare_sources/1"
     created_at: str | None = None
-    default: str | None = None
-    effective: str | None = None
+    default: str
+    effective: str
     order: list[str] = Field(default_factory=list)
     items: list[XcompareSourceItem] = Field(default_factory=list)
     agree: list[dict[str, Any]] = Field(default_factory=list)
