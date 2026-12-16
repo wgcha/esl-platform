@@ -196,7 +196,8 @@ def test_v16_priority_and_cap():
     full = ids(doc)
     table = [r["id"] for r in nr.RULES if r["id"] != "S-LIMIT"]
     assert full == [i for i in table if i in full]                            # 표 순서
-    assert set(table) - set(full) == {"S-SAME"}                               # S-SAME 만 거짓(BEST 와 배타)
+    # S-SAME 만 거짓(BEST 와 배타) — v0.25.4 S-SRC·S-SRCMISS 는 지그 출처 문서 전용(전 노드 문서에는 source_compare·loads[].jig 없음)
+    assert set(table) - set(full) == {"S-SAME", "S-SRC", "S-SRCMISS"}
     r = nr.build(doc, MSG, {**TH, "max_sentences": 8})
     assert [s["id"] for s in r["sentences"]] == full[:8] and r["limit"]["id"] == "S-LIMIT"
 
@@ -260,11 +261,12 @@ def _example():
 
 def test_v19_settings(tmp_path):
     ex = _example()
-    assert ex["xcompare"] == st.XCOMPARE_DEFAULTS                       # 예시 yaml = settings 기본값(같은 이름·값)
+    allx = {**st.XCOMPARE_DEFAULTS, **st.XCOMPARE_SRC_DEFAULTS}       # v0.25.4: 판정 임계 + 하중 출처 키(§9.1)
+    assert ex["xcompare"] == allx                                       # 예시 yaml = settings 기본값(같은 이름·값)
     cfg = copy.deepcopy(ex)
     cfg.pop("xcompare")
     st.validate(cfg)
-    assert cfg["xcompare"] == st.XCOMPARE_DEFAULTS
+    assert cfg["xcompare"] == allx
     cfg = copy.deepcopy(ex)
     del cfg["xcompare"]["mac_same"]
     st.validate(cfg)

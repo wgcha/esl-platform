@@ -66,32 +66,71 @@ OUTLINE_PREFIX = "outline_"
 
 # 사유 코드(문서 reason·칸 skipped·API 오류). 문구는 resources/lib_summary_messages.json.
 REASONS = ("XC_DISABLED", "XC_FAILED", "XC_NO_DESIGN", "XC_SIZE_MISMATCH", "XC_SOURCE_UNAVAILABLE", "XC_MEMORY",
-           "XC_SOLVE_FAILED", "XC_NOT_IMPLEMENTED")
+           "XC_SOLVE_FAILED", "XC_NOT_IMPLEMENTED", "XC_JIG_NO_SOURCE", "XC_JIG_FAILED", "XC_JIG_BUDGET", "XC_NOT_AVAILABLE")
+
+# v0.25.4 지그 출처(계약 esl_library_xcompare_jig.md §4.3·§6.1) — 출처 문서의 새 키(전 노드 문서에는 없음).
+# cells[].jig · cells[].jig_map(grid 칸만) · loads[].jig · inputs.jig · 최상위 source_compare(출처 ≥ 2 계산일 때).
+CELL_JIG_KEYS = ("C_mix", "E", "W_F", "W_g", "R_sum", "ref", "pattern_sha", "via")
+CELL_JIG_VIA = ("case", "node", "grid")
+JIG_MAP_KEYS = ("n_clusters", "n_band", "n_snap", "n_force", "n_miss", "n_far", "dist_max_mm", "area_ratio_min",
+                "area_ratio_max", "load_dF_rel", "load_dM_rel", "shift_mm", "ref", "codes")
+LOAD_JIG_KEYS = ("status", "code", "reason", "fit_mac", "recon_mac", "umax_err", "warnings", "npz_sha256")
+LOAD_JIG_STATUSES = ("ok", "missing")
+INPUTS_JIG_KEYS = ("cell_mm", "tie_force", "methods")
+# 출처 색인 xcompare_sources.json(§6.1) — 전 노드만 계산한 분석에는 없다.
+SOURCES_SCHEMA = "esl/xcompare_sources/1"
+SOURCES_JSON = "xcompare_sources.json"
+SOURCES_DOC_KEYS = ("schema", "created_at", "default", "effective", "order", "items", "agree", "sentence", "stats")
+SOURCE_ITEM_KEYS = ("key", "label", "short", "status", "reason", "file", "npz", "n_loads", "n_loads_ok", "n_cells_ok",
+                    "n_cells_ref")
+AGREE_KEYS = ("a", "b", "verdict", "best_a", "best_b", "rows_n", "rows_flip")
+AGREE_VERDICTS = ("same", "partial", "diff", "na")
+SOURCE_COMPARE_KEYS = AGREE_KEYS
+# 전 노드 문서 cfg_sha256 = v0.25.3 과 같은 env 키 집합(지그 env 는 빼고) — 지그 문서는 포함(§9.1)
+ENV_JIG_KEYS = ("jig", "jig_grid")
 
 # ---------------------------------------------------------------- 계획 표 (§3.2 — 선언형, 빈 칸 = CONFIG_INVALID)
 # 행 = 하중 항목 메시와 설계안 메시의 관계(판정 순서대로 첫 일치). 열만 읽어 공용 함수를 고른다.
 #   test : 판정 이름(_RELATION_TESTS) · load : raw | node | work | none · sup : entry | node | xfer | none ·
-#   disp : I | interp | none(기준 설계안 노드로 변위 옮기기) · kind : own | same_load | none
+#   disp : I | interp | none(기준 설계안 노드로 변위 옮기기) · kind : own | same_load | none ·
+#   jig : case | node | grid | none(v0.25.4 — 지그 경계를 설계안에 놓는 법, 출처 표 solve = jig 일 때만 읽음)
 XPLAN = (
-    {"relation": "self", "test": "mesh_sha", "load": "raw", "sup": "entry", "disp": "I", "kind": "own"},
-    {"relation": "topo", "test": "topo_sha", "load": "node", "sup": "node", "disp": "I", "kind": "same_load"},
-    {"relation": "cross", "test": "size_tol", "load": "work", "sup": "xfer", "disp": "interp", "kind": "same_load"},
-    {"relation": "size", "test": "always", "load": "none", "sup": "none", "disp": "none", "kind": "none"},
+    {"relation": "self", "test": "mesh_sha", "load": "raw", "sup": "entry", "disp": "I", "kind": "own", "jig": "case"},
+    {"relation": "topo", "test": "topo_sha", "load": "node", "sup": "node", "disp": "I", "kind": "same_load",
+     "jig": "node"},
+    {"relation": "cross", "test": "size_tol", "load": "work", "sup": "xfer", "disp": "interp", "kind": "same_load",
+     "jig": "grid"},
+    {"relation": "size", "test": "always", "load": "none", "sup": "none", "disp": "none", "kind": "none", "jig": "none"},
 )
-XPLAN_COLS = ("relation", "test", "load", "sup", "disp", "kind")
+XPLAN_COLS = ("relation", "test", "load", "sup", "disp", "kind", "jig")
 XPLAN_VALUES = {"test": ("mesh_sha", "topo_sha", "size_tol", "always"), "load": ("raw", "node", "work", "none"),
                 "sup": ("entry", "node", "xfer", "none"), "disp": ("I", "interp", "none"),
-                "kind": ("own", "same_load", "none")}
+                "kind": ("own", "same_load", "none"), "jig": ("case", "node", "grid", "none")}
 
-# 하중 출처 표(§3.2): v0.25.3 은 full(전 노드 ESL)만 켬 — 키 집합 = esl.view3d_src.KEYS(check_plan).
-SOURCES = {"jig": {"state": "later"}, "jig_disp": {"state": "later"}, "jig_spring": {"state": "later"},
-           "full": {"state": "on"}, "bforce": {"state": "later"}, "fint": {"state": "later"}}
-SOURCE_STATES = ("on", "later")
+# 하중 출처 표(§3.2 v0.25.4) — 키 집합 = esl.view3d_src.KEYS(check_plan). 실행기는 열만 읽는다(출처 이름 분기 금지).
+#   state : on(켤 수 있고 기본 설정에 들어감) · opt(설정 xcompare.sources 에 적을 때만) · later(설정에 적으면 CONFIG_INVALID)
+#   solve : sup321(3-2-1 지지 + evaluate) · jig(지그 경계 + jig_bc) · load : entry(항목 raw f) · case(source_load.find 의 f·bc)
+#   method : jig_bc.METHODS 키(solve = jig) · none · limit : S-LIMIT 문구 코드(자원)
+SOURCES = {
+    "jig": {"state": "later", "solve": "jig", "load": "case", "method": "fixed", "limit": "LIMIT_JIG"},
+    "jig_disp": {"state": "opt", "solve": "jig", "load": "case", "method": "prescribed", "limit": "LIMIT_JIG_DISP"},
+    "jig_spring": {"state": "on", "solve": "jig", "load": "case", "method": "spring", "limit": "LIMIT_JIG_SPRING"},
+    "full": {"state": "on", "solve": "sup321", "load": "entry", "method": "none", "limit": "LIMIT_FULL"},
+    "bforce": {"state": "later", "solve": "sup321", "load": "case", "method": "none", "limit": "LIMIT_FULL"},
+    "fint": {"state": "later", "solve": "sup321", "load": "case", "method": "none", "limit": "LIMIT_FULL"},
+}
+SOURCE_COLS = ("state", "solve", "load", "method", "limit")
+SOURCE_STATES = ("on", "opt", "later")
+SOURCE_VALUES = {"state": SOURCE_STATES, "solve": ("sup321", "jig"), "load": ("entry", "case")}
+FULL_SOURCE = "full"                  # 전 노드 출처 키(파일 이름 xcompare.json 그대로 — §6.1, 표 정의 값)
 
 
 def check_plan(plan=XPLAN, sources=SOURCES) -> None:
-    """계획 표·출처 표 검사: 모든 열 채움·알려진 값, 마지막 행 = always, 출처 키 = view3d_src.KEYS."""
+    """계획 표·출처 표 검사: 모든 열 채움·알려진 값, 마지막 행 = always, 출처 키 = view3d_src.KEYS, solve = jig 행의 method 는
+    ``jig_bc.METHODS[method].src == 키``, ``load = entry`` ⇔ ``source_load.SOURCES[키].accept == "raw"``."""
     from esl import view3d_src
+    from esl.library import source_load as srcl
+    from esl.mech import jig_bc
 
     if not plan:
         raise EslError("CONFIG_INVALID", "xcompare.XPLAN 이 비어 있음")
@@ -113,13 +152,40 @@ def check_plan(plan=XPLAN, sources=SOURCES) -> None:
     if set(sources) != set(view3d_src.KEYS):
         raise EslError("CONFIG_INVALID", f"xcompare.SOURCES 키 {sorted(sources)} ≠ view3d_src.KEYS {sorted(view3d_src.KEYS)}")
     for k, v in sources.items():
-        if not isinstance(v, dict) or v.get("state") not in SOURCE_STATES:
-            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].state — {list(SOURCE_STATES)}")
+        if not isinstance(v, dict):
+            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}] 사전이어야 함")
+        for col in SOURCE_COLS:
+            if v.get(col) in (None, ""):
+                raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].{col} 빈 칸")
+            if col in SOURCE_VALUES and v[col] not in SOURCE_VALUES[col]:
+                raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].{col} = {v[col]!r} — {list(SOURCE_VALUES[col])}")
+        if set(v) - set(SOURCE_COLS):
+            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}] 모르는 열 {sorted(set(v) - set(SOURCE_COLS))}")
+        if v["solve"] == "jig":
+            if v["method"] not in jig_bc.METHODS or jig_bc.METHODS[v["method"]]["src"] != k:
+                raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].method {v['method']!r} — METHODS[method].src ≠ 키")
+        elif v["method"] != "none":
+            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].method = {v['method']!r} (solve sup321 = none)")
+        if (v["load"] == "entry") != (srcl.SOURCES[k]["accept"] == "raw"):
+            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].load {v['load']!r} ↔ source_load.accept")
+    if sources.get(FULL_SOURCE, {}).get("state") != "on":
+        raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{FULL_SOURCE}] 는 on 이어야 함(전 노드 비교 필수)")
 
 
 def source_ok(source: str | None) -> bool:
-    """요청 출처가 이번 버전에서 켜져 있나(아니면 호출자가 422 XC_SOURCE_UNAVAILABLE)."""
-    return (SOURCES.get(source or "full") or {}).get("state") == "on"
+    """요청 출처가 이번 버전에서 계산할 수 있는 출처인가(state on·opt — 아니면 호출자가 422 XC_SOURCE_UNAVAILABLE).
+    파일이 있는지는 따로(``load`` 가 None → 404 XC_NOT_AVAILABLE)."""
+    return (SOURCES.get(source or FULL_SOURCE) or {}).get("state") in ("on", "opt")
+
+
+def file_names(source: str | None = None) -> tuple[str, str]:
+    """출처 → (json, npz) 파일 이름(§6.1): None·전 노드 = ``xcompare.json``·``xcompare.npz``(이름 그대로), 그 밖
+    ``xcompare_<키>.json``·``.npz``. 모르는 키 = INPUT_INVALID."""
+    if source is None or source == FULL_SOURCE:
+        return JSON_NAME, NPZ_NAME
+    if source not in SOURCES:
+        raise EslError("INPUT_INVALID", f"모르는 하중 출처 {source!r} — {list(SOURCES)}")
+    return f"xcompare_{source}.json", f"xcompare_{source}.npz"
 
 
 # ---------------------------------------------------------------- 문서
@@ -145,9 +211,10 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
     check_plan()
     o = dict(opts or {})
     env = dict(env or {})
-    source = o.get("source") or "full"
-    if not source_ok(source):
-        raise EslError("XC_SOURCE_UNAVAILABLE", f"하중 출처 {source!r} 는 이번 버전에서 꺼져 있음(full 만)")
+    source = o.get("source") or FULL_SOURCE
+    srow = SOURCES.get(source) or {}
+    if not source_ok(source) or srow.get("solve") != "sup321" or srow.get("load") != "entry":
+        raise EslError("XC_SOURCE_UNAVAILABLE", f"하중 출처 {source!r} 는 run 으로 풀지 않음(지그 출처 = run_source)")
     th = thresholds_of(o.get("thresholds"))
     entries = list(entries)
     if not entries:
@@ -189,8 +256,9 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
     doc = {"schema": SCHEMA, "created_at": U.utcnow(), "status": "ok", "reason": None, "source": source,
            "base_design": base,
            "inputs": {"entry_ids": [e.entry_id for e in entries], "mesh_sha256": [d["mesh_sha256"] for d in designs],
-                      "cfg_sha256": _cfg_sha(th, env), "units_label": units,
-                      "length_unit": narrate.length_unit(units, _length_units())},
+                      "cfg_sha256": _cfg_sha(th, _env_of(env, srow)), "units_label": units,
+                      "length_unit": narrate.length_unit(units, _length_units()),
+                      "force_unit": narrate.force_unit(units, _force_units())},
            "designs": [{k: d[k] for k in DESIGN_KEYS} | {"is_base": d["is_base"], "versions": d["versions"]}
                        for d in designs],
            "loads": lrecs, "cells": [cells[(k, dd)] for k in lid for dd in order],
@@ -199,7 +267,8 @@ def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dic
            "cut": {"loads": cut_loads, "designs": cut_designs},
            "stats": {**stats, "seconds": 0.0}, "warnings": warns}
     doc = U.jsonable(doc)
-    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "length_unit": doc["inputs"]["length_unit"]}))
+    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "length_unit": doc["inputs"]["length_unit"],
+                                                          "limit_code": srow["limit"], "full_source": FULL_SOURCE}))
     doc["stats"]["seconds"] = round(time.monotonic() - t0, 3)
     arrays = {"grid_F": grid_F, "grid_u": grid_u, "load_id": np.array(lid, dtype=str),
               "design_id": np.array(order, dtype=str)}
@@ -231,6 +300,21 @@ def _length_units() -> dict:
     """단위계 → 길이 단위 표(자원 ``lib_summary_messages.json`` 의 ``length_units`` — §6.3)."""
     from esl.io import messages as mio
     return mio.section(narrate.MESSAGES_PATH, "length_units")
+
+
+def _force_units() -> dict:
+    """단위계 → 힘 단위 표(자원 ``force_units`` — §11.2, 길이는 ``length_units.scales_m``)."""
+    from esl.io import messages as mio
+    return {**mio.section(narrate.MESSAGES_PATH, "force_units"),
+            "scales_m": mio.section(narrate.MESSAGES_PATH, "length_units")["scales_m"],
+            "length_names": mio.section(narrate.MESSAGES_PATH, "length_units")["names"]}
+
+
+def _env_of(env: dict, srow: dict) -> dict:
+    """출처 문서 cfg_sha256 의 env(§9.1): 지그 env 키(ENV_JIG_KEYS)는 solve = jig 출처 문서만 — 전 노드 문서 = v0.25.3 키 집합."""
+    if srow.get("solve") == "jig":
+        return env
+    return {k: v for k, v in env.items() if k not in ENV_JIG_KEYS}
 
 
 def _cfg_sha(th: dict, env: dict) -> str:
@@ -991,6 +1075,78 @@ def fields(doc: dict, arrays: dict, cells, max_cells: int | None = None) -> dict
     return U.jsonable({"grid": {"nx": nx, "ny": ny}, "range": {"F": fmax, "u": umax}, "cells": out})
 
 
+# ---------------------------------------------------------------- 출처 색인 (§6.1·§6.2·§6.3)
+def _base_filled(doc: dict) -> bool:
+    """기준 설계안 열에 채운 칸이 1개 이상인가(기본 출처 규칙 §6.2)."""
+    b = doc.get("base_design")
+    return any(_ok(c) for c in doc.get("cells") or [] if c.get("design") == b)
+
+
+def _rebuild_summary(doc: dict, msgs: dict, th: dict) -> None:
+    """문서 문장 다시 만들기(같은 순수 함수 narrate.build — 출처 일치 판정을 넣은 뒤)."""
+    srow = SOURCES.get(doc.get("source")) or {}
+    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "length_unit": (doc.get("inputs") or {}).get("length_unit"),
+                                                          "limit_code": srow.get("limit"), "full_source": FULL_SOURCE}))
+
+
+def finish_sources(docs: dict, order: list, default: str, msgs: dict, th: dict) -> dict:
+    """출처 문서들(키 → 문서, 전 노드 포함) → 색인(stats 제외 — 호출자가 채움). 기본 출처 = order 에서 status ok 이고 기준 열에 채운
+    칸이 있는 첫 출처(없으면 전 노드). 일치 판정 = (실제 기본 a, 다른 ok 출처 b) 마다 ``narrate.agree``. S-SRC 문장(한 곳):
+    기본 ≠ 실제 = SRC_FALLBACK, 아니면 (a, 주 비교 b — a 가 지그면 전 노드, 전 노드면 설정 순 첫 ok 지그) 판정. ok 인 지그 문서에는
+    그 출처가 든 판정을 ``source_compare`` 로 넣고 문장을 다시 만든다(실제 기본 문서의 S-SRC = 색인 문장). 전 노드 문서는 건드리지 않음."""
+    sig = float(th["sig_pct"])
+    eff = next((k for k in order if k in docs and docs[k].get("status") == "ok" and _base_filled(docs[k])), FULL_SOURCE)
+    oks = [k for k in order if k in docs and docs[k].get("status") == "ok"]
+    others = [k for k in oks if k != eff]
+    main_b = FULL_SOURCE if eff != FULL_SOURCE and FULL_SOURCE in others else (others[0] if others else None)
+    agree = [narrate.agree(docs[eff], docs[b], sig) for b in others] if eff in docs else []
+    for x in agree:
+        x["a"], x["b"] = eff, x["b"] or next(b for b in others)
+    full = docs.get(FULL_SOURCE) or {}
+    if default != eff:
+        why = (docs.get(default) or {}).get("reason") or {}
+        sc_main = {"a": default, "b": eff, "verdict": "fallback", "why": why.get("text") or why.get("code") or ""}
+    else:
+        sc_main = next((x for x in agree if x["b"] == main_b), None)
+    sentence = narrate.src_sentence(sc_main, full.get("designs") or (docs.get(eff) or {}).get("designs"), msgs)
+    for k, d in docs.items():
+        if k == FULL_SOURCE or d.get("status") != "ok":
+            continue
+        sc = (sc_main if k == eff and default == eff else
+              next((x for x in agree if x["b"] == k), None) or (narrate.agree(d, full, sig) if full.get("status") == "ok"
+                                                                 else None))
+        if sc is not None and sc.get("verdict") != "fallback":
+            d["source_compare"] = {kk: sc.get(kk) for kk in AGREE_KEYS}
+        _rebuild_summary(d, msgs, th)
+    items = []
+    for k in order:
+        d = docs.get(k) or {}
+        jn, zn = file_names(k)
+        rs = d.get("reason")
+        cells = d.get("cells") or []
+        items.append({"key": k, "label": msgs.get(f"SRC_{k}", k), "short": msgs.get(f"SRC_{k}", k),
+                      "status": d.get("status") or "skipped",
+                      "reason": None if not rs else {"code": rs.get("code"), "text": rs.get("text")},
+                      "file": jn, "npz": zn if d.get("status") == "ok" else None, "n_loads": len(d.get("loads") or []),
+                      "n_loads_ok": sum(1 for x in d.get("loads") or [] if (x.get("jig") or {}).get("status", "ok") == "ok"),
+                      "n_cells_ok": sum(1 for c in cells if _ok(c)),
+                      "n_cells_ref": sum(1 for c in cells if _ok(c) and (c.get("jig_map") or {}).get("ref"))})
+    return U.jsonable({"schema": SOURCES_SCHEMA, "created_at": U.utcnow(), "default": default, "effective": eff,
+                       "order": list(order), "items": items,
+                       "agree": [{kk: x.get(kk) for kk in AGREE_KEYS} for x in agree],
+                       "sentence": sentence, "stats": {"seconds": 0.0, "n_factorizations": 0}})
+
+
+# ---------------------------------------------------------------- 지그 출처 (§4 — 새 식 0)
+def run_source(key: str, full_doc: dict, entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dict]:
+    """지그 출처 문서 1개 → (doc, arrays). 전 노드 문서가 고른 하중·설계안·기준·메모리 판정을 그대로 쓴다(§9.3). 칸 계산 = 계획
+    열(SOURCES.solve·load·method, XPLAN.jig)로 고른 공용 함수. 문장은 출처 일치 판정 없이 만든다(``finish_sources`` 가 다시)."""
+    srow = SOURCES.get(key) or {}
+    if srow.get("solve") != "jig" or srow.get("state") not in ("on", "opt"):
+        raise EslError("XC_SOURCE_UNAVAILABLE", f"하중 출처 {key!r} 는 지그 출처가 아님")
+    raise EslError("XC_NOT_IMPLEMENTED", "지그 출처 계산 — C1 구현 중")
+
+
 # ---------------------------------------------------------------- 저장·읽기 (분석 폴더만)
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 
@@ -1006,23 +1162,38 @@ def _save_npz(path: str, arrays: dict) -> None:
                 np.lib.format.write_array(fh, np.ascontiguousarray(arrays[k]), allow_pickle=False)
 
 
-def save(doc: dict, arrays: dict | None, out_dir: str, writer: U.Writer) -> list[str]:
-    """``xcompare.json`` (+ 배열이 있으면 ``xcompare.npz``) — 기존 파일은 _backup 이동. 반환 파일 이름 목록."""
-    files = [JSON_NAME]
-    U.write_json(writer.fresh_file(os.path.join(out_dir, JSON_NAME), out_dir), doc)
+def save(doc: dict, arrays: dict | None, out_dir: str, writer: U.Writer, source: str | None = None) -> list[str]:
+    """출처 문서(+ 배열이 있으면 npz) — 이름 = ``file_names(source)``(None = 전 노드 ``xcompare.json`` 그대로). 기존 파일은
+    _backup 이동. 반환 파일 이름 목록."""
+    jn, zn = file_names(source)
+    files = [jn]
+    U.write_json(writer.fresh_file(os.path.join(out_dir, jn), out_dir), doc)
     if arrays:
-        files.append(NPZ_NAME)
-        _save_npz(writer.fresh_file(os.path.join(out_dir, NPZ_NAME), out_dir), arrays)
+        files.append(zn)
+        _save_npz(writer.fresh_file(os.path.join(out_dir, zn), out_dir), arrays)
     return files
 
 
-def load(out_dir: str) -> tuple[dict, dict | None] | None:
-    """(doc, arrays | None) — ``xcompare.json`` 이 없으면 None(옛 분석)."""
-    p = os.path.join(out_dir, JSON_NAME)
+def load(out_dir: str, source: str | None = None) -> tuple[dict, dict | None] | None:
+    """(doc, arrays | None) — 그 출처 파일이 없으면 None(옛 분석·그 출처를 계산하지 않은 분석)."""
+    jn, zn = file_names(source)
+    p = os.path.join(out_dir, jn)
     if not os.path.isfile(p):
         return None
-    q = os.path.join(out_dir, NPZ_NAME)
+    q = os.path.join(out_dir, zn)
     return U.read_json(p), (U.load_npz(q) if os.path.isfile(q) else None)
+
+
+def save_sources(idx: dict, out_dir: str, writer: U.Writer) -> list[str]:
+    """출처 색인 ``xcompare_sources.json``(§6.1 — 스키마 ``SOURCES_SCHEMA``). 반환 파일 이름 목록."""
+    U.write_json(writer.fresh_file(os.path.join(out_dir, SOURCES_JSON), out_dir), idx)
+    return [SOURCES_JSON]
+
+
+def load_sources(out_dir: str) -> dict | None:
+    """출처 색인 — 없으면 None(v0.25.3 분석·전 노드만 계산한 분석 → 화면 = 출처 1개)."""
+    p = os.path.join(out_dir, SOURCES_JSON)
+    return U.read_json(p) if os.path.isfile(p) else None
 
 
 def _now() -> float:

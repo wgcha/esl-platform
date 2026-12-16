@@ -479,8 +479,12 @@ def _deck_section(r) -> str:
 
 
 def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_summary: dict | None = None,
-          info: dict | None = None, xc: dict | None = None) -> str:
+          info: dict | None = None, xc: dict | None = None, xc_sources: dict | None = None) -> str:
     """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다.
+
+    xc_sources(v0.25.4 esl_library_xcompare_jig.md §8.4) = {"index": xcompare_sources.json 색인, "docs": {출처 키: {"doc", "arrays"}}}
+    | None. None = v0.25.3 과 같은 바이트(N1·N2 칸만 예외). 있으면 요약·1장·쌍 그림 = 색인 effective 출처, 나머지 출처 표는 닫힌
+    <details>.
 
     xc(v0.25.3 esl_library_analysis_v2.md §7.5) = {"doc": xcompare.json 문서, "arrays": xcompare.npz 배열 | None} | None.
     None = v0.25.2 와 같은 바이트(V-0253-22). doc.status 가 ok 가 아니면 옛 구성 + 머리 아래 사유 1줄."""

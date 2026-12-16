@@ -50,3 +50,54 @@ def test_fixture_matches_schema():
 
 def test_plan_tables_valid():
     xcompare.check_plan()
+
+
+# ---------------------------------------------------------------- v0.25.4 접점(esl_library_xcompare_jig.md §13 접점 1~5)
+def test_v0254_contact_signatures():
+    from esl.library import cli, settings
+    assert list(inspect.signature(xcompare.load).parameters) == ["out_dir", "source"]
+    assert list(inspect.signature(xcompare.save).parameters) == ["doc", "arrays", "out_dir", "writer", "source"]
+    assert list(inspect.signature(xcompare.load_sources).parameters) == ["out_dir"]
+    assert list(inspect.signature(xcompare.save_sources).parameters) == ["idx", "out_dir", "writer"]
+    assert list(inspect.signature(xcompare.fields).parameters) == ["doc", "arrays", "cells", "max_cells"]
+    assert list(inspect.signature(cli.xcompare_stage).parameters) == ["out_dir", "writer", "entries", "target", "analysis_res",
+                                                                       "cfg", "env", "base_design", "enabled", "echo"]
+    assert {"jig", "jig_grid"} <= set(cli.xcompare_env())
+    assert settings.xcompare_sources({}) == settings.XCOMPARE_SRC_DEFAULTS
+    p = inspect.signature(report_analysis.write).parameters
+    assert "xc_sources" in p and p["xc_sources"].default is None
+    assert {"XC_JIG_NO_SOURCE", "XC_JIG_FAILED", "XC_JIG_BUDGET", "XC_SOURCE_UNAVAILABLE", "XC_NOT_AVAILABLE"} <= \
+        set(xcompare.REASONS)
+    assert xcompare.file_names(None) == ("xcompare.json", "xcompare.npz")
+    assert xcompare.file_names("jig_spring") == ("xcompare_jig_spring.json", "xcompare_jig_spring.npz")
+    assert xcompare.source_ok("jig_spring") and xcompare.source_ok("jig_disp") and not xcompare.source_ok("jig")
+
+
+def test_v0254_fixture_matches_schema():
+    j = U.read_json(os.path.join(FIX, "xcompare_jig_spring.json"))
+    assert j["schema"] == xcompare.SCHEMA and tuple(j)[:len(xcompare.DOC_KEYS)] == xcompare.DOC_KEYS
+    assert j["source"] == "jig_spring" and set(j["source_compare"]) == set(xcompare.AGREE_KEYS)
+    assert set(xcompare.INPUTS_JIG_KEYS) <= set(j["inputs"]["jig"]) and "force_unit" in j["inputs"]
+    for x in j["loads"]:
+        assert set(xcompare.LOAD_JIG_KEYS) <= set(x["jig"]) and x["jig"]["status"] in xcompare.LOAD_JIG_STATUSES
+    for c in j["cells"]:
+        if c.get("jig"):
+            assert set(xcompare.CELL_JIG_KEYS) <= set(c["jig"]) and c["jig"]["via"] in xcompare.CELL_JIG_VIA
+        if c.get("jig_map"):
+            assert set(xcompare.JIG_MAP_KEYS) <= set(c["jig_map"])
+    assert any(c.get("jig_map", {}).get("ref") for c in j["cells"])
+    assert any((c.get("skipped") or {}).get("code") == "XC_JIG_NO_SOURCE" for c in j["cells"])
+    ids = [s["id"] for s in j["summary"]["sentences"]]
+    assert "S-SRC" in ids and "S-SRCMISS" in ids
+    idx = U.read_json(os.path.join(FIX, "xcompare_sources.json"))
+    assert idx["schema"] == xcompare.SOURCES_SCHEMA and tuple(idx) == xcompare.SOURCES_DOC_KEYS
+    for it in idx["items"]:
+        assert tuple(it) == xcompare.SOURCE_ITEM_KEYS
+    for a in idx["agree"]:
+        assert tuple(a) == xcompare.AGREE_KEYS and a["verdict"] in xcompare.AGREE_VERDICTS
+    s_src = next(s for s in j["summary"]["sentences"] if s["id"] == "S-SRC")
+    assert idx["sentence"] == s_src                                   # 같은 글자 한 곳(§6.3)
+    arr = U.load_npz(os.path.join(FIX, "xcompare_jig_spring.npz"))
+    assert set(xcompare.NPZ_KEYS) <= set(arr)
+    full = U.read_json(os.path.join(FIX, "xcompare.json"))
+    assert "source_compare" not in full

@@ -1,0 +1,63 @@
+{
+ "schema": "esl/xcompare_sources/1",
+ "created_at": "2026-12-15T00:00:00Z",
+ "default": "jig_spring",
+ "effective": "jig_spring",
+ "order": [
+  "jig_spring",
+  "full"
+ ],
+ "items": [
+  {
+   "key": "jig_spring",
+   "label": "지그 스프링",
+   "short": "지그 스프링",
+   "status": "ok",
+   "reason": null,
+   "file": "xcompare_jig_spring.json",
+   "npz": "xcompare_jig_spring.npz",
+   "n_loads": 3,
+   "n_loads_ok": 2,
+   "n_cells_ok": 4,
+   "n_cells_ref": 1
+  },
+  {
+   "key": "full",
+   "label": "전 노드 ESL",
+   "short": "전 노드 ESL",
+   "status": "ok",
+   "reason": null,
+   "file": "xcompare.json",
+   "npz": "xcompare.npz",
+   "n_loads": 3,
+   "n_loads_ok": 3,
+   "n_cells_ok": 6,
+   "n_cells_ref": 0
+  }
+ ],
+ "agree": [
+  {
+   "a": "jig_spring",
+   "b": "full",
+   "verdict": "same",
+   "best_a": "D2",
+   "best_b": "D2",
+   "rows_n": 0,
+   "rows_flip": []
+  }
+ ],
+ "sentence": {
+  "id": "S-SRC",
+  "level": "info",
+  "code": "SRC_AGREE",
+  "text": "지그 스프링과 전 노드 ESL 출처 모두 v002가 유리합니다.",
+  "refs": {
+   "cells": [],
+   "pairs": []
+  }
+ },
+ "stats": {
+  "seconds": 401.7,
+  "n_factorizations": 6
+ }
+}

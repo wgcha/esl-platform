@@ -120,6 +120,20 @@ def _dtpg_fields(k, v):
         raise _bad(k, f"{list(DTPG_TOKENS)} 목록(≤8칸, MW·ANG·BF·HGT·SKIP 각 1번) (값 {v!r})")
 
 
+def _xc_sources(k, v):
+    """xcompare.sources(§9.1): 비어 있지 않은 문자열 목록 · full 필수 · 출처 표 state on·opt 만(later·모름 = CONFIG_INVALID) · 중복 금지."""
+    from esl.library import xcompare as xcm
+    if not isinstance(v, list) or not v or any(not isinstance(x, str) for x in v):
+        raise _bad(k, f"출처 키 목록 (값 {v!r})")
+    if len(set(v)) != len(v):
+        raise _bad(k, f"중복 (값 {v!r})")
+    if xcm.FULL_SOURCE not in v:
+        raise _bad(k, f"{xcm.FULL_SOURCE} 필수 (값 {v!r})")
+    bad = [x for x in v if (xcm.SOURCES.get(x) or {}).get("state") not in ("on", "opt")]
+    if bad:
+        raise _bad(k, f"켤 수 없는 출처 {bad} — {[x for x, r in xcm.SOURCES.items() if r['state'] in ('on', 'opt')]}")
+
+
 def _coarsen(k, v):
     if v is not False and v != "half":
         raise _bad(k, f"false | half (값 {v!r})")
@@ -168,6 +182,9 @@ SCHEMA = {
         "conc_delta_min": _num(0.0), "mode_delta_min": _num(0.0),
         "max_sentences": _int(1), "report_pairs": _int(0), "pair_fields_max": _int(2),
         "transfer_far_warn": _num(0.0, 1.0), "mapping_cons_warn": _num(0.0, lo_open=True),
+        # v0.25.4(esl_library_xcompare_jig.md §9.1): 하중 출처 — 판정 임계(xcompare_thresholds)에는 들어가지 않음
+        "sources": lambda k, v: _xc_sources(k, v), "default_source": _str,
+        "jig": {"max_factorizations": _int(1)},
     },
 }
 
@@ -189,8 +206,14 @@ XCOMPARE_DEFAULTS = {"enabled": True, "max_loads": 12, "max_designs": 4, "size_t
                      "conc_cell_frac": 0.1, "conc_delta_min": 0.1, "mode_delta_min": 0.1, "max_sentences": 8,
                      "report_pairs": 6, "pair_fields_max": 4, "transfer_far_warn": 0.05,
                      "mapping_cons_warn": 1.0e-3}
-DEFAULTS[("xcompare",)] = dict(XCOMPARE_DEFAULTS)
+# v0.25.4 §9.1: 하중 출처 키(3곳 같은 이름·값 — 여기 · config/library.example.yaml · 워커 core_adapter.xcompare_defaults()).
+# 판정 임계 XCOMPARE_DEFAULTS 와 분리(전 노드 문서 thresholds·cfg_sha256 불변).
+XCOMPARE_SRC_DEFAULTS = {"sources": ["full", "jig_spring"], "default_source": "jig_spring",
+                         "jig": {"max_factorizations": 12}}
+DEFAULTS[("xcompare",)] = {**XCOMPARE_DEFAULTS, **copy.deepcopy(XCOMPARE_SRC_DEFAULTS)}
 DEFAULTS.update({("xcompare", k): v for k, v in XCOMPARE_DEFAULTS.items()})
+DEFAULTS.update({("xcompare", k): v for k, v in XCOMPARE_SRC_DEFAULTS.items()})
+DEFAULTS.update({("xcompare", "jig", k): v for k, v in XCOMPARE_SRC_DEFAULTS["jig"].items()})
 
 
 def fill_defaults(cfg):
@@ -268,9 +291,26 @@ def xcompare_thresholds(cfg: dict) -> dict:
     """비교 판정 임계(§8.1) = xcompare 블록 + 하중 패턴 "같음" 한도 ``cos_min``(= convergence.cos_min 재사용).
     ``xcompare.json thresholds`` 에 이 값이 그대로 기록된다."""
     xc = dict(XCOMPARE_DEFAULTS)
-    xc.update((cfg or {}).get("xcompare") or {})
+    xc.update({k: v for k, v in ((cfg or {}).get("xcompare") or {}).items() if k not in XCOMPARE_SRC_DEFAULTS})
     xc["cos_min"] = float(((cfg or {}).get("convergence") or {}).get("cos_min", DEFAULTS[("convergence", "cos_min")]))
     return xc
+
+
+def xcompare_sources(cfg: dict) -> dict:
+    """하중 출처 설정(§9.1) = {sources, default_source, jig{max_factorizations}} — 없는 키는 XCOMPARE_SRC_DEFAULTS.
+    default_source 가 sources 에 없으면 전 노드(full)."""
+    from esl.library import xcompare as xcm
+    xc = (cfg or {}).get("xcompare") or {}
+    out = copy.deepcopy(XCOMPARE_SRC_DEFAULTS)
+    if "sources" in xc:
+        out["sources"] = list(xc["sources"])
+    if "default_source" in xc:
+        out["default_source"] = xc["default_source"]
+    out["jig"].update(xc.get("jig") or {})
+    _xc_sources("xcompare.sources", out["sources"])
+    if out["default_source"] not in out["sources"]:
+        out["default_source"] = xcm.FULL_SOURCE
+    return out
 
 
 def scene_rules(cfg: dict) -> dict:
