@@ -1403,8 +1403,19 @@ export interface XcompareBrief {
   n_loads: number;
   n_designs: number;
   base_design: string | null;
-  /** 첫 판정 문장 text */
+  /** 첫 판정 문장 text (v0.25.4: effective 출처의 첫 판정 문장) */
   headline: string | null;
+  /** v0.25.4 §8.2: 기본으로 보일 출처 키(= 색인 effective). 색인 없는 분석 = 키 없음 */
+  source?: string | null;
+  /** v0.25.4 §8.2: 출처 목록(색인 order 순). 글자 = label 그대로 */
+  sources?: XcompareSourceBrief[];
+}
+
+/** AnalysisOut.result.xcompare.sources[] */
+export interface XcompareSourceBrief {
+  key: string;
+  label: string;
+  status: XcompareStatus;
 }
 
 export interface XcompareReason {
@@ -1448,6 +1459,8 @@ export interface XcompareLoad {
   cluster: number | null;
   sum_abs_f: number;
   drop_class?: string | null;
+  /** v0.25.4: 지그 출처 문서의 하중 행만 */
+  jig?: XcompareLoadJig | null;
 }
 
 export interface XcompareMode {
@@ -1490,6 +1503,51 @@ export interface XcompareCell {
   transfer: XcompareTransfer | null;
   reaction_rel: number | null;
   skipped: XcompareSkip | null;
+  /** v0.25.4 §4.3: 지그 출처 문서의 칸만 */
+  jig?: XcompareCellJig | null;
+  /** v0.25.4 §4.3: 격자 매핑(cross) 칸만. ref = 참고 칸(꼬리표 "참고") */
+  jig_map?: XcompareJigMap | null;
+}
+
+export interface XcompareCellJig {
+  C_mix: number | null;
+  E: number | null;
+  W_F?: number | null;
+  W_g?: number | null;
+  R_sum?: number | null;
+  ref?: string | null;
+  pattern_sha?: string | null;
+  via?: "case" | "node" | "grid" | string;
+}
+
+export interface XcompareJigMap {
+  n_clusters?: number;
+  n_band?: number;
+  n_snap?: number;
+  n_force?: number;
+  n_miss?: number;
+  n_far?: number;
+  dist_max_mm?: number | null;
+  area_ratio_min?: number | null;
+  area_ratio_max?: number | null;
+  load_dF_rel?: number | null;
+  load_dM_rel?: number | null;
+  shift_mm?: number | null;
+  ref: boolean;
+  codes?: string[];
+}
+
+/** 하중 행의 지그 진단(Case 진단 문서 값 그대로) */
+export interface XcompareLoadJig {
+  status: "ok" | "missing";
+  code?: string | null;
+  /** 사용자 문구(자원) — 화면은 그대로 */
+  reason?: string | null;
+  fit_mac?: number | null;
+  recon_mac?: number | null;
+  umax_err?: number | null;
+  warnings?: unknown[];
+  npz_sha256?: string | null;
 }
 
 export interface XcompareRow {
@@ -1586,7 +1644,7 @@ export interface XcompareOut {
   source: string | null;
   base_design: string | null;
   /** units_label = 모델 단위계(rad /BEGIN "Mg mm s"), length_unit = 그 길이 단위(변위 단위 — 코어 narrate.length_unit) */
-  inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null; length_unit?: string | null };
+  inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null; length_unit?: string | null; /** v0.25.4 §11.2 힘 단위(kN·N…) — 못 정하면 null·키 없음 = 단위 없이 */ force_unit?: string | null; jig?: { cell_mm?: number | null; tie_force?: boolean | null; methods?: string[] } };
   designs: XcompareDesign[];
   loads: XcompareLoad[];
   cells: XcompareCell[];
@@ -1600,6 +1658,45 @@ export interface XcompareOut {
   cut: { loads: string[]; designs: string[] };
   stats: { n_factorizations: number; n_solves: number; seconds: number };
   warnings: XcompareWarning[];
+  /** v0.25.4 §8.2: 출처 일치 판정(출처 ≥ 2 계산한 문서만) */
+  source_compare?: XcompareSourceAgree | null;
+}
+
+export interface XcompareSourceAgree {
+  a?: string;
+  b?: string;
+  verdict: "same" | "partial" | "diff" | "na";
+  best_a?: string | null;
+  best_b?: string | null;
+  rows_n?: number;
+  rows_flip?: { load: string; best_a: string | null; best_b: string | null }[];
+}
+
+/** xcompare_sources.json 그대로(esl/xcompare_sources/1) — GET …/xcompare/sources */
+export interface XcompareSourceItem {
+  key: string;
+  label: string;
+  short: string;
+  status: XcompareStatus;
+  reason?: XcompareReason | null;
+  file: string;
+  npz: string;
+  n_loads: number;
+  n_loads_ok: number;
+  n_cells_ok: number;
+  n_cells_ref: number;
+}
+export interface XcompareSourcesOut {
+  schema: string;
+  created_at: string | null;
+  default: string;
+  effective: string;
+  order: string[];
+  items: XcompareSourceItem[];
+  agree: (XcompareSourceAgree & { a: string; b: string })[];
+  /** S-SRC 문장(글자 원본 — 전 노드 보기에서는 목록 위 꼬리표 1줄) */
+  sentence: XcompareSentence | null;
+  stats: { seconds: number; n_factorizations: number };
 }
 
 export interface XcompareGrid {

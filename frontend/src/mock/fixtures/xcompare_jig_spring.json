@@ -1,0 +1,615 @@
+{
+  "schema": "esl/xcompare/1",
+  "created_at": "2026-12-15T00:00:00Z",
+  "status": "ok",
+  "reason": null,
+  "source": "jig_spring",
+  "base_design": "D1",
+  "inputs": {
+    "entry_ids": [
+      "E20261201A",
+      "E20261201B",
+      "E20261202C"
+    ],
+    "mesh_sha256": [
+      "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
+      "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0"
+    ],
+    "cfg_sha256": "29fc3ac214919780bc2b4948ddd831f8d0d968ec6046fb3991042f0c41980896",
+    "units_label": "Mg mm s",
+    "length_unit": "mm",
+    "force_unit": "N",
+    "jig": {
+      "cell_mm": 10.0,
+      "tie_force": true,
+      "methods": [
+        "jig_spring"
+      ]
+    }
+  },
+  "designs": [
+    {
+      "id": "D1",
+      "label": "v001",
+      "mesh_sha256": "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
+      "topo_sha256": "5d58b80066598a5be2404277e697de61b8c1b3d6afea0bc2193f71ad05c46173",
+      "entry_id": "E20261201A",
+      "n_nodes": 425,
+      "version": "v001",
+      "product": "55X",
+      "is_base": true,
+      "versions": [
+        "v001"
+      ]
+    },
+    {
+      "id": "D2",
+      "label": "v002",
+      "mesh_sha256": "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0",
+      "topo_sha256": "617fec0d217d819eb560ca2b114396e0df72b0722d65d40c1cef49ba45ef9490",
+      "entry_id": "E20261202C",
+      "n_nodes": 651,
+      "version": "v002",
+      "product": "55X",
+      "is_base": false,
+      "versions": [
+        "v002"
+      ]
+    }
+  ],
+  "loads": [
+    {
+      "id": "E20261201A",
+      "label": "꼭지점 S2 · 146 (v001)",
+      "scene_key": "free|2|corner||2|146|",
+      "design": "D1",
+      "verdict": "PASS",
+      "cluster": 0,
+      "sum_abs_f": 18292.839871802138,
+      "drop_class": "Corner",
+      "jig": {
+        "status": "ok",
+        "fit_mac": 0.998,
+        "recon_mac": 0.997,
+        "umax_err": 0.012,
+        "warnings": [],
+        "npz_sha256": "mock"
+      }
+    },
+    {
+      "id": "E20261201B",
+      "label": "면 S5 · 3",
+      "scene_key": "free|5|face||5|3|",
+      "design": "D1",
+      "verdict": "CONDITIONAL",
+      "cluster": 1,
+      "sum_abs_f": 28576.079033162438,
+      "drop_class": "Face",
+      "jig": {
+        "status": "ok",
+        "fit_mac": 0.998,
+        "recon_mac": 0.997,
+        "umax_err": 0.012,
+        "warnings": [],
+        "npz_sha256": "mock"
+      }
+    },
+    {
+      "id": "E20261202C",
+      "label": "꼭지점 S2 · 146 (v002)",
+      "scene_key": "free|2|corner||2|146|",
+      "design": "D2",
+      "verdict": "PASS",
+      "cluster": 0,
+      "sum_abs_f": 18454.121636070333,
+      "drop_class": "Corner",
+      "jig": {
+        "status": "missing",
+        "code": "JIG_NOT_FOUND",
+        "reason": "Case 에 지그 스프링 결과가 없습니다",
+        "fit_mac": null,
+        "recon_mac": null,
+        "umax_err": null,
+        "warnings": [],
+        "npz_sha256": null
+      }
+    }
+  ],
+  "cells": [
+    {
+      "load": "E20261201A",
+      "design": "D1",
+      "relation": "self",
+      "kind": "own",
+      "C": 19427.929,
+      "umax": 14.661835526507796,
+      "umax_at": {
+        "xi": 0.375,
+        "eta": 2.8421709430403835e-16,
+        "zone": "ZONE_CB",
+        "zone_label": "가운데 아래"
+      },
+      "mode": {
+        "bend": 0.9377506504281958,
+        "twist": 0.02666194123391732,
+        "dent": 0.03558740833788687,
+        "name": "bend",
+        "label": "굽힘"
+      },
+      "rel_C": 0.0,
+      "rel_u": 0.0,
+      "transfer": null,
+      "reaction_rel": 2.4566097862819884e-13,
+      "skipped": null,
+      "label": "꼭지점 S2 · 146 (v001)",
+      "jig": {
+        "C_mix": 0.0,
+        "E": 0.0,
+        "W_F": 0.0,
+        "W_g": 0.0,
+        "R_sum": 0.0,
+        "ref": "D1",
+        "pattern_sha": "mock",
+        "via": "case"
+      },
+      "jig_map": null
+    },
+    {
+      "load": "E20261201A",
+      "design": "D2",
+      "relation": "cross",
+      "kind": "same_load",
+      "C": 16319.46,
+      "umax": 11.729,
+      "umax_at": {
+        "xi": 0.39999999999999936,
+        "eta": 9.237055564881218e-15,
+        "zone": "ZONE_CB",
+        "zone_label": "가운데 아래"
+      },
+      "mode": {
+        "bend": 0.9541141921140793,
+        "twist": 0.01982301279519356,
+        "dent": 0.026062795090727026,
+        "name": "bend",
+        "label": "굽힘"
+      },
+      "rel_C": -0.16000000000000003,
+      "rel_u": -0.2,
+      "transfer": {
+        "far_frac": null,
+        "dF_rel": 1e-07,
+        "dM_rel": 2e-07,
+        "placement": "grid"
+      },
+      "reaction_rel": 2.012230327007508e-13,
+      "skipped": null,
+      "label": "꼭지점 S2 · 146 (v001) × v002",
+      "jig": {
+        "C_mix": 0.0,
+        "E": 0.0,
+        "W_F": 0.0,
+        "W_g": 0.0,
+        "R_sum": 0.0,
+        "ref": "D1",
+        "pattern_sha": "mock",
+        "via": "grid"
+      },
+      "jig_map": {
+        "n_clusters": 4,
+        "n_band": 58,
+        "n_snap": 2,
+        "n_force": 3,
+        "n_miss": 0,
+        "n_far": 1,
+        "dist_max_mm": 14.2,
+        "area_ratio_min": 0.92,
+        "area_ratio_max": 1.08,
+        "load_dF_rel": 1e-07,
+        "load_dM_rel": 2e-07,
+        "ref": true,
+        "codes": [
+          "JIG_GRID_TIE_FAR"
+        ]
+      }
+    },
+    {
+      "load": "E20261201B",
+      "design": "D1",
+      "relation": "self",
+      "kind": "own",
+      "C": 2106.585,
+      "umax": 39.66584500876953,
+      "umax_at": {
+        "xi": 1.8947806286936e-16,
+        "eta": 5.5422333389287485e-15,
+        "zone": "ZONE_LB",
+        "zone_label": "왼쪽 아래"
+      },
+      "mode": {
+        "bend": 0.051342733767550525,
+        "twist": 0.944391730620095,
+        "dent": 0.004265535612354453,
+        "name": "twist",
+        "label": "뒤틀림"
+      },
+      "rel_C": 0.0,
+      "rel_u": 0.0,
+      "transfer": null,
+      "reaction_rel": 3.4653632420406873e-13,
+      "skipped": null,
+      "label": "면 S5 · 3 × v001",
+      "jig": {
+        "C_mix": 0.0,
+        "E": 0.0,
+        "W_F": 0.0,
+        "W_g": 0.0,
+        "R_sum": 0.0,
+        "ref": "D1",
+        "pattern_sha": "mock",
+        "via": "case"
+      },
+      "jig_map": null
+    },
+    {
+      "load": "E20261201B",
+      "design": "D2",
+      "relation": "cross",
+      "kind": "same_load",
+      "C": 1622.07,
+      "umax": 27.369,
+      "umax_at": {
+        "xi": 0.0,
+        "eta": 4.47641923528859e-15,
+        "zone": "ZONE_LB",
+        "zone_label": "왼쪽 아래"
+      },
+      "mode": {
+        "bend": 0.0679423866994098,
+        "twist": 0.9279359923193393,
+        "dent": 0.004121620981250917,
+        "name": "twist",
+        "label": "뒤틀림"
+      },
+      "rel_C": -0.22999999999999998,
+      "rel_u": -0.31,
+      "transfer": {
+        "far_frac": null,
+        "dF_rel": 1e-07,
+        "dM_rel": 2e-07,
+        "placement": "grid"
+      },
+      "reaction_rel": 1.5827116433547746e-13,
+      "skipped": null,
+      "label": "면 S5 · 3 × v002",
+      "jig": {
+        "C_mix": 0.0,
+        "E": 0.0,
+        "W_F": 0.0,
+        "W_g": 0.0,
+        "R_sum": 0.0,
+        "ref": "D1",
+        "pattern_sha": "mock",
+        "via": "grid"
+      },
+      "jig_map": {
+        "n_clusters": 4,
+        "n_band": 58,
+        "n_snap": 2,
+        "n_force": 0,
+        "n_miss": 0,
+        "n_far": 0,
+        "dist_max_mm": 0.0,
+        "area_ratio_min": 0.92,
+        "area_ratio_max": 1.08,
+        "load_dF_rel": 1e-07,
+        "load_dM_rel": 2e-07,
+        "ref": false,
+        "codes": []
+      }
+    },
+    {
+      "load": "E20261202C",
+      "design": "D1",
+      "relation": "cross",
+      "kind": "same_load",
+      "C": null,
+      "umax": null,
+      "umax_at": null,
+      "mode": null,
+      "rel_C": null,
+      "rel_u": null,
+      "transfer": null,
+      "reaction_rel": null,
+      "skipped": {
+        "code": "XC_JIG_NO_SOURCE",
+        "text": "이 하중의 Case 에 지그 스프링 결과가 없습니다 — Case ③ ESL 을 다시 계산하면 생깁니다.",
+        "detail": "JIG_NOT_FOUND"
+      },
+      "label": "꼭지점 S2 · 146 (v002) × v001"
+    },
+    {
+      "load": "E20261202C",
+      "design": "D2",
+      "relation": "self",
+      "kind": "own",
+      "C": null,
+      "umax": null,
+      "umax_at": null,
+      "mode": null,
+      "rel_C": null,
+      "rel_u": null,
+      "transfer": null,
+      "reaction_rel": null,
+      "skipped": {
+        "code": "XC_JIG_NO_SOURCE",
+        "text": "이 하중의 Case 에 지그 스프링 결과가 없습니다 — Case ③ ESL 을 다시 계산하면 생깁니다.",
+        "detail": "JIG_NOT_FOUND"
+      },
+      "label": "꼭지점 S2 · 146 (v002)"
+    }
+  ],
+  "rows": [
+    {
+      "load": "E20261201A",
+      "order": [
+        "D2",
+        "D1"
+      ],
+      "best": "D2",
+      "best_u": "D2"
+    },
+    {
+      "load": "E20261201B",
+      "order": [
+        "D2",
+        "D1"
+      ],
+      "best": "D2",
+      "best_u": "D2"
+    },
+    {
+      "load": "E20261202C",
+      "order": [],
+      "best": null,
+      "best_u": null
+    }
+  ],
+  "cols": [
+    {
+      "design": "D1",
+      "worst_load": "E20261201A",
+      "worst_load_u": "E20261201B",
+      "C_worst": 19427.929,
+      "umax_worst": 39.66584500876953,
+      "rel_C_worst": 0.0,
+      "rel_u_worst": 0.0
+    },
+    {
+      "design": "D2",
+      "worst_load": "E20261201A",
+      "worst_load_u": "E20261201B",
+      "C_worst": 16319.46,
+      "umax_worst": 27.369,
+      "rel_C_worst": -0.16000000000000003,
+      "rel_u_worst": -0.31
+    }
+  ],
+  "own": [],
+  "pairs_load": [
+    {
+      "a": "E20261201A",
+      "b": "E20261201B",
+      "cos": 0.3633007102044783,
+      "force_ratio": 1.5621455844705447,
+      "center_a": [
+        0.5178093573311886,
+        0.5056021424048802
+      ],
+      "center_b": [
+        0.5178854086462286,
+        0.5013067296433084
+      ],
+      "shift": [
+        7.605131503995999e-05,
+        -0.00429541276157186
+      ],
+      "conc_a": 0.18151210895362396,
+      "conc_b": 0.17083448931420636,
+      "mac": 0.1472676572309412,
+      "cluster_same": false,
+      "same_scene": false,
+      "verdict": {
+        "pattern": "diff",
+        "mode": "diff"
+      }
+    }
+  ],
+  "pairs_design": [
+    {
+      "load": "E20261201A",
+      "a": "D1",
+      "b": "D2",
+      "mac": 0.9982571822540977,
+      "mode_delta": {
+        "bend": 0.016363541685883498,
+        "twist": -0.00683892843872376,
+        "dent": -0.009524613247159846
+      },
+      "umax_shift": 0.024999999999999356,
+      "verdict": {
+        "mode": "same"
+      }
+    },
+    {
+      "load": "E20261201B",
+      "a": "D1",
+      "b": "D2",
+      "mac": 0.9987429828947727,
+      "mode_delta": {
+        "bend": 0.016599652931859277,
+        "twist": -0.01645573830075564,
+        "dent": -0.00014391463110353594
+      },
+      "umax_shift": 1.0825255839133777e-15,
+      "verdict": {
+        "mode": "same"
+      }
+    }
+  ],
+  "summary": {
+    "sentences": [
+      {
+        "id": "S-SCOPE",
+        "level": "info",
+        "code": "SCOPE",
+        "text": "하중 2개(낙하 씬)를 설계안 2개에 같은 받침 조건으로 주고 비교했습니다. 기준은 v001이고, 강성은 지그 경계 컴플라이언스(작을수록 강함)로 봅니다.",
+        "refs": {
+          "cells": [],
+          "pairs": []
+        }
+      },
+      {
+        "id": "S-SRC",
+        "level": "info",
+        "code": "SRC_AGREE",
+        "text": "지그 스프링과 전 노드 출처 모두 v002가 유리합니다.",
+        "refs": {
+          "cells": [],
+          "pairs": []
+        }
+      },
+      {
+        "id": "S-SRCMISS",
+        "level": "warn",
+        "code": "SRC_MISSING_LOADS",
+        "text": "지그 스프링 자료가 없는 하중 1개(꼭지점 S2 · 146 (v002))는 이 출처에서 뺐습니다.",
+        "refs": {
+          "cells": [
+            [
+              "E20261202C",
+              "D2"
+            ]
+          ],
+          "pairs": []
+        }
+      },
+      {
+        "id": "S-BEST",
+        "level": "good",
+        "code": "BEST",
+        "text": "v002가 가장 유리합니다 — 컴플라이언스가 가장 큰 하중 기준으로 기준보다 16 % 작고, 모든 하중 중 최대 변위는 31 % 작습니다.",
+        "refs": {
+          "cells": [
+            [
+              "E20261201A",
+              "D1"
+            ],
+            [
+              "E20261201A",
+              "D2"
+            ]
+          ],
+          "pairs": []
+        }
+      },
+      {
+        "id": "S-PAIR",
+        "level": "info",
+        "code": "PAIR_diff_diff",
+        "text": "꼭지점 S2 · 146 (v001)과 면 S5 · 3은 하중 패턴이 다르고(cos 0.36) 변형 모드도 다릅니다(MAC 0.15).",
+        "refs": {
+          "cells": [
+            [
+              "E20261201A",
+              "D1"
+            ],
+            [
+              "E20261201B",
+              "D1"
+            ]
+          ],
+          "pairs": [
+            {
+              "kind": "load",
+              "a": "E20261201A",
+              "b": "E20261201B"
+            }
+          ]
+        }
+      },
+      {
+        "id": "S-TRUST",
+        "level": "warn",
+        "code": "TRUST_JIG_MAP",
+        "text": "체결부를 강제로 붙인 참고 칸 1개(최대 14.2 mm 이동)는 값을 조심해서 보세요.",
+        "refs": {
+          "cells": [
+            [
+              "E20261201A",
+              "D2"
+            ]
+          ],
+          "pairs": []
+        }
+      }
+    ],
+    "limit": {
+      "id": "S-LIMIT",
+      "level": "muted",
+      "code": "LIMIT_JIG_SPRING",
+      "text": "지그 스프링 등가하중(낙하 변형을 체결부 스프링 경계에서 재현하도록 맞춘 힘)을 같은 크기·같은 받침 조건으로 준 선형 정적 비교입니다 — 순위를 보는 용도이며 값 자체는 낙하 결과가 아닙니다.",
+      "refs": {
+        "cells": [],
+        "pairs": []
+      }
+    }
+  },
+  "thresholds": {
+    "enabled": true,
+    "max_loads": 12,
+    "max_designs": 4,
+    "size_tol": 0.02,
+    "sig_pct": 5.0,
+    "cos_diff": 0.8,
+    "mac_same": 0.9,
+    "mac_diff": 0.7,
+    "center_shift_min": 0.05,
+    "conc_cell_frac": 0.1,
+    "conc_delta_min": 0.1,
+    "mode_delta_min": 0.1,
+    "max_sentences": 8,
+    "report_pairs": 6,
+    "pair_fields_max": 4,
+    "transfer_far_warn": 0.05,
+    "mapping_cons_warn": 0.001,
+    "cos_min": 0.95
+  },
+  "cut": {
+    "loads": [],
+    "designs": []
+  },
+  "stats": {
+    "n_factorizations": 2,
+    "n_solves": 6,
+    "seconds": 212.4
+  },
+  "warnings": [
+    {
+      "code": "JIG_GRID_TIE_FAR",
+      "design": "D2",
+      "load": "E20261201A",
+      "text": "체결부 1곳을 14.2 mm 옮겨 붙였습니다(꼭지점 S2 · 146 (v001) × v002) — 값은 참고용입니다.",
+      "detail": null
+    }
+  ],
+  "source_compare": {
+    "a": "jig_spring",
+    "b": "full",
+    "verdict": "same",
+    "best_a": "D2",
+    "best_b": "D2",
+    "rows_n": 2,
+    "rows_flip": []
+  }
+}
