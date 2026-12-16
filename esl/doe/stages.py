@@ -35,6 +35,7 @@ from esl.doe import boundary as bnd
 from esl.doe import evaluate as ev
 from esl.doe import compare_lt as clt
 from esl.doe import eval_region as evr
+from esl.doe import jig_grid as jgm
 from esl.doe import load_transfer as ltm
 from esl.doe import matrix as mx
 from esl.doe import mesh_gmsh as mg
@@ -6765,7 +6766,7 @@ def _jig_csv(rank: dict, rid: str, x: dict | None, blk: dict | None) -> list:
 # 사상해 지그 변위·스프링 방식으로 푼다. 호출부는 지그 종류 값(_jg_kind = tp.jig_kind)만 읽는다 — 시나리오 이름 분기 없음.
 JG_JSON = "jig_grid.json"                          # prep/·run/designs/<did>/
 JG_DIR = "jig_grid"                                # prep/jig_grid/g<k>.npz
-JG_LOAD_KEYS = ("dF_rel_before", "dM_rel_before", "dF_rel", "dM_rel", "corr_rel", "small_frac", "n_cells_loaded")
+JG_LOAD_KEYS = jgm.LOAD_KEYS                       # v0.25.4: 본문 = esl.doe.jig_grid(모드 무관 모듈 — §3.1)
 JG_RANGES = {"tie_capture_rel": (0.0, 1.0, True, False), "tie_normal_deg": (0.0, 90.0, True, True),
              "tie_miss_frac_max": (0.0, 1.0, False, False), "sample_normal_deg": (0.0, 90.0, True, False),
              "noise_floor_min": (0.0, 0.2, False, False), "noise_floor_mismatch": (0.0, 0.2, False, False),
@@ -6871,32 +6872,17 @@ def _jg_run_doc(c: Ctx, did: str) -> dict | None:
 
 
 def _jg_U(raw: dict, P, frames) -> dict:
-    """엔트리 1개의 프레임 열 변위(METHODS.frame): part = u_rel(파트 Kabsch — Case 목표), jig_kabsch = jig.target_disp."""
-    from esl.mech import jig as mj
-    u = np.asarray(raw["u_rel"], dtype=np.float64)[:, :3]
-    out = {}
-    for fr in frames:
-        if fr == "part":
-            out[fr] = u
-        else:
-            out[fr] = np.asarray(mj.target_disp(raw["x0"], u, np.asarray(P, dtype=np.int64),
-                                                np.ones(u.shape[0], bool))["u_tgt"], dtype=np.float64)
-    return out
+    """엔트리 1개의 프레임 열 변위 — 본문 ``jig_grid.frame_disp``(v0.25.4 이동)."""
+    return jgm.frame_disp(raw, P, frames)
 
 
 def _jg_mesh_of_raw(raw: dict) -> dict:
-    return {k: raw[k] for k in ("node_id", "x0", "conn", "elem_type", "thickness", "E", "nu")}
+    return jgm.mesh_of_raw(raw)
 
 
 def _jg_sup_x(raw: dict) -> np.ndarray | None:
-    """엔트리 3-2-1(dof 길이 3·2·1 순) A 좌표 — 진단 sup_shift_mm."""
-    ids = np.asarray(raw.get("support_node_id", []), dtype=np.int64)
-    dofs = [str(d) for d in np.asarray(raw.get("support_dof", [])).tolist()]
-    if ids.size != 3:
-        return None
-    nid = np.asarray(raw["node_id"], dtype=np.int64)
-    o = sorted(range(3), key=lambda i: -len(dofs[i]))
-    return np.asarray(raw["x0"], dtype=np.float64)[np.searchsorted(nid, ids[o])]
+    """엔트리 3-2-1 A 좌표 — 본문 ``jig_grid.sup_x``."""
+    return jgm.sup_x(raw)
 
 
 def _jg_text(code: str, **kw) -> str:
@@ -6913,7 +6899,6 @@ def _jg_prep(c: Ctx, t, echo=None) -> list:
     """BD_LOADS(④ _cmp_loads_lt 끝·옛 ③ bd_loads 끝) — 엔트리·방식마다 Case 지그 find → 원천 묶음 → 격자 값(grid_map.build_group) →
     prep/jig_grid/g<k>.npz + prep/jig_grid.json. 예외·없음 = 그 방식 fallback(JIG_GRID_SOURCE_MISSING) — BD_LOADS 실패로 만들지 않음.
     반환 = 경고 문자열."""
-    from esl.library import normalize as nz
     from esl.library import source_load as srcl
     from esl.mech import grid_map as gm
     from esl.mech import jig_bc
@@ -6945,14 +6930,7 @@ def _jg_prep(c: Ctx, t, echo=None) -> list:
                 missing.append((eid, why))
                 rows.append({"entry_id": eid, "source": None, "status": "missing", "reason": why})
                 continue
-            nid = np.asarray(e.raw["node_id"], dtype=np.int64)
-            bci = dict(bc)
-            for k in ("bc_node", "sp_node"):
-                ids = np.asarray(bc[k], dtype=np.int64)
-                pos = np.searchsorted(nid, ids)
-                if ids.size and (np.any(pos >= nid.size) or np.any(nid[pos.clip(0, nid.size - 1)] != ids)):
-                    raise EslError("MODEL_MISMATCH", f"Case {src} 구속 노드가 엔트리 메시 밖")
-                bci[k] = pos.astype(np.int64)
+            bci = jgm.index_bc(bc, e.raw["node_id"], f"Case {src}")
             found[(eid, src)] = {"jd": jd, "f": np.asarray(f, dtype=np.float64), "bc": bci}
             first = first or jd
             en_ = jd.get("energy") or {}
@@ -6968,87 +6946,32 @@ def _jg_prep(c: Ctx, t, echo=None) -> list:
                      "tie_dofs": (first or {}).get("tie_dofs"), "spring": (first or {}).get("spring"), "entries": rows}
         miss += [(eid, m, why) for eid, why in missing]
     ok_m = [m for m in ms if mdoc[jig_bc.METHODS[m]["src"]]["status"] == "ok"]
-    # 원천 묶음(§1.2): (메시 sha, tie 집합 sha, tie_dofs, 스프링 파라미터)
-    groups: list = []
-    gkey: dict = {}
+    # 원천 묶음(§1.2) — 본문 = jig_grid.source_groups(찾기 = 위 루프, 묶음 키·sp_k 일치 확인은 모듈)
+    items = []
     for e in ents:
         eid = str(e.meta.get("entry_id"))
-        srcs_e = [jig_bc.METHODS[m]["src"] for m in ok_m if (eid, jig_bc.METHODS[m]["src"]) in found]
-        if not srcs_e:
-            continue
-        sp_src = [s_ for s_ in srcs_e if jig_bc.METHODS[next(m for m in ok_m if jig_bc.METHODS[m]["src"] == s_)]
-                  ["tie_stiff"] != "hard"]
-        tsrc = sp_src[0] if sp_src else srcs_e[0]
-        P, td_, tr_ = gm.case_tie(found[(eid, tsrc)]["bc"])
-        jd0 = found[(eid, tsrc)]["jd"]
-        spj = found[(eid, sp_src[0])]["jd"].get("spring") if sp_src else None
-        spk = None if spj is None else {k: spj.get(k) for k in ("k_mode", "alpha", "k_value")}
-        key = (ltm.mesh_sha(_jg_mesh_of_raw(e.raw)), hashlib.sha256(np.ascontiguousarray(P).tobytes()).hexdigest(),
-               str(jd0.get("tie_dofs")), json.dumps(spk, sort_keys=True))
-        if key not in gkey:
-            gkey[key] = len(groups)
-            groups.append({"key": key, "eids": [], "ents": [], "P": P, "td": td_, "tr": tr_, "tie_dofs": str(jd0.get("tie_dofs")),
-                           "spring": spk})
-        groups[gkey[key]]["eids"].append(eid)
-        groups[gkey[key]]["ents"].append(e)
+        fd = {}
+        for m in ok_m:
+            src = jig_bc.METHODS[m]["src"]
+            if (eid, src) in found:
+                x = found[(eid, src)]
+                fd[src] = {"doc": x["jd"], "f": x["f"], "bc": x["bc"]}
+        items.append({"entry_id": eid, "raw": e.raw, "frame": e.meta["frame"], "found": fd})
+    groups, dropped = jgm.source_groups(items, ok_m)
+    for eid, m, why in dropped:                                 # 같은 묶음 sp_k 불일치 = 그 엔트리만 그 방식 fallback(§1.2)
+        src = jig_bc.METHODS[m]["src"]
+        found.pop((eid, src))
+        for r_ in mdoc[src]["entries"]:
+            if r_["entry_id"] == eid:
+                r_.update(status="fallback", reason=why)
+        miss.append((eid, m, why))
     gdocs = []
-    frames = sorted({str(jig_bc.METHODS[m]["frame"]) for m in ok_m})
     c.writer.makedirs(c.p("prep", JG_DIR))
     for gi, g in enumerate(groups):
-        raw0 = g["ents"][0].raw
-        mesh_A = _jg_mesh_of_raw(raw0)
-        fr_A = g["ents"][0].meta["frame"]
-        spring_rows = {}
-        for m in ok_m:
-            row = jig_bc.METHODS[m]
-            src = str(row["src"])
-            if row["tie_stiff"] == "hard":
-                continue
-            rep = next((eid for eid in g["eids"] if (eid, src) in found), None)
-            if rep is None:
-                continue
-            b0 = found[(rep, src)]["bc"]
-            spring_rows[src] = (np.asarray(b0["sp_node"], dtype=np.int64), np.asarray(b0["sp_k"], dtype=np.float64))
-            for eid in g["eids"]:
-                if eid == rep or (eid, src) not in found:
-                    continue
-                b1 = found[(eid, src)]["bc"]
-                same = (np.array_equal(np.asarray(b1["sp_node"]), np.asarray(b0["sp_node"]))
-                        and np.allclose(np.asarray(b1["sp_dir"]), np.asarray(b0["sp_dir"]), rtol=0, atol=1e-12))
-                k0, k1 = np.asarray(b0["sp_k"], dtype=np.float64), np.asarray(b1["sp_k"], dtype=np.float64)
-                dmax = float(np.max(np.abs(k1 - k0) / np.maximum(np.abs(k0), 1e-300))) if same else float("inf")
-                if dmax > 1e-9:                                  # 같은 묶음 sp_k 불일치 = 그 엔트리만 그 방식 fallback(§1.2)
-                    found.pop((eid, src))
-                    why = f"같은 묶음인데 Case 스프링 k 가 다름(최대 상대차 {dmax:.2e})"
-                    for r_ in mdoc[src]["entries"]:
-                        if r_["entry_id"] == eid:
-                            r_.update(status="fallback", reason=why)
-                    miss.append((eid, m, why))
-        K = len(g["eids"])
-        Ufr = {fr: np.stack([_jg_U(e.raw, g["P"], [fr])[fr] for e in g["ents"]], axis=0) for fr in frames}
-        G = gm.build_group(mesh_A, fr_A, s, g["P"], g["td"], g["tr"], Ufr, spring_rows, sup_x=_jg_sup_x(raw0))
-        arr = gm.group_arrays(G)
-        XA = np.asarray(raw0["x0"], dtype=np.float64)
-        nxy = (G["GF"]["nx"], G["GF"]["ny"])
-        for m in ok_m:
-            src = str(jig_bc.METHODS[m]["src"])
-            F = np.zeros((K, XA.shape[0], 3))
-            cF = np.zeros((K, nxy[0], nxy[1], 3))
-            cM = np.zeros((K, nxy[0], nxy[1], 3))
-            for k, eid in enumerate(g["eids"]):
-                if (eid, src) in found:
-                    F[k] = found[(eid, src)]["f"]
-                    gs = nz.grid_summary(XA, F[k], nxy[0], nxy[1], fr=fr_A, top_n=0)
-                    cF[k] = np.asarray(gs["cell_F_loc"]).reshape(nxy[0], nxy[1], 3)
-                    cM[k] = np.asarray(gs["cell_M_loc"]).reshape(nxy[0], nxy[1], 3)
-            arr[f"f_{src}"], arr[f"cellF_{src}"], arr[f"cellM_{src}"] = F, cF, cM
-            arr[f"ok_{src}"] = np.asarray([(eid, src) in found for eid in g["eids"]], dtype=bool)
+        _G, arr, gd = jgm.build(g, s, ok_m)
         rel = f"prep/{JG_DIR}/g{gi}.npz"
         mg.save_npz_det(c.writer.guard(c.p(*rel.split("/"))), {k: np.asarray(v) for k, v in arr.items()})
-        gdocs.append({"g": gi, "mesh_sha": g["key"][0], "tie_sha": g["key"][1], "tie_dofs": g["tie_dofs"],
-                      "spring": g["spring"], "entry_ids": list(g["eids"]), "n_tie": int(g["P"].size),
-                      "n_clusters": int(G["skel"]["n_q"]), "h_T": float(G["skel"]["h_T"]),
-                      "n_vox": int(G["field"]["key"].shape[0]), "npz": rel, "sha256": U.sha256_file(c.p(*rel.split("/")))})
+        gdocs.append({"g": gi, **gd, "npz": rel, "sha256": U.sha256_file(c.p(*rel.split("/")))})
         if g["tie_dofs"] != td_snap:
             info.append(f"tie 구속 성분 = Case 값 {g['tie_dofs']}(스냅샷 rank.jig.tie_dofs {td_snap} 와 다름)")
     ok_any = any(mdoc[jig_bc.METHODS[m]["src"]]["status"] == "ok" for m in ms) and bool(gdocs)
@@ -7100,54 +7023,8 @@ def _jg_prep_safe(c: Ctx, t, echo=None) -> list:
 
 
 def _jg_merge_map(maps: list, cfg: dict | None = None) -> dict:
-    """묶음별 map → 형상 map(합·최악). v0.25.2 강제 진단 키(n_force·n_far·force·ref·marks — 있을 때만)도 합침."""
-    if len(maps) == 1:
-        return maps[0]
-    tie = [m_["tie"] for m_ in maps]
-    smp = [m_["sample"] for m_ in maps]
-    fk = None
-    if all("n_force" in x for x in tie):
-        marks = sorted([mk for x in tie for mk in x.get("marks") or []], key=lambda mk: mk["q"])
-        dd = sorted(float(mk["dist"]) for mk in marks if mk.get("dist") is not None)
-        fs = [x.get("force") or {} for x in tie]
-        n_cl = sum(int(x.get("n_clusters") or 0) for x in tie)
-        n_f = sum(int(x["n_force"]) for x in tie)
-        n_m = sum(int(x.get("n_miss") or 0) for x in tie)
-        n_far = sum(int(x.get("n_far") or 0) for x in tie)
-        frac = float((cfg or {}).get("tie_miss_frac_max", 0.1))
-
-        def pick(k, f):
-            v = [x.get(k) for x in fs if x.get(k) is not None]
-            return f(v) if v else None
-        fk = {"n_force": n_f, "n_far": n_far,
-              "force": {"dist_min_mm": pick("dist_min_mm", min), "dist_med_mm": float(np.median(dd)) if dd else None,
-                        "dist_max_mm": pick("dist_max_mm", max), "shift_max_mm": pick("shift_max_mm", max),
-                        "far_mm": fs[0].get("far_mm"), "limit_mm": fs[0].get("limit_mm")},
-              "ref": bool(any(x.get("ref") for x in tie) or (n_cl and (n_f + n_m) / n_cl > frac) or n_far >= 1),
-              "marks": marks}
-        if any(x.get("marks_truncated") for x in tie):
-            fk["marks_truncated"] = True
-        shs = [x["shift"] for x in tie if x.get("shift")]
-        if shs:                                             # 통합 INT-11: 묶음별 구멍 위치 어긋남 중 가장 큰 것
-            fk["shift"] = max(shs, key=lambda d: float(d["mm"]))
-
-    def mn(xs):
-        xs = [x for x in xs if x is not None]
-        return min(xs) if xs else None
-
-    def mx_(xs):
-        xs = [x for x in xs if x is not None]
-        return max(xs) if xs else None
-    t_ = {k: sum(int(x.get(k) or 0) for x in tie) for k in ("n_clusters", "n_miss", "n_snap", "n_reject_normal", "n_captured")}
-    t_.update(r_cap_mm=mx_([x.get("r_cap_mm") for x in tie]), h_S=mx_([x.get("h_S") for x in tie]),
-              area_ratio_min=mn([x.get("area_ratio_min") for x in tie]), area_ratio_max=mx_([x.get("area_ratio_max") for x in tie]),
-              k_scale_min=mn([x.get("k_scale_min") for x in tie]), k_scale_max=mx_([x.get("k_scale_max") for x in tie]))
-    if fk is not None:
-        t_.update(fk)
-    s_ = {k: sum(int(x.get(k) or 0) for x in smp) for k in ("n_pts", "n_const", "n_expand", "n_outside", "n_normal_relax")}
-    s_["max_dist"] = mx_([x.get("max_dist") for x in smp]) or 0.0
-    return {"tie": t_, "sample": s_, "frame_shift_mm": mx_([m_.get("frame_shift_mm") for m_ in maps]),
-            "sup_shift_mm": mx_([m_.get("sup_shift_mm") for m_ in maps])}
+    """묶음별 map → 형상 map — 본문 ``jig_grid.merge_map``(v0.25.4 이동)."""
+    return jgm.merge_map(maps, cfg)
 
 
 def _jg_shape(c: Ctx, t, did: str, mesh: dict, sup: list, region, *, keep_u: bool = False, conv: bool = False,
@@ -7182,93 +7059,55 @@ def _jg_shape(c: Ctx, t, did: str, mesh: dict, sup: list, region, *, keep_u: boo
     sup_idx = [(int(o_[np.searchsorted(nid, int(n), sorter=o_)]), str(d)) for n, d in sup]
     omega = ltm.active_nodes(mesh, region) if plan["sm_omega"] != "all" and region is not None else None
     evm = _ev_mask(c, mesh)
-    out: dict = {"methods": {}, "maps": [], "factor": {"n": 0, "seconds": 0.0}, "load": {}, "bc": {}, "u": {}, "loads": {},
-                 "recon": {}, "values": {}}
     srcs = [str(jig_bc.METHODS[m]["src"]) for m in ms]
-    for src in srcs:
-        out["methods"][src] = {"status": "ok", "code": None, "err": None, "rows": {}, "pattern_sha": None, "shared": False}
     frames = sorted({str(jig_bc.METHODS[m]["frame"]) for m in ms})
+    raws = {eid: e.raw for eid, e in ents.items()}
+
+    def load_fn(sl, variant):                                     # 공용 실행기 하중 자리(_plan_loads — 계획 배치·셀 전달)
+        return _plan_loads(c, plan, did, dst, variant, cache, srcs=sl)
+    results, recons = [], []
     for g in doc["groups"]:
         z = U.load_npz(c.p(*g["npz"].split("/")))
         eids = [str(e) for e in g["entry_ids"]]
         e0 = ents[eids[0]]
         fr_A = e0.meta["frame"]
         G = gm.group_from_arrays(z, fr_A, s)
-        plc = pl if pl.get("kind") != "frame" else {**pl, "src_frame": fr_A, "dst_frame": dst["frame"]}
-        Xs_A = ltm.unplace_points(np.asarray(mesh["x0"], dtype=np.float64), plc)
-        R = ltm.placement_rotation(plc)
-        R = np.eye(3) if R is None else np.asarray(R, dtype=np.float64)
-        loads: dict = {}
-        for src in srcs:
-            okv = np.asarray(z[f"ok_{src}"], bool) if f"ok_{src}" in z else np.ones(len(eids), bool)
-            sl = [ltm.src_load(eid, ents[eid].raw, np.asarray(z[f"f_{src}"][k], dtype=np.float64), fr_A)
-                  for k, eid in enumerate(eids) if okv[k]]
-            if not sl:
-                continue
-            L, info = _plan_loads(c, plan, did, dst, ("cell", s), cache, srcs=sl)
-            loads[src] = L
-            for p in info["per_esl"]:
-                out["load"].setdefault(src, {})[str(p["entry_id"])] = {k: p.get(k) for k in JG_LOAD_KEYS}
-            if keep_u:
-                out["loads"].setdefault(src, {}).update({str(k_): F for k_, F in L})
         values = None
         if conv and cfg["conv_mm"]:
-            values = []
-            XA = np.asarray(e0.raw["x0"], dtype=np.float64)
-            wA = mj.node_weights(_jg_mesh_of_raw(e0.raw))
-            P = G["skel"]["idx"]
-            Ufr = {fr: np.stack([_jg_U(ents[eid].raw, P, [fr])[fr] for eid in eids], axis=0) for fr in frames}
-            for s2 in cfg["conv_mm"]:
-                GF2 = gm.grid_frame(fr_A, s2)
-                f2 = gm.build_field(GF2, XA, wA, Ufr)
-                l2 = {}
-                for src in srcs:
-                    okv = np.asarray(z[f"ok_{src}"], bool) if f"ok_{src}" in z else np.ones(len(eids), bool)
-                    sl = [ltm.src_load(eid, ents[eid].raw, np.asarray(z[f"f_{src}"][k], dtype=np.float64), fr_A)
-                          for k, eid in enumerate(eids) if okv[k]]
-                    if sl:
-                        l2[src], _ = _plan_loads(c, plan, did, dst, ("cell", float(s2)), cache, srcs=sl)
-                values.append({"key": float(s2), "loads": l2, "field": f2, "GF": GF2})
-        params = {"tie_dofs": g["tie_dofs"], "kink_deg": float(J["normal_kink_deg"]), "dup_deg": float(J["aux321_dup_deg"]),
-                  "frame_A": fr_A, "frame_dst": dst["frame"], "sup_x": G.get("sup_x")}
-        rim = None
-        if cfg.get("tie_force") is not None:                  # 통합 INT-11: Case 체결부 구멍 가장자리(골격 점 ∩ A 자유 변) — 강제 부여 스냅샷만
-            rim = np.isin(np.asarray(G["skel"]["idx"], dtype=np.int64), gm.free_edge_nodes(_jg_mesh_of_raw(e0.raw)))
-        res = gm.run_shape(mesh, sup_idx, loads, G["skel"], G["field"], G["GF"], R, Xs_A, methods=ms, entries=eids,
-                           params=params, cfg=cfg, solver_cfg=c.solver_cfg(), spring=G["spring"], omega=omega, ev_mask=evm,
-                           keep_u=keep_u or conv, values=values,
-                           marks_max=int(c.cfg["view3d"]["jig_force_marks_max"]) if cfg.get("tie_force") is not None else None,
-                           rim_A=rim)
-        out["maps"].append(res["map"])
-        if res.get("force_nodes") is not None:                # v0.25.2 강제로 붙인 형상 노드(3D 지지 표식 via force)
-            out["force_nodes"] = np.union1d(out.get("force_nodes", np.zeros(0, np.int64)), res["force_nodes"])
-        out["factor"]["n"] += res["factor"]["n"]
-        out["factor"]["seconds"] += res["factor"]["seconds"]
-        for src in srcs:
-            rm = res["methods"][src]
-            om = out["methods"][src]
-            if rm["status"] != "ok" and om["status"] == "ok":
-                om.update(status="failed", code=rm["code"], err=rm["err"])
-            om["rows"].update(rm["rows"])
-            om["pattern_sha"] = om["pattern_sha"] or rm.get("pattern_sha")
-            om["shared"] = bool(om["shared"] or rm.get("shared"))
-            if src in res["bc"]:
-                out["bc"].setdefault(src, {}).update({eid: res["bc"][src] for eid in eids})
-            if keep_u:                                            # v0.25.1 씬 C 기여도: 엔트리 BC·반력·스프링 힘(보관만)
-                out.setdefault("rcfs", {}).setdefault(src, {}).update(((res.get("rcfs") or {}).get(src) or {}))
-            for eid, u in ((res.get("u") or {}).get(src) or {}).items():
-                out["u"].setdefault(src, {})[eid] = u                 # keep_u(3D) ∨ conv(d000 재현·수렴 MAC)
-                if conv:                                          # d000 재현: u_S(파트 Kabsch 제거) vs ũ_rel(형상 노드 복셀 표본)
+            def values(z=z, eids=eids, e0=e0, fr_A=fr_A, G=G):    # 하중 전달 뒤(옛 순서 — 전달 캐시 순서 그대로)
+                vals = []
+                XA = np.asarray(e0.raw["x0"], dtype=np.float64)
+                wA = mj.node_weights(_jg_mesh_of_raw(e0.raw))
+                P = G["skel"]["idx"]
+                Ufr = {fr: np.stack([_jg_U(ents[eid].raw, P, [fr])[fr] for eid in eids], axis=0) for fr in frames}
+                for s2 in cfg["conv_mm"]:
+                    GF2 = gm.grid_frame(fr_A, s2)
+                    f2 = gm.build_field(GF2, XA, wA, Ufr)
+                    l2 = {}
+                    for src in srcs:
+                        okv = np.asarray(z[f"ok_{src}"], bool) if f"ok_{src}" in z else np.ones(len(eids), bool)
+                        sl = [ltm.src_load(eid, ents[eid].raw, np.asarray(z[f"f_{src}"][k], dtype=np.float64), fr_A)
+                              for k, eid in enumerate(eids) if okv[k]]
+                        if sl:
+                            l2[src], _ = _plan_loads(c, plan, did, dst, ("cell", float(s2)), cache, srcs=sl)
+                    vals.append({"key": float(s2), "loads": l2, "field": f2, "GF": GF2})
+                return vals
+        gr = jgm.run_group(mesh, sup_idx, G, z, eids, raws=raws, methods=ms, cell_mm=s, placement=pl, frame_A=fr_A,
+                           frame_dst=dst["frame"], load_fn=load_fn, tie_dofs=g["tie_dofs"], jig_params=J, cfg=cfg,
+                           solver_cfg=c.solver_cfg(), omega=omega, ev_mask=evm, keep_u=keep_u or conv, values=values,
+                           marks_max=int(c.cfg["view3d"]["jig_force_marks_max"]))
+        rc: dict = {}
+        if conv:                                                  # d000 재현: u_S(파트 Kabsch 제거) vs ũ_rel(형상 노드 복셀 표본)
+            for src in srcs:
+                for eid, u in ((gr["res"].get("u") or {}).get(src) or {}).items():
                     k = eids.index(eid)
-                    sf = gm.sample_field(G["field"], G["GF"], Xs_A, np.asarray(mj.node_weights(mesh)["normal"]) @ R, "part", k,
+                    sf = gm.sample_field(G["field"], G["GF"], gr["Xs_A"],
+                                         np.asarray(mj.node_weights(mesh)["normal"]) @ gr["R"], "part", k,
                                          nbr=int(cfg["sample_nbr"]), normal_deg=float(cfg["sample_normal_deg"]))
-                    out["recon"].setdefault(src, {})[eid] = gm.recon(mesh["x0"], u, sf["u"] @ R.T, omega)
-            for key, vv in (res.get("values") or {}).items():
-                for eid, rv in (vv.get(src) or {}).items():
-                    out["values"].setdefault(key, {}).setdefault(src, {})[eid] = rv
-    out["map"] = _jg_merge_map(out["maps"], cfg) if out["maps"] else None
-    out["factor"]["seconds"] = round(out["factor"]["seconds"], 3)
-    return out
+                    rc.setdefault(src, {})[eid] = gm.recon(mesh["x0"], u, sf["u"] @ gr["R"].T, omega)
+        results.append(gr)
+        recons.append(rc)
+    return jgm.merge(results, cfg, srcs, keep_u=keep_u, recon=recons)
 
 
 def _jg_conv(cfg: dict, res: dict) -> dict:
@@ -7418,23 +7257,12 @@ def _jg_apply(c: Ctx, t, did: str, mesh: dict, sup: list, loads: list, region, r
 
 
 def _jg_fmt(v, f: str = ".3g") -> str:
-    return "–" if v is None else format(float(v), f)
+    return jgm.fmt(v, f)
 
 
 def _jg_force_fields(did: str, tt: dict, cfg: dict) -> dict:
-    """§3.5 강제 경고 문구 자리 값(형상 경고·스터디 요약 공용)."""
-    fd = tt.get("force") or {}
-    n_cl = int(tt.get("n_clusters") or 0)
-    n_f = int(tt.get("n_force") or 0)
-    ks = ""
-    if tt.get("k_scale_min") is not None:
-        ks = f" · 스프링 배율 {_jg_fmt(tt.get('k_scale_min'))}~{_jg_fmt(tt.get('k_scale_max'))}"
-    far = fd.get("far_mm") if fd.get("far_mm") is not None else cfg["tie_force_far_warn_mm"]
-    return {"did": did, "n_force": n_f, "n_clusters": n_cl, "pct": f"{(n_f / n_cl * 100.0) if n_cl else 0.0:.0f}",
-            "dmin": _jg_fmt(fd.get("dist_min_mm")), "dmed": _jg_fmt(fd.get("dist_med_mm")),
-            "dmax": _jg_fmt(fd.get("dist_max_mm")), "far": f"{float(far):g}", "n_far": int(tt.get("n_far") or 0),
-            "lo": _jg_fmt(tt.get("area_ratio_min")), "hi": _jg_fmt(tt.get("area_ratio_max")), "kscale": ks,
-            "ref": " — 지그 순위는 참고용입니다" if tt.get("ref") else ""}
+    """§3.5 강제 경고 문구 자리 값(형상 경고·스터디 요약 공용) — 본문 ``jig_grid.force_slots``(v0.25.4 이동)."""
+    return {"did": did, **jgm.force_slots(tt, cfg["tie_force_far_warn_mm"])}
 
 
 def _jg_force_warns(did: str, tt: dict, cfg: dict) -> list:
@@ -7462,10 +7290,7 @@ def _jg_force_warns(did: str, tt: dict, cfg: dict) -> list:
 
 
 def _jg_shift_fields(did: str, sh: dict) -> dict:
-    v = [float(x) for x in sh.get("vec") or (0.0, 0.0, 0.0)]
-    return {"did": did, "mm": _jg_fmt(sh.get("mm")), "n": int(sh.get("n") or 0), "n_rim": int(sh.get("n_rim") or 0),
-            "tol": _jg_fmt(sh.get("tol_mm")),
-            "vec": ", ".join(f"{x:+.3g}" for x in v)}
+    return {"did": did, **jgm.shift_slots(sh)}
 
 
 def _jg_area_out(tt: dict, rw: float) -> bool:

@@ -17,7 +17,8 @@
   ],
   "cfg_sha256": "29fc3ac214919780bc2b4948ddd831f8d0d968ec6046fb3991042f0c41980896",
   "units_label": "Mg mm s",
-  "length_unit": "mm"
+  "length_unit": "mm",
+  "force_unit": "N"
  },
  "designs": [
   {

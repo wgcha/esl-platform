@@ -274,7 +274,9 @@ def test_v13_deterministic(tmp_path):
 def test_v14_plan_tables():
     xc.check_plan()
     assert set(xc.SOURCES) == set(view3d_src.KEYS)
-    assert [k for k, v in xc.SOURCES.items() if v["state"] == "on"] == ["full"]
+    # v0.25.4(esl_library_xcompare_jig.md §3.2): 지그 스프링도 on, 지그 변위 = opt(설정에 넣을 때만)
+    assert [k for k, v in xc.SOURCES.items() if v["state"] == "on"] == ["jig_spring", "full"]
+    assert [k for k, v in xc.SOURCES.items() if v["state"] == "opt"] == ["jig_disp"]
     bad = copy.deepcopy(list(xc.XPLAN))
     bad[1]["disp"] = ""
     with pytest.raises(EslError) as e:

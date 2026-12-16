@@ -26,7 +26,11 @@ LEVELS = ("good", "info", "warn", "muted")
 SLOTS = {
     "SCOPE": ("n_loads", "n_designs", "base"), "SCOPE_1D": ("n_loads", "base"),
     "SKIP_MEMORY": ("n", "names"),
-    "BEST": ("design", "load", "d_c", "d_u"), "DESIGN_SAME": ("sig",), "WORSE": ("design", "load", "d_c", "d_u"),
+    # v0.25.4 출처 비교(esl_library_xcompare_jig.md §6.3) — S-SRC·S-SRCMISS
+    "SRC_AGREE": ("a", "b", "design"), "SRC_AGREE_SAME": ("a", "b"), "SRC_PARTIAL": ("a", "b", "design"), "SRC_DIFF": ("a", "b", "design_a", "design_b"),
+    "SRC_NA": ("a", "b"), "SRC_FALLBACK": ("src", "eff", "why"), "ADD_SRC_ROWS": ("n",),
+    "SRC_MISSING_LOADS": ("src", "n", "names", "full"),
+    "BEST": ("design", "load", "d_c", "d_u"), "BEST_REF": ("design", "load", "d_c", "d_u"), "DESIGN_SAME": ("sig",), "WORSE": ("design", "load", "d_c", "d_u"),
     "OWN_BETTER": ("scene", "design_a", "design_b", "pct"), "OWN_WORSE": ("scene", "design_a", "design_b", "pct"),
     "OWN_SAME": ("scene", "design_a", "design_b", "pct"),
     "OWN_MIXED": ("design_a", "design_b", "scene_a", "pct_a", "scene_b", "pct_b"),
@@ -38,8 +42,10 @@ SLOTS = {
     **{f"PAIR_{p}_none": ("a", "b", "cos", "why") for p in ("same", "similar", "diff")},
     "DESIGN_MODE_CHANGED": ("load", "a", "b", "mac"),
     "GROUPS": ("n_groups", "kind"), "TRUST_VERDICT": ("n", "names"), "TRUST_TRANSFER": ("n", "names"),
-    "CUT_LOADS": ("n_kept", "n_cut"), "CUT_DESIGNS": ("n_kept", "n_cut"), "SKIP_SIZE": ("n",),
-    "LIMIT_FULL": (), "ADD_LIMIT_MERGED": ("design", "versions"),
+    "TRUST_JIG_MAP": ("n", "dist"),
+    "CUT_LOADS": ("n_kept", "n_cut"), "CUT_DESIGNS": ("n_kept", "n_cut"), "SKIP_SIZE": ("n",), "CUT_JIG_BUDGET": ("n",),
+    "LIMIT_FULL": (), "LIMIT_JIG_SPRING": (), "LIMIT_JIG_DISP": (), "LIMIT_JIG": (),
+    "ADD_LIMIT_MERGED": ("design", "versions"), "ADD_LIMIT_GRID": (),
     # 덧붙임(문장 끝에 이어 붙는 조각)
     "ADD_WORST_C": ("load_c",), "ADD_CONC": ("b", "zone"), "ADD_SHIFT": ("dir",), "ADD_MODE": ("b", "mode"),
     "ADD_SAME_N": ("n_same",), "ADD_UMOVE": ("zone",),
@@ -56,6 +62,14 @@ SLOTS = {
     # 경고 목록 문구(xcompare warnings[].text — 화면·보고서에 코드 대신 이 글자, 코드는 warnings[].code)
     "WARN_REACTION_RESIDUAL": ("cell", "v"), "WARN_MAPPING_CONSERVATION": ("load", "v"),
     "WARN_XC_DISP_FAILED": ("design",), "WARN_XC_MEMORY": ("design", "gb"), "WARN_OTHER": ("cell",),
+    # v0.25.4 격자 지그 매핑 경고(§7 — 스터디와 같은 코드·같은 숫자: jig_grid.force_slots·shift_slots) · Case 지그 진단 경고
+    "WARN_JIG_GRID_TIE_FORCED": ("cell", "n_force", "n_clusters", "pct", "dmin", "dmed", "dmax", "ref"),
+    "WARN_JIG_GRID_TIE_FAR": ("cell", "n_far", "far"), "WARN_JIG_GRID_TIE_UNPLACED": ("cell", "n_miss", "n_clusters"),
+    "WARN_JIG_GRID_TIE_SHIFT": ("cell", "mm", "tol"), "WARN_JIG_GRID_TIE_SNAP": ("cell", "n"),
+    "WARN_JIG_GRID_LOAD_RESID": ("cell", "dF", "dM"), "WARN_JIG_GRID_AREA_RATIO": ("cell", "lo", "hi"),
+    "WARN_JIG_GRID_FRAME_SHIFT": ("cell", "mm"), "WARN_JIG_GRID_OUTSIDE": ("cell", "n"),
+    "WARN_JIG_AUX_REACTION": ("cell", "v"), "WARN_JIG_FIT_POOR": ("load",), "WARN_JIG_LOAD_CANCEL": ("load",),
+    "REASON_JIG_NOT_FOUND": ("src",), "REASON_JIG_OTHER": ("src", "why"),
 }
 # 변형 비교를 뺀 까닭(PAIR_*_none 의 {why}) — 기준 설계안 칸의 skipped 코드별, 없으면 PAIR_WHY_OTHER
 PAIR_WHY_CODES = ("XC_SIZE_MISMATCH", "XC_MEMORY")
@@ -63,16 +77,24 @@ ZONES = ("LB", "CB", "RB", "LM", "CM", "RM", "LT", "CT", "RT")
 DIRS = ("L", "R", "B", "T", "LB", "RB", "LT", "RT")
 MODE_KEYS = ("bend", "twist", "dent", "none")
 DROP_KEYS = ("Corner", "Edge", "Face")            # esl.library.scene_meta.DROP_CLASS 값
+# 출처 낱말(SRC_<키> — 값 = esl.val_src.LABEL 과 같은 글자, 시험 대조) · 지그 칸 표시 낱말 · 강성 토글 툴팁(SOURCES.solve 값별)
+SRC_KEYS = ("jig", "jig_disp", "jig_spring", "full", "bforce", "fint")
+SOLVE_KEYS = ("sup321", "jig")
 WORD_CODES = (tuple(f"ZONE_{z}" for z in ZONES) + tuple(f"DIR_{d}" for d in DIRS) + tuple(f"MODE_{m}" for m in MODE_KEYS)
               + tuple(f"DROP_{k}" for k in DROP_KEYS) + ("LIST_SEP",)
-              + tuple(f"PAIR_WHY_{c}" for c in PAIR_WHY_CODES) + ("PAIR_WHY_OTHER",))
+              + tuple(f"PAIR_WHY_{c}" for c in PAIR_WHY_CODES) + ("PAIR_WHY_OTHER",)
+              + tuple(f"SRC_{k}" for k in SRC_KEYS) + ("REF_TAG",) + tuple(f"STIFF_TIP_{k}" for k in SOLVE_KEYS))
 
 # 규칙 표(§6.1) — 열: id · when(판정 함수 이름, 이 모듈 안 순수 함수) · level · code(가능한 문구 코드) · slots · refs.
 # level "auto" = 판정 함수가 정함(S-OWN good/warn/info). 같은 판정이 여러 개면 차이가 가장 큰 1개만.
 RULES = (
     {"id": "S-SCOPE", "when": "w_scope", "level": "info", "code": ("SCOPE", "SCOPE_1D"), "refs": "none"},
     {"id": "S-MEM", "when": "w_mem", "level": "warn", "code": ("SKIP_MEMORY",), "refs": "none"},
-    {"id": "S-BEST", "when": "w_best", "level": "good", "code": ("BEST",), "refs": "col_worst"},
+    {"id": "S-SRC", "when": "w_src", "level": "auto", "code": ("SRC_AGREE", "SRC_AGREE_SAME", "SRC_PARTIAL", "SRC_DIFF",
+                                                              "SRC_FALLBACK"),
+     "refs": "none"},
+    {"id": "S-SRCMISS", "when": "w_srcmiss", "level": "warn", "code": ("SRC_MISSING_LOADS",), "refs": "none"},
+    {"id": "S-BEST", "when": "w_best", "level": "auto", "code": ("BEST", "BEST_REF"), "refs": "col_worst"},
     {"id": "S-SAME", "when": "w_same", "level": "info", "code": ("DESIGN_SAME",), "refs": "none"},
     {"id": "S-WORSE", "when": "w_worse", "level": "warn", "code": ("WORSE",), "refs": "col_worst"},
     {"id": "S-OWN", "when": "w_own", "level": "auto", "code": ("OWN_BETTER", "OWN_WORSE", "OWN_SAME", "OWN_MIXED"),
@@ -84,13 +106,25 @@ RULES = (
      "code": tuple(k for k in SLOTS if k.startswith("PAIR_")), "refs": "pair_load"},
     {"id": "S-DMODE", "when": "w_dmode", "level": "warn", "code": ("DESIGN_MODE_CHANGED",), "refs": "pair_design"},
     {"id": "S-GROUP", "when": "w_group", "level": "info", "code": ("GROUPS",), "refs": "none"},
-    {"id": "S-TRUST", "when": "w_trust", "level": "warn", "code": ("TRUST_VERDICT", "TRUST_TRANSFER"), "refs": "cells"},
-    {"id": "S-CUT", "when": "w_cut", "level": "info", "code": ("CUT_LOADS", "CUT_DESIGNS", "SKIP_SIZE"), "refs": "none"},
-    {"id": "S-LIMIT", "when": "w_limit", "level": "muted", "code": ("LIMIT_FULL",), "refs": "none"},
+    {"id": "S-TRUST", "when": "w_trust", "level": "warn", "code": ("TRUST_VERDICT", "TRUST_JIG_MAP", "TRUST_TRANSFER"),
+     "refs": "cells"},
+    {"id": "S-CUT", "when": "w_cut", "level": "info", "code": ("CUT_LOADS", "CUT_DESIGNS", "CUT_JIG_BUDGET", "SKIP_SIZE"),
+     "refs": "none"},
+    {"id": "S-LIMIT", "when": "w_limit", "level": "muted", "code": ("LIMIT_FULL", "LIMIT_JIG_SPRING", "LIMIT_JIG_DISP",
+                                                                    "LIMIT_JIG"), "refs": "none"},
 )
 RULE_COLS = ("id", "when", "level", "code", "refs")
 # S-TRUST 가 "조심" 하중으로 세는 경고 코드(xcompare warnings[].code): 반력 잔차(evaluate) · 분석 매핑 보존 오차(mapping_cons_warn)
-TRUST_WARN_CODES = ("REACTION_RESIDUAL", "MAPPING_CONSERVATION")
+TRUST_WARN_CODES = ("REACTION_RESIDUAL", "MAPPING_CONSERVATION", "JIG_GRID_LOAD_RESID")
+# S-TRUST 가 "조심" 하중으로 세는 Case 지그 진단 경고(loads[].jig.warnings — §6.3)
+TRUST_JIG_CODES = ("JIG_FIT_POOR", "JIG_LOAD_CANCEL", "JIG_TIE_RELATIVE")
+# 출처 일치 판정 → (문구 코드, 수준) — §6.3 표(na = 문장 없음, 색인 기록용 SRC_NA)
+SRC_VERDICT_CODES = {"same": ("SRC_AGREE", "info"), "partial": ("SRC_PARTIAL", "info"), "diff": ("SRC_DIFF", "warn"),
+                     "na": ("SRC_NA", None)}
+# 대표 문장(AnalysisOut.result.xcompare.headline — D-0.25.4-23): 설계안 판정 문장을 이 순서로 먼저 찾고, 없으면 범위·출처 문장
+# (HEADLINE_SKIP)을 뺀 첫 문장, 그것도 없으면 첫 문장. 출처 문장(S-SRC·S-SRCMISS)은 출처 토글·색인 문장이 따로 보여 준다.
+HEADLINE_IDS = ("S-BEST", "S-SAME", "S-WORSE")
+HEADLINE_SKIP = ("S-SCOPE", "S-SRC", "S-SRCMISS")
 
 
 # ---------------------------------------------------------------- 조사(받침) · 괄호 덧말 — 자원 문구의 자리 표시자 꼴
@@ -100,10 +134,55 @@ JOSA = {"이/가": ("이", "가"), "은/는": ("은", "는"), "을/를": ("을",
         "으로/로": ("으로", "로")}
 SPEC_PAREN = "paren"
 SPECS = tuple(JOSA) + (SPEC_PAREN,)
-# 영숫자 끝 글자 읽기(받침): 숫자 = 영·일·이·삼·사·오·육·칠·팔·구(0 은 자릿수로 읽어도 십·백·천·만 — 모두 받침),
-# 로마자 = 이름 읽기(엘·엠·엔·알 만 받침). "L" = ㄹ 받침(으로/로 에서 로), "Y" = 그 밖 받침, "" = 받침 없음.
+# 영숫자 끝 글자 읽기(받침): 숫자 = 영·일·이·삼·사·오·육·칠·팔·구(0 은 자릿수로 읽어도 십·백·천·만 — 모두 받침).
+# 로마자 = 자원 josa_latin(v0.25.4 §11.1 — words → 글자 이름(길이 1·전부 대문자·숫자 뒤) → 낱말 끝 endings). "L" = ㄹ 받침(으로/로
+# 에서 로), "Y" = 그 밖 받침, "" = 받침 없음.
 _DIGIT_FINAL = {"0": "Y", "1": "L", "2": "", "3": "Y", "4": "", "5": "", "6": "Y", "7": "L", "8": "L", "9": ""}
-_LATIN_FINAL = {"l": "L", "m": "Y", "n": "Y", "r": "L"}
+FINALS = ("", "L", "Y")
+LATIN_TABLES = ("letters", "endings", "words")
+_LATIN: dict = {}
+
+
+def latin_table(path: str | None = None) -> dict:
+    """자원 ``josa_latin`` 표(letters·endings·words — 키 소문자 로마자, 값 ∈ FINALS) — 1회 읽기·캐시(표준 json)."""
+    p = path or MESSAGES_PATH
+    if p not in _LATIN:
+        import json
+        try:
+            with open(p, encoding="utf-8") as fh:
+                t = json.load(fh).get("josa_latin")
+        except (OSError, ValueError) as exc:
+            raise EslError("CONFIG_INVALID", f"자원을 읽을 수 없음: {p}: {exc}") from None
+        check_latin(t)
+        _LATIN[p] = {k: {str(a): str(b) for a, b in t[k].items()} for k in LATIN_TABLES}
+    return _LATIN[p]
+
+
+def check_latin(t) -> None:
+    """josa_latin 자원 검사(§11.1): 세 표 모두 있음 · 값 ∈ ("", "L", "Y") · 키 = 소문자 로마자."""
+    if not isinstance(t, dict) or any(not isinstance(t.get(k), dict) for k in LATIN_TABLES):
+        raise EslError("CONFIG_INVALID", f"lib_summary_messages: josa_latin 표 {list(LATIN_TABLES)} 없음")
+    for k in LATIN_TABLES:
+        for a, b in t[k].items():
+            if b not in FINALS or not (isinstance(a, str) and a and a.isascii() and a.isalpha() and a == a.lower()):
+                raise EslError("CONFIG_INVALID", f"lib_summary_messages: josa_latin.{k}[{a!r}] = {b!r}")
+
+
+def _latin_final(s: str, i: int, tab: dict) -> str:
+    """s[i] 로 끝나는 연속 로마자 토큰의 끝소리(§11.1 순서: words → 글자 이름 → endings 긴 접미사 우선 → 받침 없음)."""
+    j = i
+    while j > 0 and s[j - 1].isascii() and s[j - 1].isalpha():
+        j -= 1
+    tok = s[j:i + 1]
+    low = tok.lower()
+    if low in tab["words"]:
+        return tab["words"][low]
+    if len(tok) == 1 or tok.isupper() or (j > 0 and s[j - 1].isdigit()):
+        return tab["letters"].get(low[-1], "")
+    for n in range(len(low), 0, -1):
+        if low[-n:] in tab["endings"]:
+            return tab["endings"][low[-n:]]
+    return ""
 
 
 def _strip_paren_tail(s: str) -> str:
@@ -126,18 +205,22 @@ def _strip_paren_tail(s: str) -> str:
     return s
 
 
-def final_sound(word) -> str:
+def final_sound(word, table: dict | None = None) -> str:
     """조사를 고를 끝소리: "L"(ㄹ 받침) · "Y"(그 밖 받침) · ""(받침 없음). 끝 괄호 덧말·공백·기호는 건너뛰고(조사는 덧말 앞 낱말에
-    붙음 — 예 "꼭지점 S2 · 146 (v001)" 은 146), 한글 = 종성, 숫자·로마자 = 읽는 소리(v001 → 일 → L, v002 → 이 → "")."""
+    붙음 — 예 "꼭지점 S2 · 146 (v001)" 은 146), 한글 = 종성, 숫자 = 읽는 소리(v001 → 일 → L, v002 → 이 → ""), 로마자 = 끝 토큰을
+    자원 josa_latin 으로(Corner → 코너 → "", Scene → 씬 → Y, "LED" → 디 → "", "v2r" → 알 → L). table = 그 표(None = 자원)."""
     s = _strip_paren_tail(str(word))
-    for ch in reversed(s):
+    tab = None
+    for i in range(len(s) - 1, -1, -1):
+        ch = s[i]
         if "\uac00" <= ch <= "\ud7a3":
             j = (ord(ch) - 0xAC00) % 28
             return "" if j == 0 else ("L" if j == 8 else "Y")
         if ch in _DIGIT_FINAL:
             return _DIGIT_FINAL[ch]
         if ch.isascii() and ch.isalpha():
-            return _LATIN_FINAL.get(ch.lower(), "")
+            tab = tab or table or latin_table()
+            return _latin_final(s, i, tab)
         if ch == "%":                       # 퍼센트
             return ""
     return ""
@@ -211,6 +294,52 @@ def length_unit(units_label, table: dict | None) -> str | None:
         return by_name(toks[1]) or by_scale(toks[1])
     hits = {u for u in (by_name(t) for t in re.split(r"[\s\-_/,]+", str(units_label)) if t) if u}
     return hits.pop() if len(hits) == 1 else None
+
+
+def force_unit(units_label, table: dict | None) -> str | None:
+    """모델 단위계 "질량 길이 시간"(공백 3칸일 때만 — §11.2) → 힘 단위. 칸 = 낱말 표 또는 숫자(SI 배율): 질량 = table
+    ``mass_scales_kg``(대소문자 구분), 길이 = ``length_names``(낱말 → 표시) + ``scales_m``(자원 length_units), 시간 = ``time_scales_s``.
+    힘 배율 = 질량 × 길이 / 시간² 을 ``scales_N`` 에서 ``scale_rtol`` 안으로 찾는다. 못 정하면 None(단위 없이 숫자만)."""
+    if not units_label or not table:
+        return None
+    toks = str(units_label).split()
+    if len(toks) != 3:
+        return None
+    rtol = float(table.get("scale_rtol") or 0.0)
+
+    def num(tok):
+        try:
+            v = float(tok.strip().lower().replace("d", "e"))
+        except ValueError:
+            return None
+        return v if math.isfinite(v) and v > 0 else None
+    ms = {str(k): float(v) for k, v in (table.get("mass_scales_kg") or {}).items()}
+    ts = {str(k): float(v) for k, v in (table.get("time_scales_s") or {}).items()}
+    lm = {str(k): float(v) for k, v in (table.get("scales_m") or {}).items()}
+    ln = {str(k).lower(): str(v) for k, v in (table.get("length_names") or {}).items()}
+    m = ms.get(toks[0]) if toks[0] in ms else num(toks[0])
+    disp = ln.get(toks[1].lower())
+    L = lm.get(disp) if disp is not None else num(toks[1])
+    t = ts.get(toks[2]) if toks[2] in ts else num(toks[2])
+    if m is None or L is None or t is None:
+        return None
+    f = m * L / (t * t)
+    for name, sc in (table.get("scales_N") or {}).items():
+        if abs(f - float(sc)) <= rtol * abs(float(sc)):
+            return str(name)
+    return None
+
+
+def headline(sentences) -> dict | None:
+    """요약 문장 목록(문서 ``summary.sentences``) → 대표 문장 1개(HEADLINE_IDS 순 → HEADLINE_SKIP 을 뺀 첫 문장 → 첫 문장) | None.
+    순수 — 문장을 만들지 않고 고르기만 한다(글자 = 파일 그대로). v0.25.3 문서(출처 문장 없음)는 판정 문장이 S-MEM 보다 앞선다."""
+    ss = [x for x in sentences or () if isinstance(x, dict) and x.get("text")]
+    for sid in HEADLINE_IDS:
+        for x in ss:
+            if x.get("id") == sid:
+                return x
+    rest = [x for x in ss if x.get("id") not in HEADLINE_SKIP]
+    return (rest or ss or [None])[0]
 
 
 def check_rules(rules=RULES, messages: dict | None = None) -> None:
@@ -375,6 +504,111 @@ def w_mem(v):
     return {"code": "SKIP_MEMORY", "slots": {"n": len(ds), "names": v.m["LIST_SEP"].join(lab)}}
 
 
+def w_src(v):
+    """S-SRC(§6.3): 문서에 source_compare 가 있으면(출처 ≥ 2 계산) 그 판정 문장 — 글자 = ``src_sentence``(색인과 같은 함수)."""
+    sc = v.doc.get("source_compare")
+    if not sc:
+        return None
+    return src_result(sc, v.dlab, v.m)
+
+
+def w_srcmiss(v):
+    """S-SRCMISS(§5): 지그 자료 없는 하중(loads[].jig.status missing) ≥ 1 → 수·이름."""
+    miss = [x["id"] for x in v.loads if (x.get("jig") or {}).get("status") == "missing"]
+    if not miss:
+        return None
+    src = v.doc.get("source") or ""
+    return {"code": "SRC_MISSING_LOADS", "slots": {"src": v.m.get(f"SRC_{src}", src), "n": len(miss),
+                                                   "names": _names(v, miss),
+                                                   "full": v.m.get(f"SRC_{v.cfg.get('full_source')}", "")}}
+
+
+def src_result(sc: dict, dlab: dict, m: dict) -> dict | None:
+    """출처 일치 판정(§6.3 — ``agree`` 결과 또는 FALLBACK) → 규칙 결과 {code, level, slots, add} | None(na)."""
+    a, b = sc.get("a"), sc.get("b")
+    la, lb = m.get(f"SRC_{a}", str(a)), m.get(f"SRC_{b}", str(b))
+    vd = sc.get("verdict")
+    if vd == "fallback":
+        return {"code": "SRC_FALLBACK", "level": "warn", "slots": {"src": la, "eff": lb, "why": sc.get("why") or ""}}
+    code, lvl = SRC_VERDICT_CODES.get(vd, (None, None))
+    if lvl is None:
+        return None
+    if vd == "same" and not sc.get("best_a"):            # 둘 다 "비슷"(같은 판정) — 유리한 설계안 없음
+        code, slots = "SRC_AGREE_SAME", {"a": la, "b": lb}
+    elif vd == "same":
+        slots = {"a": la, "b": lb, "design": dlab.get(sc["best_a"], str(sc["best_a"]))}
+    elif vd == "partial":
+        one = sc.get("best_a") or sc.get("best_b")
+        x, y = (la, lb) if sc.get("best_a") else (lb, la)
+        slots = {"a": x, "b": y, "design": dlab.get(one, str(one))}
+    else:
+        slots = {"a": la, "b": lb, "design_a": dlab.get(sc.get("best_a"), "–") if sc.get("best_a") else "–",
+                 "design_b": dlab.get(sc.get("best_b"), "–") if sc.get("best_b") else "–"}
+    add = [("ADD_SRC_ROWS", {"n": int(sc["rows_n"])})] if int(sc.get("rows_n") or 0) > 0 else []
+    return {"code": code, "level": lvl, "slots": slots, "add": add}
+
+
+def src_sentence(sc: dict | None, designs, messages: dict) -> dict | None:
+    """색인 ``sentence``(§6.1·§6.3): S-SRC 문장 객체 — ``build`` 가 문서 안에 넣는 것과 같은 함수·같은 글자. 없음 = None."""
+    if not sc:
+        return None
+    res = src_result(sc, {d["id"]: d["label"] for d in designs or []}, messages)
+    if res is None:
+        return None
+    rule = next(r for r in RULES if r["id"] == "S-SRC")
+    return _View({"designs": designs or []}, messages, {"sig_pct": 0.0}).sentence(rule, res)
+
+
+def best_design(doc: dict, sig_pct: float) -> str | None:
+    """§LA2 4.2 "가장 유리한 설계안": C_worst 최소 · 2위와 차이 < sig 면 None("비슷") · 열 엇갈림이면 None. 설계안 < 2 = None."""
+    v = _View(doc, {}, {"sig_pct": sig_pct})
+    cs = _ranked_cols(v)
+    if len(v.designs) < 2 or len(cs) < 2:
+        return None
+    b, s2 = cs[0], cs[1]
+    if _col_split(v, b) or not b["C_worst"] or s2["C_worst"] / b["C_worst"] - 1.0 < v.sigf():
+        return None
+    return b["design"]
+
+
+def _row_margin_ok(v, r) -> bool:
+    m_ = _margin(v, r)
+    return m_ is not None and m_ >= v.sigf()
+
+
+def agree(doc_a: dict, doc_b: dict, sig_pct: float) -> dict:
+    """출처 일치 판정(§6.3 표 — 순수): a·b = 두 출처 문서(같은 설계안·하중 id). 반환 {a, b, verdict, best_a, best_b, rows_n,
+    rows_flip[{load, best_a, best_b}]}. 경계: 정확히 sig = "유리"(≤ −sig)·"비슷 아님"(2위 차이 ≥ sig) 쪽."""
+    va, vb = _View(doc_a, {}, {"sig_pct": sig_pct}), _View(doc_b, {}, {"sig_pct": sig_pct})
+    out = {"a": doc_a.get("source"), "b": doc_b.get("source"), "verdict": "na", "best_a": None, "best_b": None,
+           "rows_n": 0, "rows_flip": []}
+    if len(va.designs) < 2 or not _ranked_cols(va) or not _ranked_cols(vb):
+        return out
+    ba, bb = best_design(doc_a, sig_pct), best_design(doc_b, sig_pct)
+    out.update(best_a=ba, best_b=bb)
+    s = va.sigf()
+    opp = False                                    # 같은 설계안을 한쪽은 유리(≤ −sig) 다른 쪽은 불리(≥ +sig)
+    for d in va.order:
+        ra, rb = (va.cols.get(d) or {}).get("rel_C_worst"), (vb.cols.get(d) or {}).get("rel_C_worst")
+        if ra is not None and rb is not None and ((ra <= -s and rb >= s) or (ra >= s and rb <= -s)):
+            opp = True
+    if (ba and bb and ba != bb) or opp:
+        out["verdict"] = "diff"
+    elif ba == bb:
+        out["verdict"] = "same"
+    else:
+        out["verdict"] = "partial"
+    rb_ = {r["load"]: r for r in vb.doc.get("rows") or []}
+    for r in va.doc.get("rows") or []:
+        q = rb_.get(r["load"])
+        if q is None or not r.get("best") or not q.get("best") or r["best"] == q["best"]:
+            continue
+        if _row_margin_ok(va, r) and _row_margin_ok(vb, q):
+            out["rows_flip"].append({"load": r["load"], "best_a": r["best"], "best_b": q["best"]})
+    out["rows_n"] = len(out["rows_flip"])
+    return out
+
+
 def _ranked_cols(v):
     cs = [v.cols[d] for d in v.order if d in v.cols and v.cols[d].get("C_worst") is not None]
     return sorted(cs, key=lambda c: (c["C_worst"], v.order.index(c["design"])))
@@ -403,7 +637,9 @@ def w_best(v):
         return None
     wl = b["worst_load"]
     bw = v.cols.get(v.base, {}).get("worst_load")
-    return {"code": "BEST", "slots": {"design": v.dlab[b["design"]], "load": v.llab.get(wl, ""),
+    ref = bool(((v.cells.get((wl, b["design"])) or {}).get("jig_map") or {}).get("ref"))   # §7: 최악 하중 칸이 참고 칸
+    return {"code": "BEST_REF" if ref else "BEST", "level": "warn" if ref else "good",
+            "slots": {"design": v.dlab[b["design"]], "load": v.llab.get(wl, ""),
                                       "d_c": delta_text(rc, v.sig, v.m, False),
                                       "d_u": delta_text(b.get("rel_u_worst"), v.sig, v.m, True)},
             "cells": [(x, d) for x, d in ((bw, v.base), (wl, b["design"])) if x]}
@@ -679,6 +915,15 @@ def w_trust(v):
         if isinstance(w, dict) and w.get("code") in TRUST_WARN_CODES and w.get("load") in v.llab \
                 and w["load"] not in warn:
             warn.append(w["load"])
+    for x in v.loads:                                     # v0.25.4: Case 지그 진단 경고(loads[].jig.warnings)
+        if set((x.get("jig") or {}).get("warnings") or ()) & set(TRUST_JIG_CODES) and x["id"] not in warn:
+            warn.append(x["id"])
+    refs = [c for c in v.cells.values() if (c.get("jig_map") or {}).get("ref") and v.ok(c)]
+    if refs:                                              # v0.25.4 §7: 참고 칸(체결부 강제 부여) — 수 · 가장 먼 강제 거리
+        dd = [float(c["jig_map"]["dist_max_mm"]) for c in refs if c["jig_map"].get("dist_max_mm") is not None]
+        return {"code": "TRUST_JIG_MAP", "slots": {"n": len(refs),
+                                                   "dist": len_text(max(dd), "mm", v.m) if dd else "–"},
+                "cells": [(c["load"], c["design"]) for c in refs]}
     if warn:
         return {"code": "TRUST_TRANSFER", "slots": {"n": len(warn), "names": _names(v, warn)}}
     return None
@@ -690,6 +935,9 @@ def w_cut(v):
         return {"code": "CUT_LOADS", "slots": {"n_kept": len(v.loads), "n_cut": len(cut["loads"])}}
     if cut.get("designs"):
         return {"code": "CUT_DESIGNS", "slots": {"n_kept": len(v.designs), "n_cut": len(cut["designs"])}}
+    nb = sum(1 for c in v.cells.values() if (c.get("skipped") or {}).get("code") == "XC_JIG_BUDGET")
+    if nb:                                                # v0.25.4 §9.3: 분해 예산으로 비운 칸
+        return {"code": "CUT_JIG_BUDGET", "slots": {"n": nb}}
     n = sum(1 for c in v.cells.values() if (c.get("skipped") or {}).get("code") == "XC_SIZE_MISMATCH")
     if n:
         return {"code": "SKIP_SIZE", "slots": {"n": n}}
@@ -699,9 +947,11 @@ def w_cut(v):
 def w_limit(v):
     """한계(항상). 한 설계안에 버전이 여럿 묶였으면(메시가 같음 — 두께만 다른 버전 포함) 그 설계안·버전을 덧붙인다."""
     add = []
+    if any(((c.get("jig") or {}).get("via")) == "grid" for c in v.cells.values()):   # v0.25.4 §7: 격자로 옮겨 붙인 칸
+        add.append(("ADD_LIMIT_GRID", {}))
     for d in v.designs:
         vs = [str(x) for x in d.get("versions") or []]
         if len(vs) > 1:
             add.append(("ADD_LIMIT_MERGED", {"design": d["label"], "versions": v.m["LIST_SEP"].join(vs)}))
             break
-    return {"code": "LIMIT_FULL", "slots": {}, "add": add}
+    return {"code": v.cfg.get("limit_code") or "LIMIT_FULL", "slots": {}, "add": add}

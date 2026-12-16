@@ -1,0 +1,811 @@
+{
+ "doc": {
+  "base_design": "D1",
+  "cells": [
+   {
+    "C": 62670.73784839557,
+    "design": "D1",
+    "kind": "own",
+    "label": "꼭지점 S2 · Top (v001)",
+    "load": "G1",
+    "mode": {
+     "bend": 0.9377506504281958,
+     "dent": 0.03558740833788687,
+     "label": "굽힘",
+     "name": "bend",
+     "twist": 0.02666194123391732
+    },
+    "reaction_rel": 2.4566097862819884e-13,
+    "rel_C": 0.0,
+    "rel_u": 0.0,
+    "relation": "self",
+    "skipped": null,
+    "transfer": null,
+    "umax": 14.661835526507796,
+    "umax_at": {
+     "eta": 2.8421709430403835e-16,
+     "xi": 0.375,
+     "zone": "ZONE_CB",
+     "zone_label": "가운데 아래"
+    }
+   },
+   {
+    "C": 52889.83107804526,
+    "design": "D2",
+    "kind": "same_load",
+    "label": "꼭지점 S2 · Top (v001) × v002",
+    "load": "G1",
+    "mode": {
+     "bend": 0.9541141921140793,
+     "dent": 0.026062795090727026,
+     "label": "굽힘",
+     "name": "bend",
+     "twist": 0.01982301279519356
+    },
+    "reaction_rel": 2.012230327007508e-13,
+    "rel_C": -0.15606816045489902,
+    "rel_u": -0.1750069918908974,
+    "relation": "cross",
+    "skipped": null,
+    "transfer": {
+     "dF_rel": 1.1259584615056988e-16,
+     "dM_rel": 1.6069373056945337e-17,
+     "fail_frac": 0.0,
+     "far_frac": 0.0,
+     "placement": "frame",
+     "strategy": "work",
+     "support": "transfer",
+     "warnings": []
+    },
+    "umax": 12.095911795414574,
+    "umax_at": {
+     "eta": 9.237055564881218e-15,
+     "xi": 0.39999999999999936,
+     "zone": "ZONE_CB",
+     "zone_label": "가운데 아래"
+    }
+   },
+   {
+    "C": 6795.436465438292,
+    "design": "D1",
+    "kind": "own",
+    "label": "면 S5 · Corner × v001",
+    "load": "G2",
+    "mode": {
+     "bend": 0.051342733767550525,
+     "dent": 0.004265535612354453,
+     "label": "뒤틀림",
+     "name": "twist",
+     "twist": 0.944391730620095
+    },
+    "reaction_rel": 3.4653632420406873e-13,
+    "rel_C": 0.0,
+    "rel_u": 0.0,
+    "relation": "self",
+    "skipped": null,
+    "transfer": null,
+    "umax": 39.66584500876953,
+    "umax_at": {
+     "eta": 5.5422333389287485e-15,
+     "xi": 1.8947806286936e-16,
+     "zone": "ZONE_LB",
+     "zone_label": "왼쪽 아래"
+    }
+   },
+   {
+    "C": 5236.681301533452,
+    "design": "D2",
+    "kind": "same_load",
+    "label": "면 S5 · Corner × v002",
+    "load": "G2",
+    "mode": {
+     "bend": 0.0679423866994098,
+     "dent": 0.004121620981250917,
+     "label": "뒤틀림",
+     "name": "twist",
+     "twist": 0.9279359923193393
+    },
+    "reaction_rel": 1.5827116433547746e-13,
+    "rel_C": -0.2293826411052028,
+    "rel_u": -0.28631011668091255,
+    "relation": "cross",
+    "skipped": null,
+    "transfer": {
+     "dF_rel": 1.9476376904451022e-16,
+     "dM_rel": 2.188445104881577e-17,
+     "fail_frac": 0.0,
+     "far_frac": 0.0,
+     "placement": "frame",
+     "strategy": "work",
+     "support": "transfer",
+     "warnings": []
+    },
+    "umax": 28.309112296061734,
+    "umax_at": {
+     "eta": 4.47641923528859e-15,
+     "xi": 0.0,
+     "zone": "ZONE_LB",
+     "zone_label": "왼쪽 아래"
+    }
+   },
+   {
+    "C": 55630.683558041215,
+    "design": "D1",
+    "kind": "same_load",
+    "label": "꼭지점 S2 · Top (v002) × v001",
+    "load": "G3",
+    "mode": {
+     "bend": 0.9220636234318926,
+     "dent": 0.034438140983407486,
+     "label": "굽힘",
+     "name": "bend",
+     "twist": 0.04349823558469984
+    },
+    "reaction_rel": 2.59251473051066e-13,
+    "rel_C": 0.0,
+    "rel_u": 0.0,
+    "relation": "cross",
+    "skipped": null,
+    "transfer": {
+     "dF_rel": 1.0376614626226055e-16,
+     "dM_rel": 1.717991458559505e-17,
+     "fail_frac": 0.0,
+     "far_frac": 0.0,
+     "placement": "frame",
+     "strategy": "work",
+     "support": "transfer",
+     "warnings": []
+    },
+    "umax": 15.473335107179905,
+    "umax_at": {
+     "eta": 2.8421709430403835e-16,
+     "xi": 0.375,
+     "zone": "ZONE_CB",
+     "zone_label": "가운데 아래"
+    }
+   },
+   {
+    "C": 47254.64021700836,
+    "design": "D2",
+    "kind": "own",
+    "label": "꼭지점 S2 · Top (v002)",
+    "load": "G3",
+    "mode": {
+     "bend": 0.9407451811247537,
+     "dent": 0.02590947620668836,
+     "label": "굽힘",
+     "name": "bend",
+     "twist": 0.033345342668557945
+    },
+    "reaction_rel": 2.819117007775622e-13,
+    "rel_C": -0.15056517024986527,
+    "rel_u": -0.19169227095361752,
+    "relation": "self",
+    "skipped": null,
+    "transfer": null,
+    "umax": 12.507216361258251,
+    "umax_at": {
+     "eta": 9.237055564881218e-15,
+     "xi": 0.39999999999999936,
+     "zone": "ZONE_CB",
+     "zone_label": "가운데 아래"
+    }
+   },
+   {
+    "C": 22078.360504368182,
+    "design": "D1",
+    "kind": "same_load",
+    "label": "모서리 S3 · Rear × v001",
+    "load": "G4",
+    "mode": {
+     "bend": 7.670508214279989e-07,
+     "dent": 0.0025408622365142765,
+     "label": "뒤틀림",
+     "name": "twist",
+     "twist": 0.9974583707126642
+    },
+    "reaction_rel": 1.1337532469369283e-13,
+    "rel_C": 0.0,
+    "rel_u": 0.0,
+    "relation": "cross",
+    "skipped": null,
+    "transfer": {
+     "dF_rel": 5.0232768060846096e-17,
+     "dM_rel": 2.598902084507707e-17,
+     "fail_frac": 0.0,
+     "far_frac": 0.0,
+     "placement": "frame",
+     "strategy": "work",
+     "support": "transfer",
+     "warnings": []
+    },
+    "umax": 85.2746967171385,
+    "umax_at": {
+     "eta": 5.5422333389287485e-15,
+     "xi": 1.8947806286936e-16,
+     "zone": "ZONE_LB",
+     "zone_label": "왼쪽 아래"
+    }
+   },
+   {
+    "C": 16376.543617903357,
+    "design": "D2",
+    "kind": "own",
+    "label": "모서리 S3 · Rear × v002",
+    "load": "G4",
+    "mode": {
+     "bend": 3.6629781587025447e-07,
+     "dent": 0.0025734320841947766,
+     "label": "뒤틀림",
+     "name": "twist",
+     "twist": 0.9974262016179894
+    },
+    "reaction_rel": 3.3765250412425716e-13,
+    "rel_C": -0.2582536364209075,
+    "rel_u": -0.287689806812077,
+    "relation": "self",
+    "skipped": null,
+    "transfer": null,
+    "umax": 60.742035692626466,
+    "umax_at": {
+     "eta": 4.47641923528859e-15,
+     "xi": 0.0,
+     "zone": "ZONE_LB",
+     "zone_label": "왼쪽 아래"
+    }
+   }
+  ],
+  "cols": [
+   {
+    "C_worst": 62670.73784839557,
+    "design": "D1",
+    "rel_C_worst": 0.0,
+    "rel_u_worst": 0.0,
+    "umax_worst": 85.2746967171385,
+    "worst_load": "G1",
+    "worst_load_u": "G4"
+   },
+   {
+    "C_worst": 52889.83107804526,
+    "design": "D2",
+    "rel_C_worst": -0.15606816045489902,
+    "rel_u_worst": -0.287689806812077,
+    "umax_worst": 60.742035692626466,
+    "worst_load": "G1",
+    "worst_load_u": "G4"
+   }
+  ],
+  "cut": {
+   "designs": [],
+   "loads": []
+  },
+  "designs": [
+   {
+    "entry_id": "G1",
+    "id": "D1",
+    "is_base": true,
+    "label": "v001",
+    "mesh_sha256": "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
+    "n_nodes": 425,
+    "product": "55X",
+    "topo_sha256": "5d58b80066598a5be2404277e697de61b8c1b3d6afea0bc2193f71ad05c46173",
+    "version": "v001",
+    "versions": [
+     "v001"
+    ]
+   },
+   {
+    "entry_id": "G3",
+    "id": "D2",
+    "is_base": false,
+    "label": "v002",
+    "mesh_sha256": "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0",
+    "n_nodes": 651,
+    "product": "55X",
+    "topo_sha256": "617fec0d217d819eb560ca2b114396e0df72b0722d65d40c1cef49ba45ef9490",
+    "version": "v002",
+    "versions": [
+     "v002"
+    ]
+   }
+  ],
+  "inputs": {
+   "cfg_sha256": "29fc3ac214919780bc2b4948ddd831f8d0d968ec6046fb3991042f0c41980896",
+   "entry_ids": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+   ],
+   "length_unit": "mm",
+   "mesh_sha256": [
+    "067dc7a8999158e43602931aa4f51c8d933451a4188a2bfcd9b3f27803791ae4",
+    "d1d05e1d04d35ed6dc204f72e5fb1afc03682e41117c13b7d025d9620cc763b0"
+   ],
+   "units_label": "Mg mm s"
+  },
+  "loads": [
+   {
+    "cluster": 1,
+    "design": "D1",
+    "drop_class": "Corner",
+    "id": "G1",
+    "label": "꼭지점 S2 · Top (v001)",
+    "scene_key": "free|2|corner||2|top|",
+    "sum_abs_f": 18292.839871802138,
+    "verdict": "PASS"
+   },
+   {
+    "cluster": 0,
+    "design": "D1",
+    "drop_class": "Face",
+    "id": "G2",
+    "label": "면 S5 · Corner",
+    "scene_key": "free|5|face||5|corner|",
+    "sum_abs_f": 28576.079033162438,
+    "verdict": "PASS"
+   },
+   {
+    "cluster": 1,
+    "design": "D2",
+    "drop_class": "Corner",
+    "id": "G3",
+    "label": "꼭지점 S2 · Top (v002)",
+    "scene_key": "free|2|corner||2|top|",
+    "sum_abs_f": 18454.121636070333,
+    "verdict": "PASS"
+   },
+   {
+    "cluster": 0,
+    "design": "D2",
+    "drop_class": "Edge",
+    "id": "G4",
+    "label": "모서리 S3 · Rear",
+    "scene_key": "free|3|edge||3|rear|",
+    "sum_abs_f": 61142.76989200502,
+    "verdict": "PASS"
+   }
+  ],
+  "own": [
+   {
+    "a": "D1",
+    "b": "D2",
+    "cells": [
+     {
+      "C": 62670.73784839557,
+      "design": "D1",
+      "load": "G1",
+      "umax": 14.661835526507796
+     },
+     {
+      "C": 47254.64021700836,
+      "design": "D2",
+      "load": "G3",
+      "umax": 12.507216361258251
+     }
+    ],
+    "label": "꼭지점 S2 · Top",
+    "rel_C": -0.24598557733083837,
+    "rel_u": -0.1469542583092076,
+    "scene_key": "free|2|corner||2|top|"
+   }
+  ],
+  "pairs_design": [
+   {
+    "a": "D1",
+    "b": "D2",
+    "load": "G1",
+    "mac": 0.9982571822540977,
+    "mode_delta": {
+     "bend": 0.016363541685883498,
+     "dent": -0.009524613247159846,
+     "twist": -0.00683892843872376
+    },
+    "umax_shift": 0.024999999999999356,
+    "verdict": {
+     "mode": "same"
+    }
+   },
+   {
+    "a": "D1",
+    "b": "D2",
+    "load": "G2",
+    "mac": 0.9987429828947727,
+    "mode_delta": {
+     "bend": 0.016599652931859277,
+     "dent": -0.00014391463110353594,
+     "twist": -0.01645573830075564
+    },
+    "umax_shift": 1.0825255839133777e-15,
+    "verdict": {
+     "mode": "same"
+    }
+   },
+   {
+    "a": "D1",
+    "b": "D2",
+    "load": "G3",
+    "mac": 0.998019870949269,
+    "mode_delta": {
+     "bend": 0.01868155769286106,
+     "dent": -0.008528664776719125,
+     "twist": -0.010152892916141895
+    },
+    "umax_shift": 0.024999999999999356,
+    "verdict": {
+     "mode": "same"
+    }
+   },
+   {
+    "a": "D1",
+    "b": "D2",
+    "load": "G4",
+    "mac": 0.9999950997687094,
+    "mode_delta": {
+     "bend": -4.0075300555774444e-07,
+     "dent": 3.25698476805001e-05,
+     "twist": -3.216909467473883e-05
+    },
+    "umax_shift": 1.0825255839133777e-15,
+    "verdict": {
+     "mode": "same"
+    }
+   }
+  ],
+  "pairs_load": [
+   {
+    "a": "G1",
+    "b": "G2",
+    "center_a": [
+     0.5178093573311886,
+     0.5056021424048802
+    ],
+    "center_b": [
+     0.5178854086462286,
+     0.5013067296433084
+    ],
+    "cluster_same": false,
+    "conc_a": 0.18151210895362396,
+    "conc_b": 0.17083448931420636,
+    "cos": 0.3633007102044783,
+    "force_ratio": 1.5621455844705447,
+    "mac": 0.1472676572309412,
+    "same_scene": false,
+    "shift": [
+     7.605131503995999e-05,
+     -0.00429541276157186
+    ],
+    "verdict": {
+     "mode": "diff",
+     "pattern": "diff"
+    }
+   },
+   {
+    "a": "G1",
+    "b": "G3",
+    "center_a": [
+     0.5178093573311886,
+     0.5056021424048802
+    ],
+    "center_b": [
+     0.5175356200670547,
+     0.5061067614298204
+    ],
+    "cluster_same": true,
+    "conc_a": 0.18151210895362396,
+    "conc_b": 0.17147010424011638,
+    "cos": 0.9919440202893485,
+    "force_ratio": 1.0088166608027225,
+    "mac": 0.9977008625978726,
+    "same_scene": true,
+    "shift": [
+     -0.00027373726413393307,
+     0.000504619024940145
+    ],
+    "verdict": {
+     "mode": "same",
+     "pattern": "same"
+    }
+   },
+   {
+    "a": "G1",
+    "b": "G4",
+    "center_a": [
+     0.5178093573311886,
+     0.5056021424048802
+    ],
+    "center_b": [
+     0.5175100600753219,
+     0.5017819636155898
+    ],
+    "cluster_same": false,
+    "conc_a": 0.18151210895362396,
+    "conc_b": 0.17299899733533586,
+    "cos": 0.25529203371961795,
+    "force_ratio": 3.3424427437455875,
+    "mac": 0.027835086845250396,
+    "same_scene": false,
+    "shift": [
+     -0.0002992972558667484,
+     -0.003820178789290418
+    ],
+    "verdict": {
+     "mode": "diff",
+     "pattern": "diff"
+    }
+   },
+   {
+    "a": "G2",
+    "b": "G3",
+    "center_a": [
+     0.5178854086462286,
+     0.5013067296433084
+    ],
+    "center_b": [
+     0.5175356200670547,
+     0.5061067614298204
+    ],
+    "cluster_same": false,
+    "conc_a": 0.17083448931420636,
+    "conc_b": 0.17147010424011638,
+    "cos": 0.47479820518765736,
+    "force_ratio": 0.6457891446427759,
+    "mac": 0.1823065662601515,
+    "same_scene": false,
+    "shift": [
+     -0.00034978857917389305,
+     0.004800031786512005
+    ],
+    "verdict": {
+     "mode": "diff",
+     "pattern": "diff"
+    }
+   },
+   {
+    "a": "G2",
+    "b": "G4",
+    "center_a": [
+     0.5178854086462286,
+     0.5013067296433084
+    ],
+    "center_b": [
+     0.5175100600753219,
+     0.5017819636155898
+    ],
+    "cluster_same": true,
+    "conc_a": 0.17083448931420636,
+    "conc_b": 0.17299899733533586,
+    "cos": 0.9932664667450363,
+    "force_ratio": 2.139648683818695,
+    "mac": 0.9496839362805428,
+    "same_scene": false,
+    "shift": [
+     -0.00037534857090670837,
+     0.0004752339722814414
+    ],
+    "verdict": {
+     "mode": "same",
+     "pattern": "same"
+    }
+   },
+   {
+    "a": "G3",
+    "b": "G4",
+    "center_a": [
+     0.5175356200670547,
+     0.5061067614298204
+    ],
+    "center_b": [
+     0.5175100600753219,
+     0.5017819636155898
+    ],
+    "cluster_same": false,
+    "conc_a": 0.17147010424011638,
+    "conc_b": 0.17299899733533586,
+    "cos": 0.3721603474511186,
+    "force_ratio": 3.313231108897411,
+    "mac": 0.04548118083174766,
+    "same_scene": false,
+    "shift": [
+     -2.5559991732815313e-05,
+     -0.004324797814230563
+    ],
+    "verdict": {
+     "mode": "diff",
+     "pattern": "diff"
+    }
+   }
+  ],
+  "reason": null,
+  "rows": [
+   {
+    "best": "D2",
+    "best_u": "D2",
+    "load": "G1",
+    "order": [
+     "D2",
+     "D1"
+    ]
+   },
+   {
+    "best": "D2",
+    "best_u": "D2",
+    "load": "G2",
+    "order": [
+     "D2",
+     "D1"
+    ]
+   },
+   {
+    "best": "D2",
+    "best_u": "D2",
+    "load": "G3",
+    "order": [
+     "D2",
+     "D1"
+    ]
+   },
+   {
+    "best": "D2",
+    "best_u": "D2",
+    "load": "G4",
+    "order": [
+     "D2",
+     "D1"
+    ]
+   }
+  ],
+  "schema": "esl/xcompare/1",
+  "source": "full",
+  "stats": {
+   "n_factorizations": 2,
+   "n_solves": 8
+  },
+  "status": "ok",
+  "summary": {
+   "limit": {
+    "code": "LIMIT_FULL",
+    "id": "S-LIMIT",
+    "level": "muted",
+    "refs": {
+     "cells": [],
+     "pairs": []
+    },
+    "text": "전 노드 등가하중을 같은 크기로 준 선형 정적 비교입니다 — 순위를 보는 용도이며 값 자체는 낙하 결과가 아닙니다. 설계안은 메시(절점·요소 배치)로 구분하므로 두께·재료만 다른 버전은 한 설계안으로 묶입니다."
+   },
+   "sentences": [
+    {
+     "code": "SCOPE",
+     "id": "S-SCOPE",
+     "level": "info",
+     "refs": {
+      "cells": [],
+      "pairs": []
+     },
+     "text": "하중 4개(낙하 씬)를 설계안 2개에 똑같이 주고 비교했습니다. 기준은 v001이고, 강성은 컴플라이언스(작을수록 강함)로 봅니다."
+    },
+    {
+     "code": "BEST",
+     "id": "S-BEST",
+     "level": "good",
+     "refs": {
+      "cells": [
+       [
+        "G1",
+        "D1"
+       ],
+       [
+        "G1",
+        "D2"
+       ]
+      ],
+      "pairs": []
+     },
+     "text": "v002가 가장 유리합니다 — 컴플라이언스가 가장 큰 하중 ‘꼭지점 S2 · Top (v001)’ 기준으로 기준보다 컴플라이언스가 16 % 작고, 모든 하중 중 최대 변위는 29 % 작습니다."
+    },
+    {
+     "code": "OWN_BETTER",
+     "id": "S-OWN",
+     "level": "good",
+     "refs": {
+      "cells": [
+       [
+        "G1",
+        "D1"
+       ],
+       [
+        "G3",
+        "D2"
+       ]
+      ],
+      "pairs": []
+     },
+     "text": "같은 낙하 씬(꼭지점 S2 · Top)의 실제 변형끼리 보면 v002의 최대 변위가 v001보다 15 % 작습니다."
+    },
+    {
+     "code": "WORST_LOAD",
+     "id": "S-WLOAD",
+     "level": "info",
+     "refs": {
+      "cells": [
+       [
+        "G4",
+        "D1"
+       ],
+       [
+        "G1",
+        "D1"
+       ]
+      ],
+      "pairs": []
+     },
+     "text": "최대 변위가 가장 큰 하중은 모서리 S3 · Rear입니다 — 기준 설계안의 최대 변위(85.3 mm)는 왼쪽 아래에서 생기고 변형은 뒤틀림 위주입니다. 컴플라이언스로는 꼭지점 S2 · Top (v001)가 가장 큽니다."
+    },
+    {
+     "code": "PAIR_diff_diff",
+     "id": "S-PAIR",
+     "level": "info",
+     "refs": {
+      "cells": [
+       [
+        "G1",
+        "D1"
+       ],
+       [
+        "G4",
+        "D1"
+       ]
+      ],
+      "pairs": [
+       {
+        "a": "G1",
+        "b": "G4",
+        "kind": "load"
+       }
+      ]
+     },
+     "text": "꼭지점 S2 · Top (v001)와 모서리 S3 · Rear은 하중 패턴이 다르고(cos 0.26) 변형 모드도 다릅니다(MAC 0.03). 모서리 S3 · Rear에서 뒤틀림 성분이 늘어납니다. 하중 패턴이 같은 쌍은 2쌍입니다."
+    },
+    {
+     "code": "GROUPS",
+     "id": "S-GROUP",
+     "level": "info",
+     "refs": {
+      "cells": [],
+      "pairs": []
+     },
+     "text": "하중 패턴은 2개 묶음으로 나뉘고 가장 큰 묶음은 모서리 씬입니다."
+    }
+   ]
+  },
+  "thresholds": {
+   "center_shift_min": 0.05,
+   "conc_cell_frac": 0.1,
+   "conc_delta_min": 0.1,
+   "cos_diff": 0.8,
+   "cos_min": 0.95,
+   "enabled": true,
+   "mac_diff": 0.7,
+   "mac_same": 0.9,
+   "mapping_cons_warn": 0.001,
+   "max_designs": 4,
+   "max_loads": 12,
+   "max_sentences": 8,
+   "mode_delta_min": 0.1,
+   "pair_fields_max": 4,
+   "report_pairs": 6,
+   "sig_pct": 5.0,
+   "size_tol": 0.02,
+   "transfer_far_warn": 0.05
+  },
+  "warnings": []
+ },
+ "npz": {
+  "design_id": "3cc8ebb86217fc6ac73c88ef942250d5fb2d4a8eeddf47bdbea23122a5d3d32f",
+  "grid_F": "96967177de6d679353a8d3d0865894e380582789488eaa4c84d2ba382f6210f4",
+  "grid_u": "e3a6ec41d14654fa081121c40d74945f9b14ab3c5d4e789375878cb94d23e782",
+  "load_id": "064996d435a754399ebb038bf77b7a980c52a93cce97e8de064dca72359ab16b",
+  "outline_D1": "6be21db459e64633b9cdc9be5e980c18f8f9d8aef43656ab806814654b50359c",
+  "outline_D2": "54249b75e12deaa68b7e4f77ca9b06b76b8b57988a327ece869bc045fc3bb4a5"
+ }
+}

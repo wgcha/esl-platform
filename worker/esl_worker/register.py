@@ -435,22 +435,34 @@ def archive_history(cdir: str, job_type: str, job_id: str) -> int:
 
 
 # ---------------------------------------------------------------- 라이브러리 종합분석(P2)
-def _xcompare_summary(xc: dict[str, Any]) -> dict[str, Any]:
+def _xcompare_summary(xc: dict[str, Any], idx: dict[str, Any] | None = None,
+                      eff: dict[str, Any] | None = None) -> dict[str, Any]:
     """AnalysisOut.result.xcompare(계약 esl_library_analysis_v2.md §7.3): {status, n_loads, n_designs, base_design, headline}.
-    headline = 첫 판정 문장 text — 범위 문장(SCOPE·SCOPE_1D) 다음의 첫 문장(없으면 범위 문장). ok 가 아니면 사유 text."""
-    sents = [x for x in ((xc.get("summary") or {}).get("sentences") or []) if isinstance(x, dict) and x.get("text")]
-    verdict = [x for x in sents if not str(x.get("code") or "").startswith("SCOPE")]
-    head = (verdict or sents or [None])[0]
+    headline = 대표 문장 text — 코어 ``narrate.headline``(D-0.25.4-23: 설계안 판정 S-BEST → S-SAME → S-WORSE, 없으면 범위·출처 문장을
+    뺀 첫 문장, 없으면 첫 문장). ok 가 아니면 사유 text.
+    v0.25.4(§8.2): 출처 색인(idx)이 있으면 새 키 2개 source(= effective) · sources[{key, label, status}] 를 더하고, headline 은 effective
+    출처 문서(eff — 전 노드면 xc 그대로)의 대표 문장. 색인이 없으면 새 키 없음(응답 불변)."""
+    from . import core_adapter
+
+    if idx is not None and eff is not None:
+        xc = eff
+    head = core_adapter.xcompare_headline((xc.get("summary") or {}).get("sentences") or [])
     if xc.get("status") != "ok":
         headline = (xc.get("reason") or {}).get("text")
     else:
         headline = head.get("text") if head else None
-    return {"status": xc.get("status"), "n_loads": len(xc.get("loads") or []), "n_designs": len(xc.get("designs") or []),
-            "base_design": xc.get("base_design"), "headline": headline}
+    out = {"status": xc.get("status"), "n_loads": len(xc.get("loads") or []), "n_designs": len(xc.get("designs") or []),
+           "base_design": xc.get("base_design"), "headline": headline}
+    if idx is not None:
+        out["source"] = idx.get("effective")
+        out["sources"] = [{"key": i.get("key"), "label": i.get("label"), "status": i.get("status")}
+                          for i in idx.get("items") or [] if isinstance(i, dict)]
+    return out
 
 
 def _analysis_summary(res: dict[str, Any], opt: dict[str, Any] | None,
-                      xc: dict[str, Any] | None = None) -> dict[str, Any]:
+                      xc: dict[str, Any] | None = None, xidx: dict[str, Any] | None = None,
+                      xeff: dict[str, Any] | None = None) -> dict[str, Any]:
     cases = res.get("cases") or []
     svd = res.get("svd") or {}
     r = int(svd.get("n_modes") or 0)
@@ -484,7 +496,7 @@ def _analysis_summary(res: dict[str, Any], opt: dict[str, Any] | None,
         out["optdeck"] = {k: opt.get(k) for k in ("deck", "files", "objective", "n_subcases", "n_design_elems",
                                                   "n_nondesign_elems", "card_format", "reference_compliance")}
     if xc is not None:                       # v0.25.3: 새 키만 추가(옛 분석 = 키 없음, 기존 키 불변)
-        out["xcompare"] = _xcompare_summary(xc)
+        out["xcompare"] = _xcompare_summary(xc, xidx, xeff)
     return out
 
 
@@ -527,8 +539,23 @@ def register_lib_analyze(conn: Connection, job: dict[str, Any], case: Any, adir:
                 xc = None
         except (OSError, ValueError):
             xc = None
+    xidx, xeff = None, None              # v0.25.4: 출처 색인(xcompare_sources.json) + effective 출처 문서 — 읽기 실패 = 색인 없음처럼(새 키 없음)
+    ip = os.path.join(adir, "xcompare_sources.json")
+    if xc is not None and os.path.isfile(ip):
+        try:
+            xidx = co.read_json(ip)
+            if not isinstance(xidx, dict) or not xidx.get("effective"):
+                xidx = None
+            elif xidx["effective"] == "full":
+                xeff = xc
+            elif re.fullmatch(r"[a-z][a-z0-9_]*", str(xidx["effective"])):
+                xeff = co.read_json(os.path.join(adir, f"xcompare_{xidx['effective']}.json"))
+                if not isinstance(xeff, dict):
+                    xidx, xeff = None, None
+        except (OSError, ValueError):
+            xidx, xeff = None, None
     base = an["dir_rel"]
-    summary = _jsonable(_analysis_summary(res, opt, xc))
+    summary = _jsonable(_analysis_summary(res, opt, xc, xidx, xeff))
     lib_repo.update_analysis(
         conn, an["id"], result=summary, result_rel=f"{base}/analysis.json",
         report_rel=f"{base}/report.html" if os.path.isfile(os.path.join(adir, "report.html")) else None,

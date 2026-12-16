@@ -81,6 +81,15 @@
   cursor: pointer;
   font-size: 0.9rem;
 }
+.xc-toggle button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.xc-toggles {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+}
 .xc-toggle button.on {
   background: var(--accent);
   color: var(--surface);
@@ -262,4 +271,35 @@
 }
 .xc-none {
   margin: 0 0 var(--gap);
+}
+
+/* v0.25.4: 참고 칸 꼬리표(칸 오른쪽 위 작은 글자) · 지그 자료 없는 하중 행 · 출처 일치 꼬리표 1줄 */
+.xc-ref {
+  position: absolute;
+  top: 1px;
+  right: 1.3rem;
+  font-size: 0.62rem;
+  line-height: 1;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+}
+.xc-row-missing > th {
+  opacity: 0.6;
+}
+.xc-src-note {
+  margin: 0 0 0.3rem;
+  padding-left: 0.5rem;
+  border-left: 3px solid var(--line-strong);
+}
+.xc-src-note.ok {
+  border-left-color: var(--ok);
+}
+.xc-src-note.warn {
+  border-left-color: var(--wait);
+}
+.xc-src-note.info {
+  border-left-color: var(--accent);
 }

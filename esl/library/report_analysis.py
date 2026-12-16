@@ -479,8 +479,12 @@ def _deck_section(r) -> str:
 
 
 def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_summary: dict | None = None,
-          info: dict | None = None, xc: dict | None = None) -> str:
+          info: dict | None = None, xc: dict | None = None, xc_sources: dict | None = None) -> str:
     """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다.
+
+    xc_sources(v0.25.4 esl_library_xcompare_jig.md §8.4) = {"index": xcompare_sources.json 색인, "docs": {출처 키: {"doc", "arrays"}}}
+    | None. None = v0.25.3 과 같은 바이트(N1·N2 칸만 예외). 있으면 요약·1장·쌍 그림 = 색인 effective 출처, 나머지 출처 표는 닫힌
+    <details>.
 
     xc(v0.25.3 esl_library_analysis_v2.md §7.5) = {"doc": xcompare.json 문서, "arrays": xcompare.npz 배열 | None} | None.
     None = v0.25.2 와 같은 바이트(V-0253-22). doc.status 가 ok 가 아니면 옛 구성 + 머리 아래 사유 1줄."""
@@ -489,6 +493,10 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
     r = analysis_result
     info = info or {}
     xdoc = (xc or {}).get("doc") if xc is not None else None
+    xarr = (xc or {}).get("arrays")
+    srcx = _xc_src_view(xc_sources)                         # v0.25.4 §8.4: 색인이 있으면 effective 출처 문서로 구성
+    if srcx is not None:
+        xdoc, xarr = srcx["doc"], srcx["arrays"]
     new = xdoc is not None and xdoc.get("status") == "ok"    # v0.25.3 새 구성(§7.5) — 아니면 아래 옛 구성 그대로
     cases = r["cases"]
     nx, ny = r["grid"]["nx"], r["grid"]["ny"]
@@ -719,10 +727,12 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
     elif not new:                                 # 비교 끔·실패: 옛 구성 + 머리 아래 사유 1줄
         body = S[0] + _xc_reason_line(xdoc) + "".join(S[1:])
     else:                                         # 새 구성: 요약 → 행렬 → 쌍 그림 → 상세(옛 절 1~7) → 한계
-        css = CSS + XC_CSS
+        css = CSS + XC_CSS + (XC_CSS_SRC if srcx is not None else "")
         data["xcompare"] = {"status": xdoc.get("status"),
                             "sentences": [x.get("text") for x in (xdoc.get("summary") or {}).get("sentences") or []]}
-        body = (S[0] + _xc_sections(xdoc, (xc or {}).get("arrays"))
+        if srcx is not None:
+            data["xcompare"]["source"] = xdoc.get("source")
+        body = (S[0] + _xc_sections(xdoc, xarr, srcx)
                 + "<details class='detail'><summary>상세 — 하중 분석 숫자(절 1~7)</summary>" + "".join(S[1:])
                 + "</details>" + _xc_limit(xdoc))
     blob = json_text(U.jsonable(data))          # Case 보고서와 같은 이스케이프(</, <!--, <script)
@@ -749,12 +759,38 @@ details.detail{margin:28px 0;border:1px solid var(--line);border-radius:8px;padd
 details.detail>summary{cursor:pointer;font-weight:600;padding:6px 0}
 .pairvals{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin:4px 0}
 """
+# v0.25.4(§7·§8.4): 참고 칸 꼬리표 · 출처 꼬리표 1줄 · 다른 하중 출처 접힘 — 색인이 있는 분석에서만 쓰지만 CSS 는 v0.25.3 바이트 유지를 위해
+# 새 구성 CSS 에 넣지 않고 그때만 덧붙인다(XC_CSS_SRC).
+XC_CSS_SRC = """
+table.xm td.xc .xref{font-size:10px;margin-left:4px;padding:0 3px;border:1px solid currentColor;border-radius:3px}
+.src-tag{margin:6px 0;padding:6px 10px;border-left:4px solid var(--seq);background:var(--panel);border-radius:4px}
+.src-tag.warn{border-left-color:#b7791f}details.src-other{margin:10px 0}details.src-other>summary{cursor:pointer}
+"""
 
 
 def _xc_msgs() -> dict:
     from esl.io import messages as mio
     from esl.library import narrate
     return mio.messages(narrate.MESSAGES_PATH)
+
+
+def _xc_src_view(xs: dict | None) -> dict | None:
+    """xc_sources(§8.4) → {doc, arrays, tag(색인 S-SRC 문장 — 그 문서에 S-SRC 가 없을 때만), others[(이름, 문서)]} | None(색인 없음)."""
+    if not xs or not xs.get("index"):
+        return None
+    idx = xs["index"]
+    docs = xs.get("docs") or {}
+    eff = idx.get("effective")
+    ed = docs.get(eff) or {}
+    if ed.get("doc") is None:
+        return None
+    doc = ed["doc"]
+    sent = idx.get("sentence")
+    has = any(x.get("id") == "S-SRC" for x in (doc.get("summary") or {}).get("sentences") or [])
+    label = {it["key"]: it.get("label") or it["key"] for it in idx.get("items") or []}
+    others = [(label.get(k, k), (docs.get(k) or {}).get("doc")) for k in idx.get("order") or [] if k != eff]
+    others = [(n, d) for n, d in others if d is not None and d.get("status") == "ok"]
+    return {"doc": doc, "arrays": ed.get("arrays"), "tag": None if (has or not sent) else sent, "others": others}
 
 
 def _xc_reason_line(xdoc: dict) -> str:
@@ -792,13 +828,14 @@ def _xc_matrix(xdoc: dict, metric: str) -> str:
     head = "".join(f"<th>{_e(d['label'])}{' (기준)' if d['id'] == base else ''}</th>" for d in designs)
     out = [f"<table class='xm'><thead><tr><th>하중</th>{head}</tr></thead><tbody>"]
 
-    def cell_td(rel, val, star, tip):
+    def cell_td(rel, val, star, tip, ref=False):
         t = 0.5 + max(-0.5, min(0.5, float(rel or 0.0)))
         col = _cm.rgb(cmap, t)
         bg = f"rgb({int(col[0])},{int(col[1])},{int(col[2])})"
         fg = _cm.text_on(col)
+        rt = f"<span class='xref'>{_e(_xc_msgs()['REF_TAG'])}</span>" if ref else ""     # v0.25.4 §7 참고 칸(지그 격자 강제 부여)
         return (f"<td class='xc' style='background:{bg};color:{fg}' title='{_e(tip)}'><div class='p'>"
-                f"{'● ' if star else ''}{_e(_rel_txt(rel))}</div><div class='v'>{_e(_fmt(val, 4))}"
+                f"{'● ' if star else ''}{_e(_rel_txt(rel))}{rt}</div><div class='v'>{_e(_fmt(val, 4))}"
                 f"{(' ' + _e(unit)) if metric != 'C' and unit else ''}</div></td>")
     for L in xdoc.get("loads") or []:
         tag = f" <span class='chip'>패턴 묶음 C{int(L['cluster']) + 1}</span>" if L.get("cluster") is not None else ""
@@ -811,7 +848,7 @@ def _xc_matrix(xdoc: dict, metric: str) -> str:
                 continue
             star = (rows.get(L["id"]) or {}).get(best_k) == d["id"]
             tip = f"{c.get('label') or L['label'] + ' × ' + d['label']} ({c.get('relation')})"
-            tds.append(cell_td(c.get(rk), c.get(vk), star, tip))
+            tds.append(cell_td(c.get(rk), c.get(vk), star, tip, bool((c.get("jig_map") or {}).get("ref"))))
         out.append(f"<tr><td>{_e(L['label'])}{tag} {_verdict(L.get('verdict'))}</td>{''.join(tds)}</tr>")
     wk, rwk = ("C_worst", "rel_C_worst") if metric == "C" else ("umax_worst", "rel_u_worst")
     ft = []
@@ -881,6 +918,9 @@ def _xc_pairs(xdoc: dict, xarr) -> str:
         modes = [((c.get("mode") or {}).get("label") or (c.get("mode") or {}).get("name")) for c in (ca, cb)]   # 코어 낱말(굽힘 …)
         vals.append("모드 " + " | ".join(str(m or "—") for m in modes))
 
+        fu = (xdoc.get("inputs") or {}).get("force_unit")       # v0.25.4 N2: 힘 단위(단위계 → 자원 표), 모르면 단위 없이
+        flab = f"F_n ({fu})" if fu else "F_n"
+
         def lab(c):                   # 칸 라벨 = 코어가 만든 cells[].label(화면 그림 제목과 같은 글자)
             return (cells.get(tuple(c)) or {}).get("label") or f"{llab.get(c[0], c[0])} × {dfr.get(c[1], {}).get('label', c[1])}"
         figs = []
@@ -890,7 +930,7 @@ def _xc_pairs(xdoc: dict, xarr) -> str:
             ol = xarr.get("outline_" + c[1])
             at = cc.get("umax_at") or {}
             figs.append(("하중 " + lab(c), heatmap(F[..., 2], fr, ol, None, "div", vec=F[..., :2], title="하중 F_n + 면내",
-                                                    w=460, legend_label="F_n", vmax=fmax)))
+                                                    w=460, legend_label=flab, vmax=fmax)))
             figs.append(("변형 " + lab(c), heatmap(u, fr, ol, None, "seq", title="변형 ‖u‖(강체 제거)", w=460,
                                                     legend_label="‖u‖", vmax=umx,
                                                     pin=None if at.get("xi") is None else (at["xi"], at["eta"]))))
@@ -901,16 +941,22 @@ def _xc_pairs(xdoc: dict, xarr) -> str:
     return "".join(out) or "<p class='muted'>그릴 쌍 없음</p>"
 
 
-def _xc_sections(xdoc: dict, xarr) -> str:
+def _xc_sections(xdoc: dict, xarr, srcx: dict | None = None) -> str:
     sents = (xdoc.get("summary") or {}).get("sentences") or []
-    out = ["<h2>요약</h2><ul class='sent'>"
+    tag = (srcx or {}).get("tag")
+    out = ["<h2>요약</h2>" + ("" if not tag else f"<p class='src-tag {_e(tag.get('level'))}' data-id='S-SRC'>{_e(tag.get('text'))}</p>")
+           + "<ul class='sent'>"
            + "".join(f"<li class='{_e(x.get('level'))}' data-id='{_e(x.get('id'))}'>{_e(x.get('text'))}</li>"
                      for x in sents) + "</ul>"]
     out.append("<h2>1. 하중 × 설계안 비교</h2><p class='muted small'>칸 = 기준 설계안 대비 % (파랑 = 개선 · 빨강 = 악화), "
                "작은 글자 = 값, ● = 그 하중에서 가장 나은 설계안. 비운 칸은 마우스를 올리면 사유.</p>"
                "<div class='grid2'><div class='card'><h3>강성 — 컴플라이언스 C (작을수록 강함)</h3>"
                + _xc_matrix(xdoc, "C") + "</div><div class='card'><h3>변형 — 평가 영역 최대 변위 umax</h3>"
-               + _xc_matrix(xdoc, "umax") + "</div></div>")
+               + _xc_matrix(xdoc, "umax") + "</div></div>"
+               + "".join(f"<details class='src-other'><summary>다른 하중 출처 — {_e(n)}</summary><div class='grid2'>"
+                         f"<div class='card'><h3>강성 — 컴플라이언스 C</h3>{_xc_matrix(d, 'C')}</div><div class='card'>"
+                         f"<h3>변형 — 평가 영역 최대 변위 umax</h3>{_xc_matrix(d, 'umax')}</div></div></details>"
+                         for n, d in (srcx or {}).get("others") or []))
     out.append("<h2>2. 등가하중 · 변형 모드 비교</h2><p class='muted small'>요약 문장이 가리키는 쌍. 위 = 하중(법선 성분 색 + "
                "면내 화살표), 아래 = 변형(강체 제거 변위 크기, ○ = 최대 변위 위치). 두 칸은 같은 색 범위.</p>"
                + _xc_pairs(xdoc, xarr))

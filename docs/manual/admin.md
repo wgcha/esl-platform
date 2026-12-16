@@ -772,6 +772,27 @@ $env:PGPASSWORD = $null
 - **작업 재시작**: `ESL-Backend`·`ESL-Worker`.
 - 서버는 라이브러리 항목·Case·입력 폴더를 읽기만 한다(비교도 분석 폴더 안에만 쓴다).
 
+---
+
+### 4.14 v0.25.4 업데이트 안내(라이브러리 비교 — 지그 스프링 하중 출처)
+
+**DB migration 없음.** 작업 종류·단계 수 그대로(비교 단계 `lib_xcompare` 안에서 출처를 차례로: 전 노드 → 지그 스프링 → 색인). 현장 확인표 `docs/manual/field_check_v0254.md`. 계약 `docs/contracts/esl_library_xcompare_jig.md`(§17 구현·통합 메모).
+
+- **새 설정 — `library.yaml` `xcompare` 블록 새 키**(없으면 기본값 → **업데이트한 설치본은 새 분석부터 지그 출처가 켜짐**. 같은 이름·값이 `esl/library/settings.py` `XCOMPARE_SRC_DEFAULTS` 와 `config/library.example.yaml` 에 있음):
+  | 키 | 기본 | 뜻 |
+  |---|---|---|
+  | `sources` | `["full", "jig_spring"]` | 계산할 출처(순서 = 표시 순). `full` 필수, `jig_disp` 는 선택(지그 변위 — 분해가 다시 2배), 그 밖 = `CONFIG_INVALID`. `["full"]` = v0.25.3 동작 |
+  | `default_source` | `jig_spring` | 화면·보고서·대표 문장이 먼저 보여 줄 출처(그 출처 자료가 없으면 다음 출처) |
+  | `jig.max_factorizations` | 12 | 지그 출처 1개의 분해 수 상한(설계안 × 원천 묶음) — 넘친 칸은 비우고 요약 문장으로 알림(임시값 — E-0254-6) |
+- **그대로 받는 값**: 지그 경계(`rank.jig` 의 `normal_kink_deg`·`aux321_dup_deg`·`aux_reaction_warn`)와 격자 지그(`rank.jig_grid` 블록 전부 — `cell_mm`·`tie_force` 등)는 강성 평가 스터디 설정을 분석 생성 때 작업 params `xcompare_env.jig`·`jig_grid` 로 고정한다(`xcompare` 블록에 복제하지 않음).
+- **지그 자료 = Case 폴더 읽기**: 각 하중 항목의 원 Case `04_esl` 지그 스프링 결과(`jig_spring.npz`·진단 json)를 읽는다(쓰지 않음). Case 를 지웠거나 지그 없이 ③ 을 다시 계산했으면 그 하중은 지그 행렬에서 빈다.
+- **시간·메모리**: 지그 출처 = 설계안 × 원천 묶음마다 분해 1회 + 칸마다 풀이 1회(차례로 — 메모리 최고는 전 노드 단계 이하). 시험 환경 3만 노드 · 설계안 2 · 하중 12 = 전 노드 57 s + 지그 46 s, RSS 최고 2.94 GB. 22만 노드 = 현장 E-0254-6. 진행 문구 "출처 i/n · 설계안 j/D".
+- **실패 격리**: 지그 출처가 실패·건너뜀이어도 전 노드 비교(`xcompare.json`)는 먼저 저장되어 그대로이고 분석은 성공한다(색인에 출처 상태·사유). 비교 단계 전체를 건너뛰거나 실패 문서를 쓸 때는 그 분석 폴더 바로 안의 이전 `xcompare_<키>.*`·`xcompare_sources.json` 만 치운다.
+- **새 파일**: 분석 폴더 `xcompare_jig_spring.json`·`.npz`(지그 출처 문서) · `xcompare_sources.json`(출처 색인). `xcompare.json`·`.npz` 는 이름·내용 그대로(`inputs.force_unit` 키만 더함). 분석 zip "csv" 에 `xcompare_*.json`·`xcompare_sources.json`, "raw" 에 `xcompare_*.npz`.
+- **새 API**: `GET …/xcompare?source=<키>`·`…/xcompare/fields?source=<키>`(없음 = 전 노드 — 지금 응답 그대로, 모르는·꺼진 키 422 `XC_SOURCE_UNAVAILABLE`, 파일 없음 404 `XC_NOT_AVAILABLE`), `GET …/xcompare/sources`(색인 — 없으면 404), `result.xcompare.source`·`sources`(색인이 있는 분석만).
+- **자원**: `resources/lib_summary_messages.json` 에 새 문구(`SRC_*`·`LIMIT_JIG_*`·`TRUST_JIG_MAP`·`BEST_REF`·`CUT_JIG_BUDGET`·`WARN_JIG_*`·`REASON_XC_JIG_*`·조사 표 `josa_latin`·힘 단위 표 `force_units`) — 업데이트 스크립트가 같이 바꾼다.
+- **작업 재시작**: `ESL-Backend`·`ESL-Worker`.
+
 ## 10. 환경 점검
 
 관리 화면의 환경 점검이 아직 없으므로 두 가지로 확인한다. 설치·업데이트 스크립트는 시작 뒤 자동으로 표를 출력한다.

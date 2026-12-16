@@ -190,12 +190,23 @@ def test_lib_xcompare_child_success_path(tmp_path, monkeypatch):
                     "entries": [{"id": "e1", "dir": "/x/e1", "overlay": None}], "target": None,
                     "options": {"base_design": "e1"}, "analysis_id": "a1", "xcompare_env": {"solver": {"x": 1}}}}
     out = core_adapter.run_library_stage(spec, lambda m: None)
-    assert out["status"] == "ok" and out["files"] == ["xcompare.json", "xcompare.npz"]
+    # v0.25.4: 전 노드 파일 2개가 먼저, 그 뒤 출처 문서·색인(기본 설정 sources = full + jig_spring — 가짜 항목이라 지그는 건너뜀 문서)
+    assert out["status"] == "ok" and out["files"][:2] == ["xcompare.json", "xcompare.npz"]
+    assert all(f.startswith("xcompare_") for f in out["files"][2:]) and "xcompare_sources.json" in out["files"]
     assert seen["env"]["solver"] == {"x": 1} and seen["env"]["units_label"] == "mm"
     dflt = cli.xcompare_env()
     assert seen["env"]["memory_margin"] == dflt["memory_margin"] and seen["env"]["mode"] == dflt["mode"]   # params 에 없는 키 = 코어 기본
     assert seen["opts"]["base_design"] == "e1" and seen["opts"]["source"] == "full" and seen["opts"]["grid"] == {"nx": 6, "ny": 4}
     assert seen["opts"]["thresholds"]["sig_pct"] == 7.0 and "cos_min" in seen["opts"]["thresholds"]    # 설정 + convergence.cos_min
+    # v0.25.4 §8.1: 출처 2개 = "출처 i/n · 설계안 j/D"(전 노드 1/2 → 지그 2/2 — 마지막 문구 = 지그 출처 시작)
+    assert prog.read_text(encoding="utf-8").startswith("50|출처 2/2")
+    # 출처 = 전 노드뿐(["full"]) = v0.25.3 그대로: 파일 2개 · 문구 "설계안 j/D"
+    for n in os.listdir(out_dir):
+        os.remove(out_dir / n)
+    spec["lib"]["cfg"] = {"xcompare": {"sig_pct": 7.0, "sources": ["full"]}}
+    out = core_adapter.run_library_stage(spec, lambda m: None)
+    assert out["status"] == "ok" and out["files"] == ["xcompare.json", "xcompare.npz"]
+    assert sorted(os.listdir(out_dir)) == ["xcompare.json", "xcompare.npz"]
     assert prog.read_text(encoding="utf-8") == "50|설계안 1/2"
     assert json.loads((out_dir / "xcompare.json").read_text(encoding="utf-8"))["status"] == "ok"
     assert (out_dir / "xcompare.npz").is_file()

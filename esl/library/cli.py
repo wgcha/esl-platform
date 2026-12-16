@@ -303,12 +303,30 @@ def cmd_report(a, echo) -> str:
     out = w.fresh_file(os.path.join(d, "report.html"), d)
     xl = xcm.load(d)                              # v0.25.3: xcompare.json 이 있으면 새 구성(없으면 옛 구성 그대로)
     ra.write(res, out, arrays, opt, {"analysis_id": res.get("analysis_id"), "filters": res.get("filters")},
-             xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]})
+             xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]}, xc_sources=sources_view(d))
     echo(f"[report] {out}")
     return out
 
 
+def sources_view(out_dir: str) -> dict | None:
+    """보고서 xc_sources(v0.25.4 §8.4) = {"index": 색인, "docs": {키: {"doc", "arrays"}}} — 색인이 없으면 None(v0.25.3 구성)."""
+    from esl.library import xcompare as xcm
+    idx = xcm.load_sources(out_dir)
+    if idx is None:
+        return None
+    docs = {}
+    for it in idx.get("items") or []:
+        x = xcm.load(out_dir, it["key"])
+        if x is not None:
+            docs[it["key"]] = {"doc": x[0], "arrays": x[1]}
+    return {"index": idx, "docs": docs}
+
+
 # ---------------------------------------------------------------- v0.25.3 종합분석 v2 단계 (§7.2)
+# v0.25.4 §9.1: env jig = 스터디 rank.jig 중 지그 경계 배치에 쓰는 값만(복제 금지 — 스터디 설정을 그대로 받음)
+XC_ENV_JIG_KEYS = ("normal_kink_deg", "aux321_dup_deg", "aux_reaction_warn")
+
+
 def xcompare_env(doe_cfg: dict | None = None, opt_cfg: dict | None = None) -> dict:
     """강성 스터디 설정에서 비교 단계 env(§8.1 '그대로 받는 값') — 스터디 스냅샷과 같은 키: 솔버(opt solver)·
     solve.reaction_warn·rank.eval_region·eval_free_edge_mm·eval_boxes·load_transfer·opt_run.mode·배치 판정(fixed_transfer·
@@ -321,6 +339,8 @@ def xcompare_env(doe_cfg: dict | None = None, opt_cfg: dict | None = None) -> di
     oc = copy.deepcopy(opt_cfg) if opt_cfg else copy.deepcopy(OD)
     rk = dc.get("rank") or DD["rank"]
     ft = ((dc.get("select") or DD["select"]).get("step_graph") or DD["select"]["step_graph"]).get("fixed_transfer") or {}
+    rj = {**DD["rank"]["jig"], **(rk.get("jig") or {})}
+    jg = {**copy.deepcopy(DD["rank"]["jig_grid"]), **copy.deepcopy(rk.get("jig_grid") or {})}
     return {"solver": oc.get("solver") or OD["solver"],
             "reaction_warn": float((dc.get("solve") or DD["solve"])["reaction_warn"]),
             "eval_region": {"mode": rk.get("eval_region", "part"), "free_edge_mm": float(rk.get("eval_free_edge_mm", 10.0)),
@@ -329,7 +349,10 @@ def xcompare_env(doe_cfg: dict | None = None, opt_cfg: dict | None = None) -> di
             "mode": oc.get("mode") or OD["mode"],
             "frame": {**{k: ft.get(k) for k in ("frame_min_holes", "frame_match_mm", "frame_resid_mm")},
                       "hole_min_perimeter_mm": (oc.get("keepout") or OD["keepout"]).get("hole_min_perimeter_mm")},
-            "memory_margin": (dc.get("run") or DD["run"]).get("memory_margin")}
+            "memory_margin": (dc.get("run") or DD["run"]).get("memory_margin"),
+            # v0.25.4 §9.1: 지그 출처 env — 스터디 rank.jig 의 경계 3값 · rank.jig_grid 블록 전부(새 스냅샷과 같은 채움 = 강제 부여 켬)
+            "jig": {k: rj[k] for k in XC_ENV_JIG_KEYS},
+            "jig_grid": jg}
 
 
 def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res: dict, cfg: dict, env: dict,
@@ -348,8 +371,13 @@ def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res
         echo("[xcompare] 끔 — skipped")
         return doc
     try:
+        n_src = len(st.xcompare_sources(cfg)["sources"])
+    except Exception:  # noqa: BLE001 — 출처 설정 오류는 출처 단계가 문서로 남긴다(여기선 진행 문구만)
+        n_src = 1
+    env_full = env if n_src < 2 else {**env, "progress": _src_progress(env.get("progress"), 1, n_src)}
+    try:
         doc, arrays = xcm.run(entries, target, {"base_design": base_design, "source": "full", "thresholds": th,
-                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env)
+                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env_full)
     except Exception as exc:  # noqa: BLE001 — 비교 실패는 분석을 막지 않는다(D-0.25.3-15)
         code = exc.code if isinstance(exc, EslError) else "XC_FAILED"
         text = f"{msgs.get('REASON_XC_FAILED', 'XC_FAILED')}: " + (
@@ -361,7 +389,69 @@ def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res
     files = xcm.save(doc, arrays, out_dir, writer)
     echo(f"[xcompare] 하중 {len(doc['loads'])} × 설계안 {len(doc['designs'])}, 분해 {doc['stats']['n_factorizations']}·"
          f"풀이 {doc['stats']['n_solves']}, {doc['stats']['seconds']:.1f} s → {', '.join(files)}")
+    try:
+        xcompare_sources_stage(out_dir, writer, entries, target, analysis_res, cfg, env, doc, base_design=base_design,
+                               echo=echo)
+    except Exception as exc:  # noqa: BLE001 — 지그 출처 단계 전체 예외도 분석·전 노드 문서를 바꾸지 않는다(§5)
+        echo(f"[xcompare] 출처 단계 실패(전 노드 비교는 그대로) — "
+             + (f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}"))
     return doc
+
+
+def _src_progress(put, i: int, n: int):
+    """§8.1 진행 문구 "출처 i/n · 설계안 j/D — 이름"(출처가 2개 이상일 때만 — 전 노드만 = v0.25.3 문구 "설계안 j/D" 그대로)."""
+    if put is None:
+        return None
+    return lambda s: put(f"출처 {i}/{n} · {s}")
+
+
+def xcompare_sources_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res: dict, cfg: dict, env: dict,
+                           full_doc: dict, base_design: str | None = None, echo=print) -> dict | None:
+    """v0.25.4 §8.1: 전 노드 문서를 저장한 뒤 설정 순 지그 출처 → 색인(``xcompare_sources.json``). 출처마다 예외·건너뜀은 그
+    출처 문서(failed·skipped)로만 — 전 노드 문서·분석은 바뀌지 않는다(§5). 출처 설정이 전 노드뿐이면 아무 파일도 쓰지 않음(None).
+    반환 = 색인."""
+    from esl.library import xcompare as xcm
+
+    sc = st.xcompare_sources(cfg)
+    order = [sc["default_source"]] + [k for k in sc["sources"] if k != sc["default_source"]]
+    if len(sc["sources"]) < 2:
+        return None
+    t0 = xcm._now()
+    msgs = xcm._messages()
+    th = st.xcompare_thresholds(cfg)
+    progress = env.get("progress") or (lambda _s: None)
+    docs = {xcm.FULL_SOURCE: full_doc}
+    jig_keys = [k for k in sc["sources"] if k != xcm.FULL_SOURCE]
+    arrs: dict = {}
+    for i, key in enumerate(jig_keys):
+        if full_doc.get("status") != "ok":                  # 전 노드 비교가 없으면 지그도 없음(같은 행·열을 씀)
+            docs[key] = xcm.empty_doc("skipped", "XC_JIG_NO_SOURCE", msgs.get("REASON_XC_JIG_NO_SOURCE"), thresholds=th,
+                                      entry_ids=[e.entry_id for e in entries], source=key)
+            arrs[key] = None
+            continue
+        progress(f"출처 {i + 2}/{len(sc['sources'])} — {msgs.get('SRC_' + key, key)}")
+        try:
+            docs[key], arrs[key] = xcm.run_source(key, full_doc, entries, target,
+                                                  {"base_design": base_design, "thresholds": th, "analysis": analysis_res,
+                                                   "grid": (analysis_res or {}).get("grid"), "jig": sc["jig"]},
+                                                  {**env, "progress": _src_progress(progress, i + 2, len(sc["sources"]))})
+        except Exception as exc:  # noqa: BLE001 — 지그 출처 실패는 분석도 전 노드 비교도 막지 않는다(§5·D-0.25.4-18)
+            text = f"{msgs.get('REASON_XC_JIG_FAILED', 'XC_JIG_FAILED')}: " + (
+                f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}")
+            docs[key] = xcm.empty_doc("failed", "XC_JIG_FAILED", text, thresholds=th,
+                                      entry_ids=[e.entry_id for e in entries], source=key)
+            arrs[key] = None
+            echo(f"[xcompare] 출처 {key} 실패(분석·전 노드 비교는 그대로) — {text}")
+    idx = xcm.finish_sources(docs, order, sc["default_source"], msgs, th)     # 기본 출처·일치 판정·S-SRC(지그 문서 문장 다시 만듦)
+    for key in jig_keys:
+        xcm.save(docs[key], arrs[key], out_dir, writer, source=key)
+    nfac = sum(int((d.get("stats") or {}).get("n_factorizations") or 0) for d in docs.values())
+    idx["stats"] = {"seconds": round(xcm._now() - t0 + float((full_doc.get("stats") or {}).get("seconds") or 0.0), 3),
+                    "n_factorizations": nfac}
+    xcm.save_sources(idx, out_dir, writer)
+    echo("[xcompare] 출처 " + ", ".join(f"{x['key']} {x['status']}" for x in idx["items"]) + f" · 기본 {idx['effective']}"
+         + f" → {xcm.SOURCES_JSON}")
+    return idx
 
 
 def cmd_xcompare(a, echo) -> dict:

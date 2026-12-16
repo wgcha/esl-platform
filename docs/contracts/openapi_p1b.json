@@ -19438,6 +19438,18 @@
             ],
             "title": "Source"
           },
+          "source_compare": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Compare"
+          },
           "stats": {
             "additionalProperties": true,
             "title": "Stats",
@@ -19544,6 +19556,160 @@
         "title": "XcompareSentence",
         "type": "object"
       },
+      "XcompareSourceItem": {
+        "additionalProperties": true,
+        "description": "색인 items[] — 코어 ``xcompare.finish_sources`` 가 늘 채운다(npz 만 status ≠ ok 일 때 null — 배열 없음).",
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "n_cells_ok": {
+            "title": "N Cells Ok",
+            "type": "integer"
+          },
+          "n_cells_ref": {
+            "title": "N Cells Ref",
+            "type": "integer"
+          },
+          "n_loads": {
+            "title": "N Loads",
+            "type": "integer"
+          },
+          "n_loads_ok": {
+            "title": "N Loads Ok",
+            "type": "integer"
+          },
+          "npz": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Npz"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XcompareReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "short": {
+            "title": "Short",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "skipped",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "short",
+          "status",
+          "file",
+          "n_loads",
+          "n_loads_ok",
+          "n_cells_ok",
+          "n_cells_ref"
+        ],
+        "title": "XcompareSourceItem",
+        "type": "object"
+      },
+      "XcompareSourcesOut": {
+        "additionalProperties": true,
+        "description": "GET …/xcompare/sources = xcompare_sources.json 그대로(esl/xcompare_sources/1, 계약 §6.1).",
+        "properties": {
+          "agree": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Agree",
+            "type": "array"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "default": {
+            "title": "Default",
+            "type": "string"
+          },
+          "effective": {
+            "title": "Effective",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/XcompareSourceItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Order",
+            "type": "array"
+          },
+          "schema": {
+            "title": "Schema",
+            "type": "string"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XcompareSentence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "additionalProperties": true,
+            "title": "Stats",
+            "type": "object"
+          }
+        },
+        "required": [
+          "schema",
+          "default",
+          "effective"
+        ],
+        "title": "XcompareSourcesOut",
+        "type": "object"
+      },
       "XcompareSummary": {
         "additionalProperties": true,
         "properties": {
@@ -19572,7 +19738,7 @@
   },
   "info": {
     "title": "ESL Platform API",
-    "version": "0.25.3"
+    "version": "0.25.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -24574,7 +24740,7 @@
     },
     "/esl/api/library/analyses/{aid}/xcompare": {
       "get": {
-        "description": "v0.25.3 하중 × 설계안 비교 결과(xcompare.json 그대로). 없음 404 XC_NOT_AVAILABLE, 프로젝트 조회 권한 없음 403.",
+        "description": "하중 × 설계안 비교 결과(xcompare.json 그대로, source 로 출처 문서). 없음 404 XC_NOT_AVAILABLE, 모르는 출처 422\nXC_SOURCE_UNAVAILABLE, 프로젝트 조회 권한 없음 403.",
         "operationId": "analysis_xcompare_esl_api_library_analyses__aid__xcompare_get",
         "parameters": [
           {
@@ -24584,6 +24750,26 @@
             "schema": {
               "title": "Aid",
               "type": "string"
+            }
+          },
+          {
+            "description": "v0.25.4 하중 출처 키(없음 = 전 노드 xcompare.json)",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "v0.25.4 하중 출처 키(없음 = 전 노드 xcompare.json)",
+              "title": "Source"
             }
           }
         ],
@@ -24641,6 +24827,26 @@
               "title": "Cells",
               "type": "string"
             }
+          },
+          {
+            "description": "v0.25.4 하중 출처 키",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "v0.25.4 하중 출처 키",
+              "title": "Source"
+            }
           }
         ],
         "responses": {
@@ -24666,6 +24872,49 @@
           }
         },
         "summary": "Analysis Xcompare Fields",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/esl/api/library/analyses/{aid}/xcompare/sources": {
+      "get": {
+        "description": "v0.25.4 하중 출처 색인(xcompare_sources.json 그대로). 없음(옛·전 노드만 분석) 404 XC_NOT_AVAILABLE.",
+        "operationId": "analysis_xcompare_sources_esl_api_library_analyses__aid__xcompare_sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "title": "Aid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XcompareSourcesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analysis Xcompare Sources",
         "tags": [
           "library"
         ]
