@@ -411,3 +411,59 @@ def test_v26_report_sources(w1, tmp_path):
     ra.write(res, out2, arr, None, {"analysis_id": "T"}, xc={"doc": full, "arrays": None})
     h2 = open(out2, encoding="utf-8").read()
     assert "src-other" not in h2 and "xref" not in h2
+
+
+def test_v5_cross_equals_study_grid(tmp_path, monkeypatch):
+    """V-0254-5 ★(합성 Case): cross 칸 = 같은 입력의 강성 스터디 ④(격자 지그 · 강제 부여) run/designs/d001/jig_grid.json 행
+    C_mix·E·umax_ev 와 상대 1e-9(같은 jig_grid.run_group). "같은 입력" = 같은 배치 — 스터디 ④ 계획 배치(prep/jig_grid.json placement)를
+    비교 배치로 준다(라이브러리 기본 auto 배치는 frame 판정이라 강체 배치 잔차만큼 1e-8 수준으로 다름 — 계약 §17 메모)."""
+    import synth_jig_grid as G
+    root = str(tmp_path)
+    doe, out, A = G.cmp_world(root, rank=G.rank_snap(grid=True, force=True))
+    G.run_cmp(doe, out)
+    rows = {e["entry_id"]: e for e in
+            U.read_json(os.path.join(out, "run", "designs", "d001", "jig_grid.json"))["methods"]["jig_spring"]["entries"]}
+    pl = U.read_json(os.path.join(out, "prep", "jig_grid.json"))["placement"]
+    es = []
+    for k in range(2):
+        e = xj.entry(f"E{k}", A, k, None, case=False, scene=k + 1)
+        e.meta["source"] = {"case_dir": os.path.join(root, "cases", f"c{k}")}
+        es.append(e)
+    t = xj.entry("ES1", G.plate(**dict(G.SHAPES_DEFAULT)["d001"]), 0, None, case=False, version="v002")
+    monkeypatch.setattr(xc._Ctx, "placement", lambda self, *a: dict(pl))
+    env = xj.env()
+    o = {"thresholds": None, "base_design": "E0"}
+    full, _ = xc.run(es, t, o, env)
+    jd, _ = xc.run_source("jig_spring", full, es, t, o, env)
+    ds = _did(jd, "ES1")
+    n = 0
+    for c in jd["cells"]:
+        if c["design"] != ds:
+            continue
+        r = rows[c["load"]]
+        assert c["relation"] == "cross" and c["jig"]["via"] == "grid"
+        for a, b in ((c["jig"]["C_mix"], r["C_mix"]), (c["jig"]["E"], r["E"]), (c["umax"], r["umax_ev"])):
+            assert abs(a - b) <= 1e-9 * abs(b), (c["load"], a, b)
+        n += 1
+    assert n == 2
+
+
+def test_v13_all_true_jig_doc_cap():
+    """V-0254-13: 조건 전부 참인 지그 문서(S-SRC · S-SRCMISS 포함) → 8문장 + 한계, 순서 = 규칙 표 순서(S-SCOPE · S-MEM · S-SRC ·
+    S-SRCMISS · …), 한계 = LIMIT_JIG_SPRING(+ 격자 칸 있으면 ADD_LIMIT_GRID)."""
+    from test_narrate import all_true_doc
+    doc = all_true_doc()
+    doc["source"] = "jig_spring"
+    doc["source_compare"] = {"a": "jig_spring", "b": "full", "verdict": "diff", "best_a": "D2", "best_b": "D1", "rows_n": 1,
+                             "rows_flip": [{"load": "L1", "best_a": "D2", "best_b": "D1"}]}
+    doc["loads"][-1]["jig"] = {"status": "missing", "code": "JIG_NOT_FOUND", "reason": "x"}
+    doc["cells"][0]["jig"] = {"via": "grid"}
+    cfg = {**TH, "length_unit": "mm", "limit_code": "LIMIT_JIG_SPRING", "full_source": "full"}
+    r = narrate.build(doc, MSG, cfg)
+    got = [s["id"] for s in r["sentences"]]
+    assert len(got) == 8 and got[:4] == ["S-SCOPE", "S-MEM", "S-SRC", "S-SRCMISS"]
+    order = [x["id"] for x in narrate.RULES]
+    assert got == sorted(got, key=order.index)
+    s_src = r["sentences"][2]
+    assert s_src["code"] == "SRC_DIFF" and s_src["level"] == "warn" and "하중 1개" in s_src["text"]
+    assert r["limit"]["code"] == "LIMIT_JIG_SPRING" and r["limit"]["text"].endswith(MSG["ADD_LIMIT_GRID"].strip())

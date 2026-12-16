@@ -85,7 +85,7 @@ def test_v0254_fixture_matches_schema():
             assert set(xcompare.CELL_JIG_KEYS) <= set(c["jig"]) and c["jig"]["via"] in xcompare.CELL_JIG_VIA
         if c.get("jig_map"):
             assert set(xcompare.JIG_MAP_KEYS) <= set(c["jig_map"])
-    assert any(c.get("jig_map", {}).get("ref") for c in j["cells"])
+    assert any(c.get("jig_map") for c in j["cells"]) and any((c.get("jig") or {}).get("via") == "case" for c in j["cells"])
     assert any((c.get("skipped") or {}).get("code") == "XC_JIG_NO_SOURCE" for c in j["cells"])
     ids = [s["id"] for s in j["summary"]["sentences"]]
     assert "S-SRC" in ids and "S-SRCMISS" in ids
@@ -99,5 +99,7 @@ def test_v0254_fixture_matches_schema():
     assert idx["sentence"] == s_src                                   # 같은 글자 한 곳(§6.3)
     arr = U.load_npz(os.path.join(FIX, "xcompare_jig_spring.npz"))
     assert set(xcompare.NPZ_KEYS) <= set(arr)
+    jf = U.read_json(os.path.join(FIX, "xcompare_jig_spring_fields.json"))
+    assert len(jf["cells"]) == sum(1 for c in j["cells"] if not c.get("skipped"))
     full = U.read_json(os.path.join(FIX, "xcompare.json"))
     assert "source_compare" not in full

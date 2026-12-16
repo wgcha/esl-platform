@@ -1,11 +1,13 @@
 """§7.1 예시 fixture 를 실제 코어 산출물로 다시 만든다(B1·F1 시험용 — 하중 3 × 설계안 2, 시각 고정).
 
-    PYTHONPATH=.:packages/beadgraph/src python tests/library/fixtures/xcompare/make_fixture.py [--mock] [--jig-shell]
+    PYTHONPATH=.:packages/beadgraph/src python tests/library/fixtures/xcompare/make_fixture.py [--mock] [--full] [--jig-shell]
 
-- xcompare.json · xcompare.npz · fields_example.json · xcompare_fields.json(모든 칸 fields) — v0.25.3 그대로.
-- v0.25.4(esl_library_xcompare_jig.md §6.1·§13 접점 1): xcompare_jig_spring.json · xcompare_jig_spring.npz · xcompare_sources.json
-  (전 노드 + 지그 스프링 + 색인). ``--jig-shell`` = 접점 껍데기(C1 첫 커밋 — 전 노드 문서에서 키 꼴만 만든 자리 값, 숫자는 뜻 없음:
-  하중 1개는 지그 자료 없음 행, cross 칸 1개는 참고 칸). 통합 때 실제 코어 산출물(xcompare.run_source)로 교체.
+- xcompare.json · xcompare.npz · fields_example.json · xcompare_fields.json(모든 칸 fields) — v0.25.3 바이트 그대로 둔다(``--full`` 일
+  때만 다시 씀 — 새 코드는 inputs.force_unit 키가 생김. 통합 때 함께).
+- v0.25.4(esl_library_xcompare_jig.md §6.1·§13 접점 1): xcompare_jig_spring.json · xcompare_jig_spring.npz · xcompare_sources.json ·
+  xcompare_jig_spring_fields.json(지그 출처 모든 칸 fields) = **실제 코어 산출물**(xcompare.run_source · finish_sources) — 같은 세계의
+  하중에 가짜 Case 지그 폴더(실제 Case 와 같은 순수 함수 tests/doe/synth_jig_grid.case_jig)를 붙임: 하중 A·B 는 지그 스프링 있음,
+  하중 C(v002) 는 Case 없음(지그 행 비움 · S-SRCMISS). ``--jig-shell`` = 첫 커밋 껍데기(키 꼴만 — 기록용).
 - ``--mock`` 일 때만 프런트 목(frontend/src/mock/fixtures/)에 같은 바이트로 복사(F1 소유 — 프런트 시험 V-0253-30 이 두 곳 바이트 같음 확인).
 """
 import copy
@@ -25,7 +27,8 @@ from esl.library import settings as st  # noqa: E402
 from esl.library import xcompare as xc  # noqa: E402
 
 CREATED = "2026-12-15T00:00:00Z"
-MOCK_FILES = ("xcompare.json", "xcompare_fields.json", "xcompare_jig_spring.json", "xcompare_sources.json")
+MOCK_FILES = ("xcompare.json", "xcompare_fields.json", "xcompare_jig_spring.json", "xcompare_sources.json",
+              "xcompare_jig_spring_fields.json")
 
 
 def _world():
@@ -34,6 +37,32 @@ def _world():
           xs.entry("E20261202C", "v002", 2, ("A", "B", 0.15), 0.95, nx=30, ny=20, thk=2.8, orient="146")]
     res, _ = an.run(es, None, {"n_representative": 2})
     return es, res
+
+
+def _with_cases(es, root):
+    """하중 A·B 에 가짜 Case 지그 폴더(root/cases/<eid>/04_esl — u_rel·jig_spring npz/json)를 붙인다(C 는 없음). 메타 source.case_dir 만
+    바뀜(문서에는 경로를 적지 않음 — §4.3)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), "doe"))
+    import synth_jig_grid as G
+    out = []
+    for e in es:
+        e = copy.copy(e)
+        e.meta = copy.deepcopy(e.meta)
+        if e.entry_id != "E20261202C":
+            r = e.raw
+            X = np.asarray(r["x0"], dtype=float)
+            lo, hi = X.min(0), X.max(0)
+            pts = [(lo[0] + f * (hi[0] - lo[0]), lo[2] + g * (hi[2] - lo[2])) for f in (0.15, 0.5, 0.85) for g in (0.2, 0.8)]
+            J = np.unique(np.concatenate([np.flatnonzero(np.hypot(X[:, 0] - x, X[:, 2] - z) <= 13.0) for x, z in pts]))
+            nid = np.asarray(r["node_id"], dtype=np.int64)
+            sup = [(int(np.searchsorted(nid, n)), str(d)) for n, d in zip(r["support_node_id"].tolist(),
+                                                                           r["support_dof"].tolist())]
+            mesh = {k: r[k] for k in ("node_id", "x0", "conn", "elem_type", "thickness", "E", "nu")}
+            cd = os.path.join(root, "cases", e.entry_id)
+            G.write_case(cd, mesh, r["u_rel"], G.case_jig(mesh, r["u_rel"], r["f"], methods=("spring",), J=J, sup=sup))
+            e.meta["source"] = {"case_dir": cd}
+        out.append(e)
+    return out
 
 
 def jig_shell(doc: dict, arr: dict) -> tuple[dict, dict]:
@@ -89,11 +118,12 @@ def jig_shell(doc: dict, arr: dict) -> tuple[dict, dict]:
 
 
 def main(argv):
+    import tempfile
     es, res = _world()
     doc, arr = xc.run(es, None, {"thresholds": None, "analysis": res}, xs.env())
     doc["created_at"] = CREATED
     doc["stats"]["seconds"] = 212.4
-    if "--jig-shell" not in argv:                       # 전 노드 fixture 는 v0.25.3 바이트를 지금 바꾸지 않음(통합 때 함께)
+    if "--full" in argv:                                # 전 노드 fixture 는 v0.25.3 바이트를 지금 바꾸지 않음(통합 때 함께)
         U.write_json(os.path.join(HERE, "xcompare.json"), doc)
         xc._save_npz(os.path.join(HERE, "xcompare.npz"), arr)
         first = doc["cells"][0]
@@ -102,16 +132,27 @@ def main(argv):
                      xc.fields(doc, arr, [(first["load"], first["design"]), (other["load"], other["design"])]))
         allc = [(c["load"], c["design"]) for c in doc["cells"] if not c.get("skipped")]
         U.write_json(os.path.join(HERE, "xcompare_fields.json"), xc.fields(doc, arr, allc, max_cells=len(allc)))
-    jd, ja = jig_shell(doc, arr)
     th = st.xcompare_thresholds({})
     sc = st.xcompare_sources({})
     order = [sc["default_source"]] + [k for k in sc["sources"] if k != sc["default_source"]]
+    if "--jig-shell" in argv:
+        jd, ja = jig_shell(doc, arr)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            esj = _with_cases(es, tmp)
+            env = xs.env()
+            env["solver"] = {"drill_factor": 1.0e-4, "backend": "superlu"}
+            jd, ja = xc.run_source("jig_spring", doc, esj, None, {"thresholds": None, "analysis": res}, env)
     idx = xc.finish_sources({"full": copy.deepcopy(doc), "jig_spring": jd}, order, sc["default_source"], xc._messages(), th)
     jd["created_at"] = idx["created_at"] = CREATED
-    idx["stats"] = {"seconds": 401.7, "n_factorizations": 6}
+    jd["stats"]["seconds"] = 188.9
+    idx["stats"] = {"seconds": 401.7, "n_factorizations": int(doc["stats"]["n_factorizations"])
+                    + int(jd["stats"]["n_factorizations"])}
     U.write_json(os.path.join(HERE, "xcompare_jig_spring.json"), jd)
     xc._save_npz(os.path.join(HERE, "xcompare_jig_spring.npz"), ja)
     U.write_json(os.path.join(HERE, "xcompare_sources.json"), idx)
+    allj = [(c["load"], c["design"]) for c in jd["cells"] if not c.get("skipped")]
+    U.write_json(os.path.join(HERE, "xcompare_jig_spring_fields.json"), xc.fields(jd, ja, allj, max_cells=len(allj)))
     if "--mock" in argv:
         mock = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE)))), "frontend", "src",
                             "mock", "fixtures")

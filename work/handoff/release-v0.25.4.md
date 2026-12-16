@@ -7,9 +7,10 @@
 | 단계 | 상태 | 커밋 |
 |---|---|---|
 | 1. 접점 껍데기 5개 + fixture(자리 값) | 완료 | 444a10f9 |
-| 2. esl/doe/jig_grid.py 꺼내기 + d3cc5d9f 지문 골든 | 진행 전 | |
-| 3. 지그 출처 칸 계산(run_source) · 출처별 파일 · 색인 | 진행 전 | |
-| 4. 문장 S-SRC·SRC_FALLBACK · N1 josa_latin · N2 force_units · 보고서 | 문구·판정 함수 먼저 들어감(444a10f9) | |
+| 2. esl/doe/jig_grid.py 꺼내기 + d3cc5d9f 지문 골든(tests/doe/golden_v0254_c1 — 4세계, 새 코드 바이트 같음) | 완료 | 770c2d69 |
+| 3. 지그 출처 칸 계산(run_source) · 출처별 파일 · 색인(finish_sources) | 완료 | 770c2d69·95e87b4e |
+| 4. 문장 S-SRC·SRC_FALLBACK · N1 josa_latin · N2 force_units · 보고서 xc_sources | 완료 | 95e87b4e |
+| 5. fixture = 실제 코어 산출물(xcompare_jig_spring.json/.npz·_fields.json·xcompare_sources.json) · 실측 | 진행 | (이 커밋) |
 
 ## 메모
 
@@ -19,3 +20,19 @@
   `make_fixture.py --mock` 일 때만 frontend/src/mock/fixtures 에 복사(F1 소유).
 - 색인 문장 규칙: 기본 ≠ 실제 → `SRC_FALLBACK`, 아니면 (실제 a, 주 b — a 가 지그면 full, full 이면 첫 ok 지그) 판정. 둘 다 "비슷" 이면
   새 코드 `SRC_AGREE_SAME`(계약 §6.3 표에 없는 문구 — 같음 판정인데 유리한 설계안이 없는 경우).
+
+## 구현 사실(계약과 다르게·더한 점 — 메인이 계약 §17 에 옮길 것)
+
+- `jig_grid.run_group(..., tie_dofs=, cell_mm=, raws=)` 인수 추가, `values` 는 목록 또는 "하중 전달 뒤 부르는 함수"(스터디 전달 캐시
+  순서 그대로 — 바이트 불변), `merge(results, cfg, srcs, keep_u=, recon=)`(d000 재현 recon 은 stages 가 묶음마다 만들어 넘김).
+- 지그 출처 문서 `stats` 에 `n_budget_cut` 더함. 모든 하중 자료 없음 = 문서 `status: skipped`(XC_JIG_NO_SOURCE), arrays 없음.
+- 같은 판정인데 둘 다 "비슷" = 새 문구 `SRC_AGREE_SAME`. S-TRUST 우선 = TRUST_VERDICT → TRUST_JIG_MAP → TRUST_TRANSFER.
+  S-CUT 우선 = CUT_LOADS → CUT_DESIGNS → CUT_JIG_BUDGET → SKIP_SIZE.
+- 하중 자료 없음 사유 코드 = `find` 사유 코드 그대로(npz 없고 json 만 = JIG_NO_DATA, Case 없음 = JIG_NOT_FOUND, Case 진단 code,
+  sp_k 불일치 = JIG_SPRING_MISMATCH). 문구 = REASON_JIG_NOT_FOUND | REASON_JIG_OTHER.
+- V-0254-5(cross = 스터디 ④): 같은 배치를 주면 상대차 0.0(완전 같음). 라이브러리 기본 auto 배치(frame 판정)는 스터디 ④ 계획
+  배치(global)와 달라 1e-8 수준 차 — 시험은 스터디 배치를 비교 배치로 줌.
+- V-0254-4(topo = 스터디 같은 메시 지그)는 스터디가 자기 d000 맞춤 하중을 쓰므로(Case 지그 아님) 값이 같을 수 없음 → 같은 호출
+  (`jig_bc.factorize(sm_d, BC 노드 ID 이동)`·`respond`) 구조로만 확인(V-1 이 그 함수 = Case 재현임을 실제 파이프라인으로 확인).
+- 보고서: 참고 칸 꼬리표·출처 꼬리표·다른 출처 접힘 CSS 는 색인 있을 때만 덧붙임(XC_CSS_SRC — v0.25.3 바이트 유지).
+- `cli.sources_view(out_dir)` — 보고서·워커가 쓸 xc_sources 묶음 만들기.

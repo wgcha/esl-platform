@@ -19,7 +19,7 @@
    "n_loads": 3,
    "n_loads_ok": 2,
    "n_cells_ok": 4,
-   "n_cells_ref": 1
+   "n_cells_ref": 0
   },
   {
    "key": "full",
@@ -58,6 +58,6 @@
  },
  "stats": {
   "seconds": 401.7,
-  "n_factorizations": 6
+  "n_factorizations": 4
  }
 }
