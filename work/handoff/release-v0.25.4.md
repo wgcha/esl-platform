@@ -10,7 +10,7 @@
 | 2. esl/doe/jig_grid.py 꺼내기 + d3cc5d9f 지문 골든(tests/doe/golden_v0254_c1 — 4세계, 새 코드 바이트 같음) | 완료 | 770c2d69 |
 | 3. 지그 출처 칸 계산(run_source) · 출처별 파일 · 색인(finish_sources) | 완료 | 770c2d69·95e87b4e |
 | 4. 문장 S-SRC·SRC_FALLBACK · N1 josa_latin · N2 force_units · 보고서 xc_sources | 완료 | 95e87b4e |
-| 5. fixture = 실제 코어 산출물(xcompare_jig_spring.json/.npz·_fields.json·xcompare_sources.json) · 실측 | 진행 | (이 커밋) |
+| 5. fixture = 실제 코어 산출물(xcompare_jig_spring.json/.npz·_fields.json·xcompare_sources.json) · 실측 | 완료 | 38ef0826 + 마지막 |
 
 ## 메모
 
@@ -36,3 +36,23 @@
   (`jig_bc.factorize(sm_d, BC 노드 ID 이동)`·`respond`) 구조로만 확인(V-1 이 그 함수 = Case 재현임을 실제 파이프라인으로 확인).
 - 보고서: 참고 칸 꼬리표·출처 꼬리표·다른 출처 접힘 CSS 는 색인 있을 때만 덧붙임(XC_CSS_SRC — v0.25.3 바이트 유지).
 - `cli.sources_view(out_dir)` — 보고서·워커가 쓸 xc_sources 묶음 만들기.
+
+## 실측(C1 — 계약 §9.2 추정 대비)
+
+3만 노드(A 30 351 · B 29 156) · 설계안 2 · 하중 12 · 원천 묶음 2, backend auto, 2코어:
+전 노드 57.4 s(분해 2 · 풀이 24 · RSS 최고 2.94 GB) / 지그 스프링 45.7 s(분해 4 = D·G · 풀이 24 · RSS 최고 2.47 GB) → 합 1.8배
+(추정 2.5~3배보다 작음 — 지그 분해는 D·G = 4, 격자 준비가 추정보다 쌈). 메모리 피크 지그 ≤ 전 노드.
+
+## 시험(마지막 실행)
+
+- tests/library + tests/report + 스터디 지그 격자 골든(v0254 4세계 · v0252 · jig_grid_golden·e2e·stages·plan·view3d_src·view) +
+  tests/mech grid_map·grid_force + opt/test_load_source + test_view3d_src: 412 passed.
+- tests/doe test_v0252_c·test_v0252_int·test_view3d_scene: 50 passed.
+- 새 시험: test_xcompare_jig_real.py(★ 실제 파이프라인 5) · test_xcompare_jig_core.py(20) · test_xcompare_jig_n1n2.py(25) ·
+  test_xcompare_contract.py v0254 2 · tests/doe/test_v0254_jig_grid_golden.py(4).
+
+## 미해결 · 메인 확인
+
+- 전 노드 fixture `xcompare.json` 은 v0.25.3 바이트 그대로(새 코드로 다시 만들면 inputs.force_unit 추가) — 통합 때 `make_fixture.py --full --mock`.
+- 프런트 목 복사는 `--mock`(F1 소유 폴더).
+- V-0254-4 는 위 "구현 사실" 대로 스터디 같은 메시 지그와 값 대조 불가(구조 대조).
