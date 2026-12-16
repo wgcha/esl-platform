@@ -600,6 +600,9 @@ xcompare_sources.json
 - **V-0254-35**(★): 워커 자식 프로세스(`esl_worker.child.run_core` → `run_library_stage` → `cli.xcompare_stage`)로 make_fixture 세계를
   실제 항목 폴더에서 돌린 결과 = 코어 fixture = 프런트 목 바이트(`make_fixture.py --full --mock`). 차이는 `created_at`·`stats.seconds`·
   `inputs.cfg_sha256` 뿐(해시 = env 전체 — 워커 env 는 코어 기본 위에 params 를 덮으므로 스터디 키가 더 들어감, 값은 같은 기본).
+- 통합 시험(2026-12-16, release/v0.25.4): core 2195 passed · 192 skipped(허용 실패 3 = `test_large_model_cad_share` ·
+  `test_v0160_bytes_skip_policy[h8]`·`[h5open]`) · backend 1384 · worker 457 · 6 skipped · vitest 1082(86 파일) · `check:api` · `tsc` 통과.
+  시간 의존 실패 0.
 
 ### 17.3 통합 결정 (D-0.25.4-23~29)
 
