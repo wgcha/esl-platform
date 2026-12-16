@@ -1187,6 +1187,11 @@ def run_source(key: str, full_doc: dict, entries, target, opts: dict | None, env
         found.pop(eid, None)
         ljig[eid] = _jig_missing("JIG_SPRING_MISMATCH", why, key, msgs)
     gid = {eid: gi for gi, gr in enumerate(groups) for eid in gr["eids"]}
+    if not found:                                             # 모든 하중이 지그 자료 없음 → 문서 skipped(§5)
+        first = next(iter(ljig.values()), {})
+        return empty_doc("skipped", "XC_JIG_NO_SOURCE", f"{msgs['REASON_XC_JIG_NO_SOURCE']}: {first.get('reason') or ''}"
+                         .rstrip(": "), thresholds=th, entry_ids=[e.entry_id for e in entries], base_design=base,
+                         source=key), None
     for L in lrecs:
         L["jig"] = ljig[L["id"]]
         if L["id"] in found:
@@ -1315,7 +1320,7 @@ def _ev_mask_of(ctx, m):
 def _jig_missing(code: str, detail: str, key: str, msgs: dict) -> dict:
     src = msgs.get(f"SRC_{key}", key)
     text = narrate.fill(msgs, "REASON_JIG_NOT_FOUND", src=src) if code.endswith("_NOT_FOUND") else \
-        narrate.fill(msgs, "REASON_JIG_OTHER", src=src, code=code)
+        narrate.fill(msgs, "REASON_JIG_OTHER", src=src, why=code)
     return {"status": "missing", "code": code, "reason": text, "fit_mac": None, "recon_mac": None, "umax_err": None,
             "warnings": [], "npz_sha256": None}
 

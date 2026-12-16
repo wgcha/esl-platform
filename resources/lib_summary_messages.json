@@ -126,7 +126,7 @@
   "REASON_XC_JIG_BUDGET": "지그 분해 수 상한(jig.max_factorizations)을 넘어 풀지 않음",
   "REASON_XC_NOT_AVAILABLE": "이 출처 결과가 없음",
   "REASON_JIG_NOT_FOUND": "이 하중의 Case 에 {src} 결과가 없습니다 — Case ③ ESL 을 다시 계산하면 생깁니다.",
-  "REASON_JIG_OTHER": "이 하중의 Case {src} 결과를 쓸 수 없습니다({code}).",
+  "REASON_JIG_OTHER": "이 하중의 Case {src} 결과를 쓸 수 없습니다({why}).",
   "WARN_REACTION_RESIDUAL": "{cell}: 지지 반력 잔차가 큽니다(상대 {v}) — 이 칸은 조심해서 보세요.",
   "WARN_MAPPING_CONSERVATION": "{load}: 분석 격자로 옮긴 하중의 보존 오차가 큽니다(상대 {v}).",
   "WARN_XC_DISP_FAILED": "{design}: 변위를 기준 설계안 노드로 옮기지 못해 변형 모양 비교(MAC)를 뺐습니다.",

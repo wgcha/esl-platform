@@ -69,7 +69,7 @@ SLOTS = {
     "WARN_JIG_GRID_LOAD_RESID": ("cell", "dF", "dM"), "WARN_JIG_GRID_AREA_RATIO": ("cell", "lo", "hi"),
     "WARN_JIG_GRID_FRAME_SHIFT": ("cell", "mm"), "WARN_JIG_GRID_OUTSIDE": ("cell", "n"),
     "WARN_JIG_AUX_REACTION": ("cell", "v"), "WARN_JIG_FIT_POOR": ("load",), "WARN_JIG_LOAD_CANCEL": ("load",),
-    "REASON_JIG_NOT_FOUND": ("src",), "REASON_JIG_OTHER": ("src", "code"),
+    "REASON_JIG_NOT_FOUND": ("src",), "REASON_JIG_OTHER": ("src", "why"),
 }
 # 변형 비교를 뺀 까닭(PAIR_*_none 의 {why}) — 기준 설계안 칸의 skipped 코드별, 없으면 PAIR_WHY_OTHER
 PAIR_WHY_CODES = ("XC_SIZE_MISMATCH", "XC_MEMORY")

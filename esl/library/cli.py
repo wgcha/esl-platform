@@ -303,9 +303,23 @@ def cmd_report(a, echo) -> str:
     out = w.fresh_file(os.path.join(d, "report.html"), d)
     xl = xcm.load(d)                              # v0.25.3: xcompare.json 이 있으면 새 구성(없으면 옛 구성 그대로)
     ra.write(res, out, arrays, opt, {"analysis_id": res.get("analysis_id"), "filters": res.get("filters")},
-             xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]})
+             xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]}, xc_sources=sources_view(d))
     echo(f"[report] {out}")
     return out
+
+
+def sources_view(out_dir: str) -> dict | None:
+    """보고서 xc_sources(v0.25.4 §8.4) = {"index": 색인, "docs": {키: {"doc", "arrays"}}} — 색인이 없으면 None(v0.25.3 구성)."""
+    from esl.library import xcompare as xcm
+    idx = xcm.load_sources(out_dir)
+    if idx is None:
+        return None
+    docs = {}
+    for it in idx.get("items") or []:
+        x = xcm.load(out_dir, it["key"])
+        if x is not None:
+            docs[it["key"]] = {"doc": x[0], "arrays": x[1]}
+    return {"index": idx, "docs": docs}
 
 
 # ---------------------------------------------------------------- v0.25.3 종합분석 v2 단계 (§7.2)
