@@ -8,6 +8,7 @@
            [--optdeck-cases all|representative|representative+worst] [--max-cases N]
   optdeck  --root R --analysis AID [--reference-compliance none|solve]
   report   --root R --analysis AID
+  xcompare --root R --analysis AID [--base-design EID] [--off]   (v0.25.3 종합분석 v2 단계 — 분석 → 덱 → 비교 → 보고서)
   compare  --root R --model M [--base-version V] [--new-version V] [--filter k=v ...] [--id CID] [--coarsen half]
            [--cos-min C] [--n-representative N]
 
@@ -85,6 +86,11 @@ def build_parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("report", help="HTML 보고서")
     common(rp, cfg=False)
     rp.add_argument("--analysis", required=True)
+    x = sub.add_parser("xcompare", help="종합분석 v2: 하중 × 설계안 비교·등가하중·변형 모드 비교·자연어 요약")
+    common(x)
+    x.add_argument("--analysis", required=True)
+    x.add_argument("--base-design", default=None, help="기준 설계안(항목 ID, 기본 = 대상 → 버전 첫째)")
+    x.add_argument("--off", action="store_true", help="비교 끔(status skipped 문서만)")
     c = sub.add_parser("compare", help="설계 버전 비교(ESLSO 수렴 판정)")
     common(c)
     c.add_argument("--model", required=True, help="제품명(model)")
@@ -287,19 +293,93 @@ def cmd_compare(a, echo) -> dict:
 
 
 def cmd_report(a, echo) -> str:
+    from esl.library import xcompare as xcm
+
     root = os.path.abspath(a.root)
     d, res, arrays = _load_analysis(root, a.analysis)
     op = os.path.join(d, "opt", "optdeck.json")
     opt = U.read_json(op) if os.path.isfile(op) else None
     w = U.Writer(root)
     out = w.fresh_file(os.path.join(d, "report.html"), d)
-    ra.write(res, out, arrays, opt, {"analysis_id": res.get("analysis_id"), "filters": res.get("filters")})
+    xl = xcm.load(d)                              # v0.25.3: xcompare.json 이 있으면 새 구성(없으면 옛 구성 그대로)
+    ra.write(res, out, arrays, opt, {"analysis_id": res.get("analysis_id"), "filters": res.get("filters")},
+             xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]})
     echo(f"[report] {out}")
     return out
 
 
+# ---------------------------------------------------------------- v0.25.3 종합분석 v2 단계 (§7.2)
+def xcompare_env(doe_cfg: dict | None = None, opt_cfg: dict | None = None) -> dict:
+    """강성 스터디 설정에서 비교 단계 env(§8.1 '그대로 받는 값') — 스터디 스냅샷과 같은 키: 솔버(opt solver)·
+    solve.reaction_warn·rank.eval_region·eval_free_edge_mm·eval_boxes·load_transfer·opt_run.mode·배치 판정(fixed_transfer·
+    keepout.hole_min_perimeter_mm)·run.memory_margin. 인수 없으면 코어 기본값(esl.doe·esl.opt DEFAULTS)."""
+    import copy
+
+    from esl.doe import DEFAULTS as DD
+    from esl.opt import DEFAULTS as OD
+    dc = copy.deepcopy(doe_cfg) if doe_cfg else copy.deepcopy(DD)
+    oc = copy.deepcopy(opt_cfg) if opt_cfg else copy.deepcopy(OD)
+    rk = dc.get("rank") or DD["rank"]
+    ft = ((dc.get("select") or DD["select"]).get("step_graph") or DD["select"]["step_graph"]).get("fixed_transfer") or {}
+    return {"solver": oc.get("solver") or OD["solver"],
+            "reaction_warn": float((dc.get("solve") or DD["solve"])["reaction_warn"]),
+            "eval_region": {"mode": rk.get("eval_region", "part"), "free_edge_mm": float(rk.get("eval_free_edge_mm", 10.0)),
+                            "boxes": list(rk.get("eval_boxes") or [])},
+            "load_transfer": dc.get("load_transfer") or DD["load_transfer"],
+            "mode": oc.get("mode") or OD["mode"],
+            "frame": {**{k: ft.get(k) for k in ("frame_min_holes", "frame_match_mm", "frame_resid_mm")},
+                      "hole_min_perimeter_mm": (oc.get("keepout") or OD["keepout"]).get("hole_min_perimeter_mm")},
+            "memory_margin": (dc.get("run") or DD["run"]).get("memory_margin")}
+
+
+def xcompare_stage(out_dir: str, writer: U.Writer, entries, target, analysis_res: dict, cfg: dict, env: dict,
+                   base_design: str | None = None, enabled: bool | None = None, echo=print) -> dict:
+    """비교 단계 1회(§7.2): 끔 = skipped, 예외 = failed 문서를 쓰고 **분석은 실패시키지 않는다**(예외를 밖으로 내지 않음 —
+    파일 쓰기 실패만 예외). 반환 = 저장한 문서."""
+    from esl.library import xcompare as xcm
+
+    msgs = xcm._messages()
+    th = st.xcompare_thresholds(cfg)
+    ids = [e.entry_id for e in entries]
+    on = th["enabled"] if enabled is None else bool(enabled)
+    if not on:
+        doc = xcm.empty_doc("skipped", "XC_DISABLED", msgs.get("REASON_XC_DISABLED"), thresholds=th, entry_ids=ids)
+        xcm.save(doc, None, out_dir, writer)
+        echo("[xcompare] 끔 — skipped")
+        return doc
+    try:
+        doc, arrays = xcm.run(entries, target, {"base_design": base_design, "source": "full", "thresholds": th,
+                                                "analysis": analysis_res, "grid": (analysis_res or {}).get("grid")}, env)
+    except Exception as exc:  # noqa: BLE001 — 비교 실패는 분석을 막지 않는다(D-0.25.3-15)
+        code = exc.code if isinstance(exc, EslError) else "XC_FAILED"
+        text = f"{msgs.get('REASON_XC_FAILED', 'XC_FAILED')}: " + (
+            f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}")
+        doc = xcm.empty_doc("failed", code if code in xcm.REASONS else "XC_FAILED", text, thresholds=th, entry_ids=ids)
+        xcm.save(doc, None, out_dir, writer)
+        echo(f"[xcompare] 실패(분석은 성공) — {text}")
+        return doc
+    files = xcm.save(doc, arrays, out_dir, writer)
+    echo(f"[xcompare] 하중 {len(doc['loads'])} × 설계안 {len(doc['designs'])}, 분해 {doc['stats']['n_factorizations']}·"
+         f"풀이 {doc['stats']['n_solves']}, {doc['stats']['seconds']:.1f} s → {', '.join(files)}")
+    return doc
+
+
+def cmd_xcompare(a, echo) -> dict:
+    cfg = st.load(a.config)
+    root = os.path.abspath(a.root)
+    d, res, _ = _load_analysis(root, a.analysis)
+    ids = [c["entry_id"] for c in res["cases"]]
+    entries = [sto.load_entry(root, i, raw=False) for i in ids]
+    tid = (res.get("target") or {}).get("entry_id")
+    target = sto.load_entry(root, tid, raw=False) if tid else None
+    env = xcompare_env()
+    env["raw_of"] = lambda eid: sto.load_entry(root, eid, raw=True).raw
+    return xcompare_stage(d, U.Writer(root), entries, target, res, cfg, env, a.base_design,
+                          enabled=False if a.off else None, echo=echo)
+
+
 _CMDS = {"register": cmd_register, "retire": None, "list": cmd_list, "analyze": cmd_analyze,
-         "optdeck": cmd_optdeck, "report": cmd_report, "compare": cmd_compare}
+         "optdeck": cmd_optdeck, "report": cmd_report, "compare": cmd_compare, "xcompare": cmd_xcompare}
 
 
 def main(argv: list[str] | None = None, echo=print) -> int:

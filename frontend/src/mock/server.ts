@@ -5,7 +5,7 @@ import { sceneBin } from "./scenemock";
 import type {
   AnalysisCreate, AnalysisFilters, AnalysisOut, ComparisonCreate, ComparisonOut, DispLayer, EntryOut, FieldLayer, SectionAxis,
   ArtifactOut, CaseLibraryOut, CaseOut, ConfigIssue, EslRunOut, ExportTarget, JobOut, JobState, JobType, Me, Metric, RunAllOut, StageState, StepKey, StepStatus, SupportAuto, SupportProblem,
-  SupportSetOut, ValidationOut, View3dSourceRow, View3dSourcesOut, EntrySourceRow, LoadGrade,
+  SupportSetOut, ValidationOut, View3dSourceRow, View3dSourcesOut, EntrySourceRow, LoadGrade, XcompareOut,
 } from "../api/types";
 import type { ExportBatchItem, ExportBatchOut, ExportBatchState, ExportBatchSummary, ExportOptions } from "../api/library";
 import {
@@ -15,6 +15,7 @@ import {
 } from "./data";
 import { makeStrainRef, enrichValidation, envelopeCsv, makeAnalysisFiles, makeAnalysisResult, makeComparisonResult, makeEntries, makeField, makeFieldSummary, makeSection, reportHtml } from "./p2data";
 import { makeDispField } from "./dispdata";
+import { makeXcBrief, makeXcFields, makeXcompare } from "./xcmock";
 import { entryStatus, isPassing, statusOf } from "../components/VerdictStatus";
 import { modelVersions, pairEntries, prevVersion } from "../pages/library/common";
 import { MOCK_VERSION, P3Mock } from "./p3mock";
@@ -219,6 +220,16 @@ export class MockServer {
     },
   });
 
+  /** v0.25.3 시연: 새·기존 분석에 하중 × 설계안 비교(result.xcompare)를 붙인다 — 끄면 이전 분석 꼴(기존 시험 불변) */
+  xcompareOn = false;
+  /** 시험용: 비교 문서를 바꿔 끼움(없으면 코어 fixture 그대로) */
+  xcDoc: XcompareOut | null = null;
+  demoXcompare(doc?: XcompareOut) {
+    this.xcompareOn = true;
+    if (doc) this.xcDoc = doc;
+    for (const a of this.analyses) if (a.result) a.result.xcompare = makeXcBrief(this.xcDoc ?? undefined);
+  }
+
   constructor(opts: { user?: MockUserKey } = {}) {
     this.user = opts.user ?? "power";
     this.seed();
@@ -371,6 +382,8 @@ export class MockServer {
     const target = this.entries.find((e) => e.id === a.target_entry_id) ?? null;
     a.status = "SUCCEEDED";
     a.result = makeAnalysisResult(hit, target, a.options.n_representative ?? 5, !!a.options.worst_case, a.options.objective ?? "minmax", a.options.optdeck_cases ?? "all");
+    // v0.25.3: 새 분석은 비교 단계 요약을 가진다(options.xcompare === false = 건너뜀 → 키 없음 = 옛 분석 꼴)
+    if (this.xcompareOn && a.options.xcompare !== false) a.result.xcompare = makeXcBrief();
     a.result_rel = `${a.dir_rel}/analysis.json`;
     a.report_rel = `${a.dir_rel}/report.html`;
     a.optdeck_rel = target ? `${a.dir_rel}/opt` : null;
@@ -1072,6 +1085,18 @@ export class MockServer {
       a.job_id = j.id;
       this.analyses.push(a);
       return { status: 201, body: this.analysisOut(a) };
+    }
+    if ((r = path.match(/^\/library\/analyses\/([^/]+)\/xcompare(\/fields)?$/)) && method === "GET") {
+      const a = this.analyses.find((x) => x.id === r![1]);
+      if (!a) return err(404, "ANALYSIS_NOT_FOUND", "분석을 찾을 수 없습니다");
+      if (!a.result?.xcompare) return err(404, "XC_NOT_AVAILABLE", "이 분석에는 하중 × 설계안 비교가 없습니다");
+      const doc = this.xcDoc ?? makeXcompare();
+      if (!r[2]) return { status: 200, body: doc };
+      const keys = (query.get("cells") ?? "").split(",").filter(Boolean);
+      if (keys.length > 4) return err(422, "INVALID_PARAMS", "cells 는 4개까지입니다");
+      const bad = keys.filter((k) => !doc.cells.some((c) => `${c.load}:${c.design}` === k && !c.skipped));
+      if (!keys.length || bad.length) return err(404, "XC_NOT_AVAILABLE", `없는 칸: ${bad.join(", ")}`);
+      return { status: 200, body: makeXcFields(doc, keys) };
     }
     if ((r = path.match(/^\/library\/analyses\/([^/]+)(\/report|\/files|\/download)?$/)) && method === "GET") {
       const a = this.analyses.find((x) => x.id === r![1]);

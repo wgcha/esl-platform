@@ -258,3 +258,49 @@ def _screenshots(html, tmp_path):
         assert info == {"external_requests": [], "page_errors": []}
         for suf in ("_top.png", "_envelope.png"):
             assert os.path.getsize(os.path.join(out_dir, f"report_{theme}{suf}")) > 10_000
+
+
+def test_v0253_xcompare_cli_stage(lib, analyzed):
+    """v0.25.3 종합분석 v2 단계(CLI): 실제 등록 항목(50″·60″ 메시 3개씩) → 설계안 상한 4 · 인치 다른 칸 비움 · 보고서 새 구성."""
+    root, d = lib["root"], analyzed["dir"]
+    before = {n: open(os.path.join(d, n), "rb").read() for n in ("analysis.json", "envelope.csv", "representatives.csv")}
+    rc, txt = _lib("xcompare", "--root", root, "--config", LCFG, "--analysis", "AE2E")
+    assert rc == 0, txt
+    doc = json.load(open(os.path.join(d, "xcompare.json"), encoding="utf-8"))
+    assert doc["status"] == "ok", doc.get("reason")
+    assert len(doc["designs"]) == 4 and len(doc["cut"]["designs"]) == 2
+    assert doc["designs"][[x["is_base"] for x in doc["designs"]].index(True)]["entry_id"] == lib["ids"][0]
+    rels = {c["relation"] for c in doc["cells"]}
+    assert "self" in rels and "size" in rels
+    assert all(c["skipped"]["code"] == "XC_SIZE_MISMATCH" for c in doc["cells"] if c["relation"] == "size")
+    for n, b in before.items():
+        assert open(os.path.join(d, n), "rb").read() == b
+    for s in doc["summary"]["sentences"]:
+        for eid in lib["ids"]:
+            assert eid not in s["text"]
+    rc, txt = _lib("report", "--root", root, "--analysis", "AE2E")
+    assert rc == 0, txt
+    html = open(os.path.join(d, "report.html"), encoding="utf-8").read()
+    assert "<h2>요약</h2>" in html and "<details class='detail'>" in html
+    assert not re.search(r"https?:|//[a-z0-9]|\bsrc\s*=|@import|url\(", html, re.I)
+
+
+def test_v43_length_unit_real_pipeline(lib, analyzed):
+    """V-0253-43(Verifier Major 2): 실제 파이프라인 항목(코어 run → register — model.units_label = rad /BEGIN 단위계 "질량 길이
+    시간")으로 비교 → 변위 단위 = 그 단위계의 길이만. 요약 문장·보고서 umax 표 어디에도 단위계 문자열이 길이 단위로 들어가지 않음."""
+    root, d = lib["root"], analyzed["dir"]
+    rc, txt = _lib("xcompare", "--root", root, "--config", LCFG, "--analysis", "AE2E")
+    assert rc == 0, txt
+    doc = json.load(open(os.path.join(d, "xcompare.json"), encoding="utf-8"))
+    ul = store.load_entry(root, lib["ids"][0]).meta["model"]["units_label"]
+    assert len(ul.split()) == 3 and ul == doc["inputs"]["units_label"]          # 실제 /BEGIN 꼴(합성 "mm" 아님)
+    assert doc["inputs"]["length_unit"] == ul.split()[1] == "mm"
+    wl = next(s["text"] for s in doc["summary"]["sentences"] if s["id"] == "S-WLOAD")
+    assert re.search(r"최대 변위\(\d[\d.]* mm\)는", wl) and ul not in wl, wl
+    for s in doc["summary"]["sentences"]:
+        assert ul not in s["text"], s["text"]
+    rc, txt = _lib("report", "--root", root, "--analysis", "AE2E")
+    assert rc == 0, txt
+    html = open(os.path.join(d, "report.html"), encoding="utf-8").read()
+    sec = html[html.index("<h2>1. 하중 × 설계안 비교</h2>"):html.index("<h2>2. 등가하중")]
+    assert " mm</div>" in sec and ul not in sec

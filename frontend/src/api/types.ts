@@ -1310,6 +1310,10 @@ export interface AnalysisOptions {
   target_inch?: number | null;
   /** 없으면 서버 설정 optdeck.cases(기본 all) */
   optdeck_cases?: OptdeckCases | null;
+  /** v0.25.3 §7.3: 기준 설계안(분석 항목·대상 ID, ≤ 64). 없음 = 자동 */
+  base_design?: string | null;
+  /** v0.25.3 §7.3: 없으면 서버 설정 xcompare.enabled */
+  xcompare?: boolean | null;
 }
 
 export interface AnalysisCreate {
@@ -1380,6 +1384,260 @@ export interface AnalysisResult {
   } | null;
   /** §12.1 덱 하중 구성(이전 분석에는 없음) */
   deck?: DeckSummary | null;
+  /** v0.25.3 §7.3: 하중 × 설계안 비교 요약(옛 분석 = 키 없음) */
+  xcompare?: XcompareBrief | null;
+}
+
+// ---------------------------------------------------------------- v0.25.3 종합분석 v2 (계약 esl_library_analysis_v2.md §7.1·§7.3·§15)
+// 모양 = 코어 esl.library.xcompare 실제 산출물(tests/library/fixtures/xcompare/xcompare.json — 목도 같은 바이트, V-0253-30).
+// 라벨(designs·loads·cells[].label)·문장·낱말(zone_label·mode.label)은 코어가 만든 글자 그대로 쓴다(프런트에서 만들지 않음).
+export type XcompareStatus = "ok" | "skipped" | "failed";
+export type XcompareLevel = "info" | "good" | "warn" | "muted";
+export type XcompareRelation = "self" | "topo" | "cross" | "size";
+/** 판정 코드(낱말은 화면 표시 서식에서) */
+export type XcompareVerdictCode = "same" | "similar" | "diff";
+
+/** AnalysisOut.result.xcompare */
+export interface XcompareBrief {
+  status: XcompareStatus;
+  n_loads: number;
+  n_designs: number;
+  base_design: string | null;
+  /** 첫 판정 문장 text */
+  headline: string | null;
+}
+
+export interface XcompareReason {
+  code: string;
+  text: string;
+}
+
+/** 칸 비운 사유(코어 xcompare._skip): text = 사용자 문구(자원 REASON_*), detail = 개발자용 원문(화면은 data 속성만) */
+export interface XcompareSkip {
+  code: string;
+  text: string;
+  detail?: string | null;
+}
+
+export interface XcompareDesign {
+  /** D1… (버전 자연 정렬) */
+  id: string;
+  /** 버전만(v072) — 설계안끼리 모델이 다르면 "모델 · 버전" */
+  label: string;
+  mesh_sha256: string;
+  topo_sha256: string | null;
+  entry_id: string;
+  n_nodes: number;
+  version: string | null;
+  product: string | null;
+  is_base: boolean;
+  /** 이 설계안(같은 메시)에 묶인 버전들 — 두께만 다른 버전도 묶인다 */
+  versions?: string[];
+}
+
+export interface XcompareLoad {
+  /** = entry_id */
+  id: string;
+  /** 씬 라벨만(꼭지점 S3 · 146), 같은 라벨이 여럿이면 "(버전)" */
+  label: string;
+  scene_key: string;
+  /** 이 하중 항목이 속한 설계안 id(잘린 설계안이면 null) */
+  design: string | null;
+  verdict: string | null;
+  /** 패턴 묶음(0 기반 — 화면 C{n+1}) */
+  cluster: number | null;
+  sum_abs_f: number;
+  drop_class?: string | null;
+}
+
+export interface XcompareMode {
+  bend: number;
+  twist: number;
+  dent: number;
+  /** bend | twist | dent | none */
+  name: string;
+  /** 굽힘·뒤틀림·국부 변형(코어 자원 낱말) */
+  label: string;
+}
+
+export interface XcompareTransfer {
+  far_frac: number | null;
+  dF_rel: number | null;
+  dM_rel: number | null;
+  fail_frac?: number | null;
+  placement?: string | null;
+  strategy?: string | null;
+  warnings?: unknown[];
+  support?: string | null;
+}
+
+export interface XcompareCell {
+  load: string;
+  design: string;
+  relation: XcompareRelation;
+  /** own = 낙하 그대로 · same_load = 같은 하중 */
+  kind: "own" | "same_load";
+  /** 칸 라벨(그림 제목 — 보고서와 같은 글자). 하중 × 설계안 */
+  label?: string;
+  /** 비운 칸(size 등)은 값 null */
+  C: number | null;
+  umax: number | null;
+  umax_at: { xi: number | null; eta: number | null; zone: string; zone_label: string } | null;
+  mode: XcompareMode | null;
+  /** C/C(k, 기준) − 1 (비율, % 아님) */
+  rel_C: number | null;
+  rel_u: number | null;
+  transfer: XcompareTransfer | null;
+  reaction_rel: number | null;
+  skipped: XcompareSkip | null;
+}
+
+export interface XcompareRow {
+  load: string;
+  /** 설계안 순위(C 오름차순) */
+  order: string[];
+  best: string | null;
+  best_u: string | null;
+}
+
+export interface XcompareCol {
+  design: string;
+  /** 컴플라이언스 최대 하중 */
+  worst_load: string | null;
+  /** 최대 변위 최대 하중 */
+  worst_load_u: string | null;
+  C_worst: number | null;
+  umax_worst: number | null;
+  rel_C_worst: number | null;
+  rel_u_worst: number | null;
+}
+
+export interface XcompareOwn {
+  scene_key: string;
+  label: string;
+  cells: { design: string; load: string; umax: number | null; C: number | null }[];
+  a: string;
+  b: string;
+  rel_u: number | null;
+  rel_C: number | null;
+}
+
+export interface XcomparePairLoad {
+  a: string;
+  b: string;
+  cos: number | null;
+  force_ratio: number | null;
+  center_a: number[] | null;
+  center_b: number[] | null;
+  /** 하중 중심 이동 [dξ, dη] */
+  shift: number[] | null;
+  conc_a: number | null;
+  conc_b: number | null;
+  mac: number | null;
+  cluster_same: boolean;
+  same_scene: boolean;
+  verdict: { pattern: XcompareVerdictCode; mode: XcompareVerdictCode | null };
+}
+
+export interface XcomparePairDesign {
+  load: string;
+  a: string;
+  b: string;
+  mac: number | null;
+  mode_delta: Record<string, number> | null;
+  umax_shift: number | null;
+  verdict: { mode: XcompareVerdictCode | null };
+}
+
+/** 문장 근거: 칸 = [하중, 설계안], 쌍 = 하중 쌍(기준 설계안 위) | 설계안 쌍(하중 1개) */
+export type XcompareRefPair = { kind: "load"; a: string; b: string } | { kind: "design"; load: string; a: string; b: string };
+
+export interface XcompareSentence {
+  id: string;
+  level: XcompareLevel;
+  code: string;
+  /** 코어가 만든 글자 그대로 표시(프런트에서 문장 생성 금지) */
+  text: string;
+  refs: { cells: [string, string][]; pairs: XcompareRefPair[] };
+}
+
+export interface XcompareSummary {
+  sentences: XcompareSentence[];
+  /** S-LIMIT 한계 문장(목록 밖, 항상) */
+  limit: XcompareSentence | null;
+}
+
+export interface XcompareWarning {
+  code: string;
+  design?: string | null;
+  load?: string | null;
+  /** 사용자 문구(코어 자원 WARN_*) — 화면·보고서에 그대로 */
+  text: string;
+  /** 개발자용 원문(예외 코드·메시지) — 화면은 data 속성만 */
+  detail?: string | null;
+}
+
+/** GET /library/analyses/{id}/xcompare = xcompare.json 그대로 */
+export interface XcompareOut {
+  schema: string;
+  created_at: string | null;
+  status: XcompareStatus;
+  reason?: XcompareReason | null;
+  source: string | null;
+  base_design: string | null;
+  /** units_label = 모델 단위계(rad /BEGIN "Mg mm s"), length_unit = 그 길이 단위(변위 단위 — 코어 narrate.length_unit) */
+  inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null; length_unit?: string | null };
+  designs: XcompareDesign[];
+  loads: XcompareLoad[];
+  cells: XcompareCell[];
+  rows: XcompareRow[];
+  cols: XcompareCol[];
+  own: XcompareOwn[];
+  pairs_load: XcomparePairLoad[];
+  pairs_design: XcomparePairDesign[];
+  summary: XcompareSummary;
+  thresholds: Record<string, number | boolean>;
+  cut: { loads: string[]; designs: string[] };
+  stats: { n_factorizations: number; n_solves: number; seconds: number };
+  warnings: XcompareWarning[];
+}
+
+export interface XcompareGrid {
+  nx: number;
+  ny: number;
+}
+
+export interface XcompareRange {
+  /** 요청 칸 공통 max |F_n|(발산 ±F) */
+  F: number;
+  /** 요청 칸 공통 max u(순차 0..u) */
+  u: number;
+}
+
+export interface XcompareFieldPin {
+  xi: number | null;
+  eta: number | null;
+}
+
+export interface XcompareFieldCell {
+  load: string;
+  design: string;
+  /** [i][j] 셀 법선 성분 F_n (발산) */
+  F_n: number[][];
+  F_xi: number[][];
+  F_eta: number[][];
+  /** [i][j] 강체 제거 변위 셀 평균 크기 ‖u‖ (순차) */
+  u: number[][];
+  pin: XcompareFieldPin | null;
+  /** 설계안 외곽 선분 [[[ξ0, η0], [ξ1, η1]], …] (정규화 좌표 0..1) */
+  outline: number[][][];
+}
+
+/** GET /library/analyses/{id}/xcompare/fields?cells=<load>:<design>[,…] — range 는 요청한 칸 공통 */
+export interface XcompareFieldsOut {
+  grid: XcompareGrid;
+  range: XcompareRange;
+  cells: XcompareFieldCell[];
 }
 
 /** 덱 하중 구성: 설정·적용 모드, subcase 수, max_cases 초과 자동 축소 여부, 제외 씬(사유) */

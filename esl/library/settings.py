@@ -158,6 +158,17 @@ SCHEMA = {
     },
     "convergence": {"cos_min": _num(0.0, 1.0, lo_open=True), "rep_same": _bool, "min_nodes_per_cell": _int(0),
                     "coarsen": _coarsen},
+    # v0.25.3 라이브러리 종합분석 v2(esl_library_analysis_v2.md §8.1) — 하중 × 설계안 비교·자연어 요약.
+    # 솔버·평가 영역·하중 전달·모드 기준은 여기 두지 않고 스터디 설정을 그대로 받는다(작업 params xcompare_env, V-0253-19).
+    "xcompare": {
+        "enabled": _bool, "max_loads": _int(1), "max_designs": _int(1), "size_tol": _num(0.0),
+        "sig_pct": _num(0.0, 100.0, lo_open=True), "cos_diff": _num(0.0, 1.0),
+        "mac_same": _num(0.0, 1.0), "mac_diff": _num(0.0, 1.0),
+        "center_shift_min": _num(0.0), "conc_cell_frac": _num(0.0, 1.0, lo_open=True),
+        "conc_delta_min": _num(0.0), "mode_delta_min": _num(0.0),
+        "max_sentences": _int(1), "report_pairs": _int(0), "pair_fields_max": _int(2),
+        "transfer_far_warn": _num(0.0, 1.0), "mapping_cons_warn": _num(0.0, lo_open=True),
+    },
 }
 
 # §12 에서 추가된 키: 이전 설정 파일(설치본 library.yaml 은 업데이트 때 덮어쓰지 않음)과 호환되도록 없으면 기본값으로 채운다.
@@ -171,6 +182,15 @@ DEFAULTS = {("optdeck", "cases"): "all", ("optdeck", "max_cases"): 60,
             ("convergence",): {"cos_min": 0.95, "rep_same": True, "min_nodes_per_cell": 64, "coarsen": False},
             ("convergence", "cos_min"): 0.95, ("convergence", "rep_same"): True,
             ("convergence", "min_nodes_per_cell"): 64, ("convergence", "coarsen"): False}
+# v0.25.3 §8.1: xcompare 블록(설치본 library.yaml 에 없으면 통째로, 있으면 빠진 키만 채움). 값 = config/library.example.yaml
+# 과 backend 기본값(B1)과 같은 이름·같은 값.
+XCOMPARE_DEFAULTS = {"enabled": True, "max_loads": 12, "max_designs": 4, "size_tol": 0.02, "sig_pct": 5.0,
+                     "cos_diff": 0.8, "mac_same": 0.9, "mac_diff": 0.7, "center_shift_min": 0.05,
+                     "conc_cell_frac": 0.1, "conc_delta_min": 0.1, "mode_delta_min": 0.1, "max_sentences": 8,
+                     "report_pairs": 6, "pair_fields_max": 4, "transfer_far_warn": 0.05,
+                     "mapping_cons_warn": 1.0e-3}
+DEFAULTS[("xcompare",)] = dict(XCOMPARE_DEFAULTS)
+DEFAULTS.update({("xcompare", k): v for k, v in XCOMPARE_DEFAULTS.items()})
 
 
 def fill_defaults(cfg):
@@ -242,6 +262,15 @@ def load_ista6_dict(d, where="ista6") -> dict:
     d = dict(d)
     d["faces"] = faces
     return d
+
+
+def xcompare_thresholds(cfg: dict) -> dict:
+    """비교 판정 임계(§8.1) = xcompare 블록 + 하중 패턴 "같음" 한도 ``cos_min``(= convergence.cos_min 재사용).
+    ``xcompare.json thresholds`` 에 이 값이 그대로 기록된다."""
+    xc = dict(XCOMPARE_DEFAULTS)
+    xc.update((cfg or {}).get("xcompare") or {})
+    xc["cos_min"] = float(((cfg or {}).get("convergence") or {}).get("cos_min", DEFAULTS[("convergence", "cos_min")]))
+    return xc
 
 
 def scene_rules(cfg: dict) -> dict:

@@ -43,6 +43,7 @@ from esl.library import _util as U
 from esl.library import mapping as mp
 from esl.library import normalization as nm
 from esl.library import normalize as nz
+from esl.library import pattern as pat
 
 DEFAULT_OPTS = {"svd_energy": 0.9, "n_representative": 5, "seed": 0, "n_init": 8, "worst_case": False,
                 "normalization": "none", "moment_scale": "preserve", "equilibrate": True, "distance": "pattern", "svd_feature": "cell",
@@ -305,8 +306,7 @@ def run(entries, target=None, opts: dict | None = None):
         if Xn is not None:
             X = Xn
         else:
-            Lc = float(np.sqrt(tfr["L_xi"] * tfr["L_eta"] / (nx * ny)))
-            X = np.concatenate([G.reshape(K, -1), (Mc / Lc).reshape(K, -1)], axis=1)
+            X = pat.cell_feature(G, Mc, pat.cell_size(tfr["L_xi"], tfr["L_eta"], nx, ny))
         arrays.update(node_id=np.asarray(target.raw["node_id"]), node_env_mag=node_env_mag,
                       node_env_case=node_env_case,
                       target_xi_eta=nz.local_coords(tfr, tx)[:, :2],
@@ -319,8 +319,8 @@ def run(entries, target=None, opts: dict | None = None):
         nx, ny = grids.pop()
         G = np.stack([np.asarray(e.summary["cell_F_loc"]) * fk for e, fk in zip(entries, factors)])
         Mloc = np.stack([np.asarray(e.summary["cell_M_loc"]) * fk for e, fk in zip(entries, factors)])
-        Lc = np.array([np.sqrt(e.meta["frame"]["L_xi"] * e.meta["frame"]["L_eta"] / (nx * ny)) for e in entries])
-        X = np.concatenate([G.reshape(K, -1), (Mloc / Lc[:, None, None, None]).reshape(K, -1)], axis=1)
+        Lc = np.array([pat.cell_size(e.meta["frame"]["L_xi"], e.meta["frame"]["L_eta"], nx, ny) for e in entries])
+        X = pat.cell_feature(G, Mloc, Lc[:, None, None, None])
         sum_abs = np.array([float(e.meta["summary"]["sum_abs_f"]) for e in entries]) * factors
         case_info = [{"self": None} for _ in entries]
         tfr = None

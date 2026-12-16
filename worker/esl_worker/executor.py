@@ -264,7 +264,8 @@ class Executor:
 
             self.lib = {"cfg": p.get("settings") or {}, "lib_root": lib_root, "analysis_id": aid,
                         "entries": [resolve(it) for it in p.get("entries") or []], "target": resolve(p.get("target")),
-                        "options": p.get("options") or {}, "filters": p.get("filters") or {}, "title": p.get("title")}
+                        "options": p.get("options") or {}, "filters": p.get("filters") or {}, "title": p.get("title"),
+                        "xcompare_env": p.get("xcompare_env") or {}}      # v0.25.3 §8.1 강성 스터디와 같은 값(API 가 작업 params 에 고정)
         except DomainError as exc:
             raise _StepFailed(exc.code, exc.message) from None
 
@@ -348,6 +349,8 @@ class Executor:
                 with self._tx() as conn:
                     jobs_repo.patch_result(conn, self.job["id"], self.token, {"h3d_extract": outputs.get("done")})
                     self._register_artifacts(conn, [log_rel])
+            elif st["core_stage"] == "lib_xcompare" and self.case is None:
+                final, outputs = self._run_xcompare(st, log_path)
             elif st["core_stage"] and self.case is None:
                 self._run_core(st, log_path)
                 outputs = {"core_stage": st["core_stage"]}
@@ -433,6 +436,61 @@ class Executor:
                 scx_fetch.mark_job_progress(conn, self, st["step_key"], 100.0)
             elif self.job["job_type"] in VERIFY_JOB_TYPES:
                 scx_verify.mark_job_progress(conn, self, st["step_key"], 100.0)
+
+    def _run_xcompare(self, st: dict[str, Any], log_path: str) -> tuple[str, dict[str, Any]]:
+        """v0.25.3 LIB_ANALYZE XCOMPARE(esl_library_analysis_v2.md §7.2): 하중 × 설계안 비교. 꺼짐(요청 xcompare=false 또는 설정
+        xcompare.enabled=false)이면 코어 자식 없이 xcompare.json status skipped 만 쓰고 step SKIPPED. 코어가 실패·강제 종료돼도
+        분석은 성공해야 한다 — xcompare.json status failed + 사유를 쓰고 step SKIPPED(outputs.failed), 작업 경고 1개.
+        취소·lease 상실은 그대로 전파. 반환 (step 최종 상태, outputs)."""
+        L = self.lib or {}
+        asked = (L.get("options") or {}).get("xcompare")
+        xs = (L.get("cfg") or {}).get("xcompare") or {}         # 설정(settings 가 기본값으로 채움) — 키가 없으면 코어 기본값
+        enabled = bool(asked) if asked is not None else bool(xs["enabled"] if "enabled" in xs
+                                                             else core_adapter.xcompare_defaults()["enabled"])
+        out = {"core_stage": "lib_xcompare"}
+        if not enabled:                      # 코어 자식 없이 건너뜀 문서(사유 문구 = 코어 자원 REASON_XC_DISABLED)
+            where = "options.xcompare=false" if asked is not None else "xcompare.enabled=false"
+            core_adapter.write_xcompare_stub(self.cdir, "skipped", "XC_DISABLED")
+            with open(log_path, "a", encoding="utf-8") as fh:
+                fh.write(f"[lib_xcompare] 건너뜀 — {where}\n")
+            return "SKIPPED", {**out, "skipped": where, "status": "skipped"}
+        try:
+            try:
+                self._run_core(st, log_path)
+            finally:
+                self._clear_progress_label()
+        except _StepFailed as exc:
+            text = f"{exc.code}: {exc.message}"[:500]
+            core_adapter.write_xcompare_stub(self.cdir, "failed", exc.code, exc.message[:500])
+            with open(log_path, "a", encoding="utf-8") as fh:
+                fh.write(f"[lib_xcompare] 실패 — {text}\n")
+            self._xcompare_warn(f"하중 × 설계안 비교 실패(분석은 성공): {text}")
+            return "SKIPPED", {**out, "status": "failed", "failed": exc.code, "message": exc.message[:300]}
+        status, reason = None, None
+        try:
+            with open(os.path.join(self.cdir, "xcompare.json"), encoding="utf-8") as fh:
+                doc = json.load(fh)
+            status, reason = doc.get("status"), (doc.get("reason") or {})
+        except (OSError, ValueError):
+            pass
+        if status == "failed":
+            self._xcompare_warn("하중 × 설계안 비교 실패(분석은 성공): "
+                                f"{reason.get('code')}: {reason.get('text')}"[:500])
+        elif status is None:
+            self._xcompare_warn("하중 × 설계안 비교 결과(xcompare.json)를 읽을 수 없습니다(분석은 성공)")
+        return ("SUCCEEDED" if status == "ok" else "SKIPPED"), {**out, "status": status}
+
+    def _clear_progress_label(self) -> None:
+        """단계 진행 문구(설계안 n/D)를 지운다 — 정리 실패가 작업 결과를 바꾸지 않는다."""
+        try:
+            with self._tx() as conn:
+                jobs_repo.set_progress(conn, self.job["id"], self.token, None, None)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _xcompare_warn(self, msg: str) -> None:
+        with self._tx() as conn:
+            jobs_repo.add_warnings(conn, self.job["id"], self.token, [msg])
 
     def _archive_history(self) -> str | None:
         """H-5: EXPORT·CASE_REPORT 등록 성공 직후 결과 파일을 <case>/history/<job_id>/ 에 복사(설정 history.archive_files).
@@ -542,14 +600,23 @@ class Executor:
 
     def _core_progress(self, st: dict[str, Any], path: str, shown: list[int]) -> None:
         """코어 자식이 쓰는 진행률 파일(정수 %, 선택) → step progress_pct(단조 증가). OPT_RUN 은 작업 진행률(가중)도."""
+        label = None
         try:
-            with open(path, encoding="ascii") as fh:
-                pct = int(float(fh.read().strip() or -1))
+            with open(path, encoding="utf-8") as fh:
+                raw = fh.read().strip()
+            head, sep, tail = raw.partition("|")           # v0.25.3 lib_xcompare 만 "<pct>|<문구>"(예: 설계안 1/2)
+            pct = int(float(head or -1))
+            label = tail.strip() if sep else None
         except (OSError, ValueError):
             return
         if pct <= shown[0]:
             return
         shown[0] = pct
+        if label is not None:
+            with self._tx() as conn:
+                jobs_repo.step_update(conn, self.job["id"], self.token, st["step_no"], progress_pct=float(pct))
+                jobs_repo.set_progress(conn, self.job["id"], self.token, None, label)
+            return
         if self.job["job_type"] == "OPT_RUN":
             opt_jobs.set_progress(self, st, float(pct))
         elif self.job["job_type"] in DOE_JOB_TYPES:

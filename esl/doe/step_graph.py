@@ -405,6 +405,18 @@ def frame_tols(cfg: dict | None, h: float) -> dict:
             "max_mm": float(h) / 2.0}
 
 
+def placement_of(fc: dict) -> dict:
+    """②③ 배치 auto 판정(LT-23) — ``frame_check`` 결과 → 배치: 구멍 frame 일치(ok) → global, 강체 맞춤 ok → rigid(R, t),
+    아니면 frame(정규화 사상). 순수 함수(v0.25.3 esl_library_analysis_v2.md §3.2 — ``stages._lt_decide_placement`` 에서 꺼내
+    스터디·종합분석 v2 가 같이 부름, 결과 불변)."""
+    fit = fc.get("fit") or {}
+    if fc.get("ok"):
+        return {"kind": "global", "resid_med_mm": fc.get("resid_med_mm")}
+    if fit.get("ok"):
+        return {"kind": "rigid", "R": fit["R"], "t": fit["t"], "resid_med_mm": fit.get("resid_med_mm")}
+    return {"kind": "frame", "resid_med_mm": fc.get("resid_med_mm")}
+
+
 def frame_check(a_mesh: dict, b_mesh: dict, region, cfg: dict | None, *, h: float = 3.0,
                 hole_min_perimeter: float = 5.0, a_holes: list | None = None, b_holes: list | None = None) -> dict:
     """SG-D-13 (0) 개정(2026-11-12) — **구멍 특징 frame 판정**: A part 구멍 중심(자유 모서리 고리) ↔ B 평가 영역 구멍 중심,

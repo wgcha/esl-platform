@@ -30,6 +30,8 @@ export function installMockFetch() {
   }
   // §6·§9 시연: ?demoH3d=1 서버 추출 진행 중인 h3d Case(c-<n>), ?demoPc=1 연결된 PC 2대
   if (params.get("demoH3d") === "1") server.demoH3dExtract();
+  // v0.25.3 시연: ?demoXcompare=1 종합분석에 하중 × 설계안 비교(요약·행렬·쌍 그림)
+  if (params.get("demoXcompare") === "1") server.demoXcompare();
   // v0.10.0 시연: ?demoSupportBlocked=<caseId> 자동 지지 BLOCKED, ?demoExportFail=<entryId,…> 내보내기 항목 실패
   const sb = params.get("demoSupportBlocked");
   if (sb) server.demoSupportBlocked(sb);

@@ -32,6 +32,26 @@ def messages(path: str | None = None) -> dict[str, str]:
     return _CACHE[p]
 
 
+_SECTIONS: dict[tuple[str, str], dict] = {}
+
+
+def section(path: str, key: str) -> dict:
+    """같은 자원 파일의 문구 밖 표(예 ``lib_summary_messages.json`` 의 ``length_units``) — 1회 읽기·캐시. 없음·형식 오류 =
+    CONFIG_INVALID."""
+    k = (path, key)
+    if k not in _SECTIONS:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except (OSError, ValueError) as exc:
+            raise EslError("CONFIG_INVALID", f"자원을 읽을 수 없음: {path}: {exc}") from None
+        v = doc.get(key) if isinstance(doc, dict) else None
+        if not isinstance(v, dict):
+            raise EslError("CONFIG_INVALID", f"자원 {os.path.basename(path)}: {key} 표 없음")
+        _SECTIONS[k] = v
+    return _SECTIONS[k]
+
+
 class _Keep(dict):
     def __missing__(self, k):                     # 자리 표시자 누락은 그대로 둠
         return "{" + k + "}"

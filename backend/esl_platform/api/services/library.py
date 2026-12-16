@@ -589,6 +589,47 @@ def _norm_check(mode: str | None, rows: list[dict], target: dict | None, opts) -
                             entry_ids=miss, target_missing=tval in (None, 0))
 
 
+def _base_design_check(base: str | None, rows: list[dict[str, Any]], target: dict[str, Any] | None) -> None:
+    """§7.3 BASE_DESIGN_INVALID: 기준 설계안 = 분석 항목 또는 대상 항목의 ID 여야 한다."""
+    if base is None:
+        return
+    ok = {e["id"] for e in rows} | ({target["id"]} if target else set())
+    if base not in ok:
+        raise unprocessable("BASE_DESIGN_INVALID", "기준 설계안은 이 분석에 들어가는 항목(또는 대상 항목)이어야 합니다",
+                            base_design=base)
+
+
+class _LtBody:
+    """resolve_load_transfer 가 읽는 요청 모양(설정값 그대로 — 요청이 덮어쓰는 값 없음)."""
+    load_transfer = None
+    cell_size_mm = None
+    scenario = "select"
+    model_fields_set: set[str] = set()
+
+
+def xcompare_env(ctx: AppContext) -> dict[str, Any]:
+    """작업 params ``xcompare_env``(계약 esl_library_analysis_v2.md §8.1, 모양 = esl.library.xcompare.run 의 env): 비교 단계가 **그대로
+    받는** 값. xcompare 블록에 복제하지 않고 강성 스터디 생성이 스냅샷에 넣는 것과 같은 읽기 경로를 쓴다 —
+    solver(= 스터디 doe.cfg.opt_run.solver) · reaction_warn(solve.reaction_warn) · eval_region(rank_snapshot) ·
+    load_transfer(resolve_load_transfer, 요청 덮어쓰기 없음) · mode(opt_run.mode) · frame(select.step_graph.fixed_transfer 의
+    frame_* + opt_run.keepout.hole_min_perimeter_mm) · memory_margin(run). raw_of·progress·units_label 은 워커가 실행 때 채운다."""
+    from . import doe
+
+    c = doe.cfg(ctx)
+    oc = opt_settings(ctx.settings)
+    ft = c["select"]["step_graph"]["fixed_transfer"]
+    return _jsonable({
+        "solver": copy.deepcopy(oc["solver"]),
+        "reaction_warn": float(c["solve"]["reaction_warn"]),
+        "eval_region": copy.deepcopy(doe.rank_snapshot(c)["eval_region"]),
+        "load_transfer": doe.resolve_load_transfer(c, _LtBody()),
+        "mode": copy.deepcopy(oc["mode"]),
+        "frame": {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
+                  "frame_resid_mm": ft["frame_resid_mm"],
+                  "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])},
+        "memory_margin": float(c["run"]["memory_margin"])})          # §8.2 설계안 분해 전 메모리 추정(스터디 run 과 같은 값)
+
+
 def analysis_out(ctx: AppContext, conn, a: dict[str, Any], principal: Principal | None = None,
                  fl: dict[str, Any] | None = None) -> dict[str, Any]:
     """fl = 목록이 한 번에 계산한 {id: (can_delete, delete_blocked)}(없으면 이 항목만 계산 — v0.19.0)."""
@@ -642,6 +683,7 @@ def create_analysis(ctx: AppContext, principal: Principal, body) -> dict[str, An
             require_eligible([target])
         opts = body.options
         _norm_check(opts.normalization, rows, target, opts)
+        _base_design_check(opts.base_design, rows, target)
         if target is None:
             grids = {tuple(((e["summary"] or {}).get("grid") or {}).get(k) for k in ("nx", "ny")) for e in rows}
             if len(grids) != 1:
@@ -659,7 +701,8 @@ def create_analysis(ctx: AppContext, principal: Principal, body) -> dict[str, An
                   "entries": [{"id": e["id"], "dir_rel": e["dir_rel"], "overlay": _overlay(e)} for e in rows],
                   "target": None if target is None else {"id": target["id"], "dir_rel": target["dir_rel"],
                                                          "overlay": _overlay(target)},
-                  "options": options, "filters": filters}
+                  "options": options, "filters": filters,
+                  "xcompare_env": xcompare_env(ctx)}           # v0.25.3 §8.1: 솔버·평가 영역·전달·모드 기준 = 강성 스터디와 같은 읽기 경로
         job = jobs_repo.insert_job(conn, case_id=None, analysis_id=aid, project_id=body.project_id,
                                    job_type="LIB_ANALYZE", params=_jsonable(params), created_by=principal.user_id,
                                    created_by_name=principal.display_name)
@@ -735,7 +778,7 @@ def _kind(rel: str) -> str:
         return "optdeck"
     if rel.startswith("logs/"):
         return "log"
-    if rel in ("analysis.json", "mapped_loads.npz", "envelope.csv", "representatives.csv"):
+    if rel in ("analysis.json", "mapped_loads.npz", "envelope.csv", "representatives.csv", "xcompare.json", "xcompare.npz"):
         return "analysis"
     return "other"
 
@@ -783,6 +826,98 @@ def analysis_report(ctx: AppContext, aid: str) -> str:
     if not os.path.isfile(path):
         raise not_found("REPORT_NOT_FOUND", "보고서가 아직 없습니다(분석 작업 완료 후 생성)")
     return path
+
+
+# ---------------------------------------------------------------- v0.25.3 하중 × 설계안 비교(esl_library_analysis_v2.md §7.3)
+XC_JSON = "xcompare.json"
+XC_NPZ = "xcompare.npz"
+
+
+def _xc_setting(ctx: AppContext, doc: dict[str, Any], key: str) -> Any:
+    """비교 설정 값: 분석에 저장된 thresholds(그 분석을 만든 값) → 라이브러리 설정 xcompare(settings 가 기본값으로 채움) →
+    코어 기본값(``esl.library.settings.XCOMPARE_DEFAULTS``). 리터럴 대체값 없음."""
+    th = doc.get("thresholds") or {}
+    if th.get(key) is not None:
+        return th[key]
+    xs = ((ctx.config.library or {}).get("xcompare") or {}) if getattr(ctx, "config", None) is not None else {}
+    if xs.get(key) is not None:
+        return xs[key]
+    return core_adapter.xcompare_defaults()[key]
+
+
+def _require_view_analysis(principal: Principal | None, a: dict[str, Any]) -> None:
+    if principal is not None and principal.role(a["project_id"]) is None:
+        raise forbidden("이 프로젝트의 조회 권한이 없습니다")
+
+
+def _xc_unavailable() -> DomainError:
+    return not_found("XC_NOT_AVAILABLE", "이 분석에는 하중 × 설계안 비교 결과가 없습니다(옛 분석이거나 비교를 만들지 않았습니다)")
+
+
+def xcompare_doc(ctx: AppContext, aid: str, principal: Principal | None = None) -> dict[str, Any]:
+    """GET /library/analyses/{id}/xcompare = 분석 폴더 xcompare.json 그대로. 파일 없음 404 XC_NOT_AVAILABLE."""
+    with ctx.engine.connect() as conn:
+        a = _load_analysis(conn, aid)
+    _require_view_analysis(principal, a)
+    path = safe_case_file(_adir(ctx, a), XC_JSON)
+    if not os.path.isfile(path):
+        raise _xc_unavailable()
+    try:
+        doc = co.read_json(path)
+    except (OSError, ValueError) as exc:
+        raise DomainError("XC_FILE_INVALID", f"xcompare.json 을 읽을 수 없습니다: {exc}", status=500) from None
+    if not isinstance(doc, dict):
+        raise DomainError("XC_FILE_INVALID", "xcompare.json 형식이 올바르지 않습니다", status=500)
+    return doc
+
+
+def _parse_xc_cells(raw: str, limit: int) -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for part in (raw or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        load, sep, design = part.partition(":")
+        if not sep or not load or not design:
+            raise unprocessable("INVALID_PARAMS", f"cells 는 <하중>:<설계안>[,…] 형식입니다: {part!r}")
+        if (load, design) not in out:
+            out.append((load, design))
+    if not out:
+        raise unprocessable("INVALID_PARAMS", "cells 에 칸이 하나 이상 필요합니다")
+    if len(out) > limit:
+        raise unprocessable("INVALID_PARAMS", f"한 번에 {limit}칸까지만 요청할 수 있습니다(요청 {len(out)}칸)", limit=limit)
+    return out
+
+
+def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal | None = None) -> dict[str, Any]:
+    """GET …/xcompare/fields?cells=<load>:<design>[,…] — xcompare.npz 의 칸별 격자 값(그림용). range = 요청 칸 공통 최대.
+    값 만들기는 코어 ``esl.library.xcompare.fields``(npz 키 §7.1: grid_F (K, D, nx, ny, 3 = 국부 ξ·η·n) · grid_u · load_id ·
+    design_id · outline_<d>) — 여기는 권한·경로 보호·칸 검사만."""
+    import numpy as np
+
+    doc = xcompare_doc(ctx, aid, principal)
+    limit = int(_xc_setting(ctx, doc, "pair_fields_max"))
+    want = _parse_xc_cells(cells, limit)
+    with ctx.engine.connect() as conn:
+        a = _load_analysis(conn, aid)
+    path = safe_case_file(_adir(ctx, a), XC_NPZ)
+    if not os.path.isfile(path):
+        raise _xc_unavailable()
+    index = {(c.get("load"), c.get("design")): c for c in doc.get("cells") or []}
+    for load, design in want:
+        meta = index.get((load, design))
+        if meta is None or meta.get("skipped"):
+            raise not_found("XC_NOT_AVAILABLE", f"비교 칸이 없거나 비어 있습니다: {load}:{design}")
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            arrays = {k: z[k] for k in z.files}
+        return core_adapter.xcompare_fields(doc, arrays, want, limit)
+    except core_adapter.CoreError as exc:
+        if exc.code == "XC_NOT_AVAILABLE":                 # 오류 코드 = 코어와 같은 이름 하나(§7.3)
+            raise not_found("XC_NOT_AVAILABLE", exc.message) from None
+        raise _core_error(exc) from None
+    except (OSError, ValueError, KeyError) as exc:
+        raise DomainError("XC_FILE_INVALID", f"xcompare.npz 를 읽을 수 없습니다: {exc}", status=500) from None
 
 
 # ================================================================ v0.24.4 P3: 하중 출처 판정(묶음) — esl_jig_case.md §9·esl_validate_sources.md §12.2

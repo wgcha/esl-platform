@@ -255,7 +255,30 @@ def test_p2_e2e_register_analyze_report_deck(client, worker_factory, inputs_root
                     headers=W)
     assert r.status_code == 201, r.text
     j = _run(client, worker, r.json()["job"]["id"])
-    assert [s["state"] for s in j["steps"]] == ["SUCCEEDED", "SKIPPED", "SUCCEEDED", "SUCCEEDED"]
+    st = [s["state"] for s in j["steps"]]                # ANALYZE·OPTDECK(대상 없음)·XCOMPARE(v0.25.3)·REPORT·LIB_REGISTER
+    assert st == ["SUCCEEDED", "SKIPPED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED"], st
+    # v0.25.3 하중 × 설계안 비교(실제 코어): 같은 모델 3버전(v001 = 24×16, v002 = 30×20 같은 크기 → cross,
+    # v003 = 1.2 배 크기 → size 칸 비움) · 하중 3개. 라벨 = 버전만 / 씬 라벨(+ 같은 씬이면 출처 버전)
+    a2x = _xc_file(client, r.json()["id"])
+    assert a2x["status"] == "ok" and a2x["n_loads"] == 3 and a2x["n_designs"] == 3 and a2x["headline"], a2x
+    xd = client.get(f"{API}/library/analyses/{r.json()['id']}/xcompare", headers=R).json()
+    assert xd["status"] == "ok" and [d["label"] for d in xd["designs"]] == ["v001", "v002", "v003"]
+    assert all("50QX10A" not in x["label"] and x["label"].endswith(")") for x in xd["loads"])   # 같은 씬 키 3개 → "(버전)"
+    assert any((c.get("skipped") or {}).get("code") == "XC_SIZE_MISMATCH" for c in xd["cells"])
+    assert any(c["relation"] == "cross" and c["C"] is not None for c in xd["cells"])
+    assert xd["summary"]["sentences"][0]["id"] == "S-SCOPE" and xd["summary"]["limit"]["id"] == "S-LIMIT"
+    ok = [c for c in xd["cells"] if not c.get("skipped")][:2]
+    fr = client.get(f"{API}/library/analyses/{r.json()['id']}/xcompare/fields",
+                    params={"cells": ",".join(f"{c['load']}:{c['design']}" for c in ok)}, headers=R)
+    assert fr.status_code == 200 and len(fr.json()["cells"]) == 2
+    bad = next(c for c in xd["cells"] if c.get("skipped"))
+    fr = client.get(f"{API}/library/analyses/{r.json()['id']}/xcompare/fields",
+                    params={"cells": f"{bad['load']}:{bad['design']}"}, headers=R)
+    assert fr.status_code == 404 and fr.json()["detail"]["code"] == "XC_NOT_AVAILABLE"
+    rels = {x["rel"] for x in client.get(f"{API}/library/analyses/{r.json()['id']}/files", headers=R).json()}
+    assert {"xcompare.json", "xcompare.npz"} <= rels
+    rp = client.get(f"{API}/library/analyses/{r.json()['id']}/report", headers=R).text
+    assert xd["summary"]["sentences"][0]["text"] in rp.replace("&#x27;", "'")        # 보고서 문장 = xcompare.json 한 곳
     a2 = client.get(f"{API}/library/analyses/{r.json()['id']}", headers=R).json()
     assert a2["result"]["target"] is None and a2["optdeck_rel"] is None and a2["result"]["optdeck"] is None
     assert not any(x["kind"] == "optdeck" for x in client.get(f"{API}/library/analyses/{a2['id']}/files",
@@ -267,6 +290,13 @@ def test_p2_e2e_register_analyze_report_deck(client, worker_factory, inputs_root
     assert r.status_code == 201 and r.json()["id"] != entries[2]["id"]
     # 입력 폴더 불변
     assert _snapshot(str(inputs_root)) == inputs_before
+
+
+def _xc_file(client, aid):
+    """분석의 xcompare 요약(result.xcompare) — 비교 단계는 성공이든 실패든 분석 SUCCEEDED + 이 키가 있어야 한다(§7.2)."""
+    a = client.get(f"{API}/library/analyses/{aid}", headers=R).json()
+    assert a["status"] == "SUCCEEDED"
+    return a["result"].get("xcompare")
 
 
 def _alive(pid: int) -> bool:
@@ -306,7 +336,7 @@ def test_lib_analyze_cancel_and_retry(client, engine, mini_inputs, worker_factor
     assert not t.is_alive() and out["state"] == "CANCELED"
     assert not _alive(pid)
     cur = client.get(f"{API}/library/analyses/{a['id']}", headers=R).json()
-    assert cur["status"] == "CANCELED" and [s["state"] for s in cur["job"]["steps"]] == ["CANCELED"] * 4
+    assert cur["status"] == "CANCELED" and [s["state"] for s in cur["job"]["steps"]] == ["CANCELED"] * 5
     lg = client.get(f"{API}/jobs/{job['id']}/log", params={"step": 1}, headers=R).json()
     assert any("slow_core" in ln for ln in lg["lines"])
     # 슬롯 해제 → 재시도 작업이 큐에 들어가고 분석의 현재 작업이 바뀜

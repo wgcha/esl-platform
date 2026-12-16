@@ -226,7 +226,7 @@ def _outline_path(outline, ox, oy, pw, ph) -> str:
 
 
 def heatmap(values, fr, outline=None, tips=None, mode="seq", vec=None, title="", w=620, legend_label="",
-            highlight=None) -> str:
+            highlight=None, vmax=None, pin=None) -> str:
     """values (nx,ny). mode seq: |값| 0~최대 → 자원 ``seq`` 역할(낮음 파랑 → 높음 빨강), div: 부호 있는 값 ±최대 →
     ``div`` 역할(− 파랑 · 0 흰 · + 빨강, t = 0.5 + v/(2·최대)). 칸·색 막대 모두 불투명 색(투명도 램프 없음). vec (nx,ny,2) 면내 화살표."""
     V = np.asarray(values, dtype=float)
@@ -234,7 +234,9 @@ def heatmap(values, fr, outline=None, tips=None, mode="seq", vec=None, title="",
     pw, ph = _plot_box(fr, w - 90)
     ox, oy = 46.0, 24.0
     W, H = pw + 90, ph + 84
-    vmax = float(np.max(np.abs(V))) if V.size else 0.0
+    if vmax is None:                             # v0.25.3: 쌍 그림은 두 칸 공통 범위(vmax 인수), 없으면 지금 그대로
+        vmax = float(np.max(np.abs(V))) if V.size else 0.0
+    vmax = float(vmax)
     cmap = _cm.map_for("seq" if mode == "seq" else "div")
 
     def tcol(v) -> float:                        # 값 → 지도 t(최대 0 이면 seq 0·div 0.5)
@@ -265,6 +267,10 @@ def heatmap(values, fr, outline=None, tips=None, mode="seq", vec=None, title="",
                 for j in range(ny):
                     cx, cy = ox + (i + 0.5) * cw, oy + (ny - 1 - j + 0.5) * chh
                     out.append(_arrow(cx, cy, Vv[i, j, 0] * s, -Vv[i, j, 1] * s, "var(--fg)", 1.1))
+    if pin is not None:                          # v0.25.3 umax 핀(정규화 좌표)
+        px, py = ox + float(pin[0]) * pw, oy + (1.0 - float(pin[1])) * ph
+        out.append(f'<circle class="pin" cx="{px:.1f}" cy="{py:.1f}" r="5" fill="none" stroke="var(--fg)" '
+                   f'stroke-width="2"><title>umax</title></circle>')
     out.append(f'<rect x="{ox}" y="{oy}" width="{pw:.1f}" height="{ph:.1f}" fill="none" class="ax"/>')
     out.append(f'<text x="{ox + pw / 2:.1f}" y="{oy + ph + 16:.1f}" text-anchor="middle">ξ (가로) →</text>')
     out.append(f'<text x="{ox - 8}" y="{oy + ph / 2:.1f}" text-anchor="middle" '
@@ -430,6 +436,7 @@ def _scene_label(c) -> str:
 SCENE_COLS = ("#", "제품", "인치", "시나리오", "seq", "유형", "orient", "scene", "합력 Σ|F|", "변형 모드", "검증",
               "배율", "역할", "hotspot 오차")
 
+NEW_COL_NAME = {"변형 모드": "패턴 묶음"}      # v0.25.3 §5.5: 옛 "변형 모드"(= 하중 패턴 군집 번호) 이름은 새 구성에서 안 씀
 DECK_MODE_KO = {"all": "모든 씬", "representative": "대표", "representative+worst": "대표+최악"}
 
 
@@ -472,12 +479,17 @@ def _deck_section(r) -> str:
 
 
 def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_summary: dict | None = None,
-          info: dict | None = None) -> str:
-    """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다."""
+          info: dict | None = None, xc: dict | None = None) -> str:
+    """arrays 가 없으면 out_html 옆 mapped_loads.npz (analysis.save 산출물)를 읽는다.
+
+    xc(v0.25.3 esl_library_analysis_v2.md §7.5) = {"doc": xcompare.json 문서, "arrays": xcompare.npz 배열 | None} | None.
+    None = v0.25.2 와 같은 바이트(V-0253-22). doc.status 가 ok 가 아니면 옛 구성 + 머리 아래 사유 1줄."""
     if arrays is None:
         arrays = U.load_npz(os.path.join(os.path.dirname(os.path.abspath(out_html)), "mapped_loads.npz"))
     r = analysis_result
     info = info or {}
+    xdoc = (xc or {}).get("doc") if xc is not None else None
+    new = xdoc is not None and xdoc.get("status") == "ok"    # v0.25.3 새 구성(§7.5) — 아니면 아래 옛 구성 그대로
     cases = r["cases"]
     nx, ny = r["grid"]["nx"], r["grid"]["ny"]
     tgt = r.get("target")
@@ -515,10 +527,11 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
         S.append("<p class='muted'>대상 모델 없음 — 정규화 격자 셀 합력·합모멘트로 통계·대표 선택(§8).</p>")
     S.append(f"</div><div class='card'><h3>필터</h3>{chips}<h3>설정</h3><table>"
              f"<tr><th>하중 정규화</th><td>{_e(o['normalization'])}</td></tr>"
-             f"<tr><th>격자</th><td>{nx} × {ny}</td></tr>"
-             f"<tr><th>SVD 누적 에너지</th><td>{o['svd_energy']}</td></tr>"
-             f"<tr><th>대표 수 · 거리 · 시드</th><td>{o['n_representative']} · {_e(o['distance'])} · {o['seed']}</td></tr>"
-             f"<tr><th>최악 케이스 포함</th><td>{'예' if o['worst_case'] else '아니오'}</td></tr>"
+             + ("" if new else f"<tr><th>격자</th><td>{nx} × {ny}</td></tr>")
+             + f"<tr><th>SVD 누적 에너지</th><td>{o['svd_energy']}</td></tr>"
+             + (f"<tr><th>대표 수 · 거리</th><td>{o['n_representative']} · {_e(o['distance'])}</td></tr>" if new else
+                f"<tr><th>대표 수 · 거리 · 시드</th><td>{o['n_representative']} · {_e(o['distance'])} · {o['seed']}</td></tr>")
+             + f"<tr><th>최악 케이스 포함</th><td>{'예' if o['worst_case'] else '아니오'}</td></tr>"
              f"<tr><th>모멘트 · 평형 보정</th><td>{_e(o['moment_scale'])} · {'예' if o['equilibrate'] else '아니오'}</td></tr>"
              "</table></div></div>")
     # ---- 씬 표
@@ -529,10 +542,13 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
              "<select id='f-drop'><option value=''>낙하 유형 전체</option>"
              + "".join(f"<option>{_e(d)}</option>" for d in drops) + "</select><select id='f-verdict'>"
              "<option value=''>검증 전체</option>" + "".join(f"<option>{_e(v)}</option>" for v in verdicts)
-             + "</select><select id='f-cluster'><option value=''>변형 모드 전체</option>"
+             + f"</select><select id='f-cluster'><option value=''>{'패턴 묶음' if new else '변형 모드'} 전체</option>"
              + "".join(f"<option value='{k}'>C{k + 1}</option>" for k in clus)
              + "</select><span class='muted small' id='f-count'></span></div>")
     rows = []
+    scols = SCENE_COLS                            # v0.25.3 새 구성: 배율 열(정규화 none = 전부 1) 삭제 — §0.3 B19
+    if new and o["normalization"] == "none":
+        scols = tuple(h for h in SCENE_COLS if h != "배율")
     roles = {lc["case_index"]: lc["label"] for lc in r["load_cases"]}
     if r.get("deck") and r["deck"]["mode"] == "all":
         roles = {k: (v + " · 덱" if v else "덱") for k, v in
@@ -560,10 +576,10 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
         rows.append(
             f"<tr title='{_e(c['entry_id'])}' data-entry='{_e(c['entry_id'])}' data-drop='{_e(c.get('drop_class'))}' "
             f"data-verdict='{_e(c.get('verdict'))}' data-cluster='{c['cluster']}'>"
-            + "".join(cells[h] for h in SCENE_COLS) + "</tr>")
+            + "".join(cells[h] for h in scols) + "</tr>")
     S.append(explain("scenes") + "<div class='tablewrap'><table id='scenes' class='sortable'><thead><tr>"
-             + "".join(f"<th class='sort'>{_e(h)}</th>" for h in SCENE_COLS) + "</tr></thead><tbody>" + "".join(rows)
-             + "</tbody></table></div>")
+             + "".join(f"<th class='sort'>{_e(NEW_COL_NAME.get(h, h) if new else h)}</th>" for h in scols)
+             + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>")
     # ---- 포락
     env = np.asarray(arrays["env_mag"])
     ec = np.asarray(arrays["env_case"])
@@ -573,6 +589,9 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
              f"씬 #{int(ec[i, j])} {cases[int(ec[i, j])]['entry_id']} ({_scene_label(cases[int(ec[i, j])])})\n"
              f"방향(ξ,η,n) = ({ed[i, j, 0]:.2f}, {ed[i, j, 1]:.2f}, {ed[i, j, 2]:.2f})"
              + (f"\n대상 노드 {int(cnt[i, j])}" if cnt is not None else "") for j in range(ny)] for i in range(nx)]
+    if new:                                       # §0.3 A4·B22·B23 삭제: 셀 번호·방향 성분·노드 수
+        tips = [[f"ξ≈{(i + 0.5) / nx:.3f} η≈{(j + 0.5) / ny:.3f}\nmax|F| = {_fmt(env[i, j])}\n"
+                 f"{_scene_label(cases[int(ec[i, j])])}" for j in range(ny)] for i in range(nx)]
     am = r["envelope"]["argmax_cell"]
     S.append("<h2>3. 포락 맵</h2>" + explain("envelope") + "<p class='muted'>셀별 max<sub>k</sub> |F<sub>cell</sub>| (대상 메시 위 매핑·정규화된 "
              "하중의 셀 합력). 화살표 = 최대 케이스의 면내(ξ,η) 방향, 선 = 대상 형상 외곽(정규화 좌표). 셀에 마우스를 "
@@ -591,13 +610,13 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
                f"X = U S Vᵀ (중심화 없음). 누적 에너지 ≥ {sv['threshold']:.2f} 인 "
                f"최소 r = {sv['n_modes']} 모드 계수로 k-medoids({_e(o['distance'])}) → 실제 씬을 대표로 선택.</p></div>"
              "<div class='card'><h3>선택된 하중 케이스</h3><table><thead><tr><th>라벨</th><th>역할</th><th>씬</th>"
-             "<th>항목</th><th>클러스터 크기</th><th>평균 거리</th></tr></thead><tbody>")
+             "<th>항목</th><th>클러스터 크기</th>" + ("" if new else "<th>평균 거리</th>") + "</tr></thead><tbody>")
     for lc in r["load_cases"]:
         c = cases[lc["case_index"]]
         cl = r["clusters"][lc["cluster"]]
         S.append(f"<tr><td><b>{_e(lc['label'])}</b></td><td>{'대표(medoid)' if lc['role'] == 'medoid' else '최악'}</td>"
                  f"<td>{_e(_scene_label(c))}</td><td><code>{_e(lc['entry_id'])}</code></td><td class='num'>{cl['size']}"
-                 f"</td><td class='num'>{_fmt(cl['mean_dist'], 3)}</td></tr>")
+                 + ("</td></tr>" if new else f"</td><td class='num'>{_fmt(cl['mean_dist'], 3)}</td></tr>"))
     S.append("</tbody></table></div></div>")
     G = np.asarray(arrays["cell_F_loc"])
     S.append("<div class='grid2'>")
@@ -608,6 +627,9 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
         mem = ", ".join(f"#{m}" for m in cl["members"])
         tips_k = [[f"셀 ({i},{j}) F_loc = ({G[k, i, j, 0]:.3g}, {G[k, i, j, 1]:.3g}, {G[k, i, j, 2]:.3g})"
                    for j in range(ny)] for i in range(nx)]
+        if new:                                   # §0.3 B29 삭제: 셀 번호·F_loc 3성분 툴팁
+            tips_k = [[f"ξ≈{(i + 0.5) / nx:.3f} η≈{(j + 0.5) / ny:.3f} F_n = {_fmt(G[k, i, j, 2], 3)}"
+                       for j in range(ny)] for i in range(nx)]
         S.append(f"<div class='card'><h3>{_e(lc['label'])} — {_e(_scene_label(c))}</h3>"
                  f"<div class='small muted'>{_e(c['entry_id'])} · {_e(c.get('scenario'))} · 검증 {_e(c.get('verdict'))}"
                  f" · Σ|F| {_fmt(c['sum_abs_f'])} · 클러스터 C{lc['cluster'] + 1}: {_e(mem)}</div>"
@@ -658,9 +680,10 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
                  f"{opt_summary.get('n_nondesign_elems')}</td></tr><tr><th>설계 PSHELL</th><td>"
                  f"{_e(opt_summary.get('design_pids'))}</td></tr><tr><th>3-2-1</th><td>{_e(opt_summary.get('supports'))}"
                  "</td></tr></table></div><div class='card'><h3>subcase</h3><table><thead><tr><th>#</th><th>라벨</th>"
-                 "<th>항목</th><th>FORCE 수</th><th>기준값 POS</th></tr></thead><tbody>"
+                 "<th>항목</th>" + ("" if new else "<th>FORCE 수</th>") + "<th>기준값 POS</th></tr></thead><tbody>"
                  + "".join(f"<tr><td>{s['subcase']}</td><td>{_e(s['label'])}</td><td><code>{_e(s['entry_id'])}</code></td>"
-                           f"<td class='num'>{s['n_force']}</td><td class='num'>{_fmt(s.get('ref'))}</td></tr>"
+                           + ("" if new else f"<td class='num'>{s['n_force']}</td>")
+                           + f"<td class='num'>{_fmt(s.get('ref'))}</td></tr>"
                            for s in opt_summary.get("subcases") or [])
                  + "</tbody></table><h3>카드 확신도</h3><ul class='small'>"
                  + "".join(f"<li><b>{_e(k)}</b>: {_e(v)}</li>" for k, v in (opt_summary.get("confidence") or {}).items())
@@ -690,12 +713,205 @@ def write(analysis_result: dict, out_html: str, arrays: dict | None = None, opt_
     if r.get("warnings"):
         S.append("<h3>경고</h3><ul class='small'>" + "".join(f"<li>{_e(w)}</li>" for w in r["warnings"]) + "</ul>")
     data = {"analysis_id": info.get("analysis_id"), "n_cases": r["n_cases"], "load_cases": r["load_cases"]}
+    css = CSS
+    if xdoc is None:                              # v0.25.2 와 같은 바이트(V-0253-22)
+        body = "".join(S)
+    elif not new:                                 # 비교 끔·실패: 옛 구성 + 머리 아래 사유 1줄
+        body = S[0] + _xc_reason_line(xdoc) + "".join(S[1:])
+    else:                                         # 새 구성: 요약 → 행렬 → 쌍 그림 → 상세(옛 절 1~7) → 한계
+        css = CSS + XC_CSS
+        data["xcompare"] = {"status": xdoc.get("status"),
+                            "sentences": [x.get("text") for x in (xdoc.get("summary") or {}).get("sentences") or []]}
+        body = (S[0] + _xc_sections(xdoc, (xc or {}).get("arrays"))
+                + "<details class='detail'><summary>상세 — 하중 분석 숫자(절 1~7)</summary>" + "".join(S[1:])
+                + "</details>" + _xc_limit(xdoc))
     blob = json_text(U.jsonable(data))          # Case 보고서와 같은 이스케이프(</, <!--, <script)
     doc = ("<!doctype html><html lang='ko'><head><meta charset='utf-8'>"
            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-           f"<title>ESL 종합분석</title><style>{CSS}</style></head><body><main>" + "".join(S)
+           f"<title>ESL 종합분석</title><style>{css}</style></head><body><main>" + body
            + f"<script type='application/json' id='esl-data'>{blob}</script>"
            + f"<script>{JS}</script></main></body></html>")
     with open(out_html, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(doc)
     return out_html
+
+
+# ---------------------------------------------------------------- v0.25.3 종합분석 v2 구성 (§7.5)
+XC_CSS = """
+.sent{list-style:none;padding:0;margin:8px 0}.sent li{margin:4px 0;padding:6px 10px;border-left:4px solid var(--line);
+background:var(--panel);border-radius:4px}.sent li.good{border-left-color:var(--pass)}
+.sent li.warn{border-left-color:#b7791f}.sent li.info{border-left-color:var(--seq)}
+.sent li.muted{border-left-color:var(--faint);color:var(--muted)}
+table.xm td.xc{text-align:center;min-width:92px}table.xm td.xc .p{font-size:15px;font-weight:600}
+table.xm td.xc .v{font-size:11px;opacity:.85}table.xm td.skip{color:var(--faint);text-align:center}
+table.xm tr.foot td{border-top:2px solid var(--line)}
+details.detail{margin:28px 0;border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+details.detail>summary{cursor:pointer;font-weight:600;padding:6px 0}
+.pairvals{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted);margin:4px 0}
+"""
+
+
+def _xc_msgs() -> dict:
+    from esl.io import messages as mio
+    from esl.library import narrate
+    return mio.messages(narrate.MESSAGES_PATH)
+
+
+def _xc_reason_line(xdoc: dict) -> str:
+    rs = xdoc.get("reason") or {}
+    t = _xc_msgs()["REPORT_NO_XC"].format(reason=rs.get("text") or rs.get("code") or xdoc.get("status"))
+    return f"<p class='muted xc-reason'>{_e(t)}</p>"
+
+
+def _xc_limit(xdoc: dict) -> str:
+    lim = (xdoc.get("summary") or {}).get("limit")
+    if not lim:
+        return ""
+    return f"<h2>한계</h2><ul class='sent'><li class='{_e(lim.get('level'))}'>{_e(lim.get('text'))}</li></ul>"
+
+
+def _rel_txt(rel) -> str:
+    if rel is None:
+        return "—"
+    p = 100.0 * float(rel)
+    return "0 %" if abs(p) < 0.5 else f"{p:+.0f} %".replace("-", "−")
+
+
+def _xc_matrix(xdoc: dict, metric: str) -> str:
+    """하중 × 설계안 표 1개(metric C | umax): 칸 = 기준 대비 %(큰 글자) + 값(작은 글자), 색 = 발산 ±0.5(− 파랑 개선 ·
+    + 빨강 악화 — 화면과 같은 뜻), 행에서 가장 나은 칸 ●, 맨 아래 줄 = 최악 하중 기준."""
+    cmap = _cm.map_for("div")
+    designs = xdoc.get("designs") or []
+    base = xdoc.get("base_design")
+    cells = {(c["load"], c["design"]): c for c in xdoc.get("cells") or []}
+    rows = {r_["load"]: r_ for r_ in xdoc.get("rows") or []}
+    cols = {c["design"]: c for c in xdoc.get("cols") or []}
+    unit = (xdoc.get("inputs") or {}).get("length_unit") or ""          # 변위 단위 = 단위계에서 길이만(§6.3)
+    rk, best_k = ("rel_C", "best") if metric == "C" else ("rel_u", "best_u")
+    vk = "C" if metric == "C" else "umax"
+    head = "".join(f"<th>{_e(d['label'])}{' (기준)' if d['id'] == base else ''}</th>" for d in designs)
+    out = [f"<table class='xm'><thead><tr><th>하중</th>{head}</tr></thead><tbody>"]
+
+    def cell_td(rel, val, star, tip):
+        t = 0.5 + max(-0.5, min(0.5, float(rel or 0.0)))
+        col = _cm.rgb(cmap, t)
+        bg = f"rgb({int(col[0])},{int(col[1])},{int(col[2])})"
+        fg = _cm.text_on(col)
+        return (f"<td class='xc' style='background:{bg};color:{fg}' title='{_e(tip)}'><div class='p'>"
+                f"{'● ' if star else ''}{_e(_rel_txt(rel))}</div><div class='v'>{_e(_fmt(val, 4))}"
+                f"{(' ' + _e(unit)) if metric != 'C' and unit else ''}</div></td>")
+    for L in xdoc.get("loads") or []:
+        tag = f" <span class='chip'>패턴 묶음 C{int(L['cluster']) + 1}</span>" if L.get("cluster") is not None else ""
+        tds = []
+        for d in designs:
+            c = cells.get((L["id"], d["id"])) or {}
+            if c.get("skipped") or c.get(vk) is None:
+                why = (c.get("skipped") or {}).get("text") or "—"
+                tds.append(f"<td class='skip' title='{_e(why)}'>—</td>")
+                continue
+            star = (rows.get(L["id"]) or {}).get(best_k) == d["id"]
+            tip = f"{c.get('label') or L['label'] + ' × ' + d['label']} ({c.get('relation')})"
+            tds.append(cell_td(c.get(rk), c.get(vk), star, tip))
+        out.append(f"<tr><td>{_e(L['label'])}{tag} {_verdict(L.get('verdict'))}</td>{''.join(tds)}</tr>")
+    wk, rwk = ("C_worst", "rel_C_worst") if metric == "C" else ("umax_worst", "rel_u_worst")
+    ft = []
+    for d in designs:
+        c = cols.get(d["id"]) or {}
+        ft.append("<td class='skip'>—</td>" if c.get(wk) is None else
+                  cell_td(c.get(rwk), c.get(wk), False, f"최악 하중 기준 {d['label']}"))
+    out.append(f"<tr class='foot'><td><b>최악 하중 기준</b></td>{''.join(ft)}</tr></tbody></table>")
+    return "".join(out)
+
+
+def _xc_pair_list(xdoc: dict) -> list:
+    """문장 refs 순서대로 쌍(칸 2개) — 하중 쌍·설계안 쌍, 없으면 칸 2개 refs. 중복 제거, 상한 report_pairs."""
+    from esl.library import settings as st
+    lim = int((xdoc.get("thresholds") or {}).get("report_pairs", st.XCOMPARE_DEFAULTS["report_pairs"]))
+    base = xdoc.get("base_design")
+    out, seen = [], set()
+    for s_ in (xdoc.get("summary") or {}).get("sentences") or []:
+        rf = s_.get("refs") or {}
+        cand = []
+        for p in rf.get("pairs") or []:
+            if p.get("kind") == "load":
+                cand.append(((p["a"], base), (p["b"], base), p))
+            elif p.get("kind") == "design":
+                cand.append(((p["load"], p["a"]), (p["load"], p["b"]), p))
+        if not cand and len(rf.get("cells") or []) == 2:
+            a, b = rf["cells"]
+            cand.append((tuple(a), tuple(b), None))
+        for a, b, p in cand:
+            key = (a, b)
+            if key in seen or a == b:
+                continue
+            seen.add(key)
+            out.append((a, b, p, s_.get("text")))
+    return out[:lim]
+
+
+def _xc_pairs(xdoc: dict, xarr) -> str:
+    if not xarr:
+        return "<p class='muted'>그림 자료(xcompare.npz) 없음</p>"
+    lid = [str(x) for x in np.asarray(xarr["load_id"]).tolist()]
+    did = [str(x) for x in np.asarray(xarr["design_id"]).tolist()]
+    GF, Gu = np.asarray(xarr["grid_F"]), np.asarray(xarr["grid_u"])
+    cells = {(c["load"], c["design"]): c for c in xdoc.get("cells") or []}
+    dfr = {d["id"]: d for d in xdoc.get("designs") or []}
+    llab = {x["id"]: x["label"] for x in xdoc.get("loads") or []}
+    pl = {(p["a"], p["b"]): p for p in xdoc.get("pairs_load") or []}
+    pdz = {(p["load"], p["a"], p["b"]): p for p in xdoc.get("pairs_design") or []}
+    out = []
+    for a, b, p, text in _xc_pair_list(xdoc):
+        ca, cb = cells.get(tuple(a)), cells.get(tuple(b))
+        if not ca or not cb or ca.get("skipped") or cb.get("skipped") or a[0] not in lid or b[0] not in lid:
+            continue
+        ka, kb, da, db = lid.index(a[0]), lid.index(b[0]), did.index(a[1]), did.index(b[1])
+        Fa, Fb, ua, ub = GF[ka, da], GF[kb, db], Gu[ka, da], Gu[kb, db]
+        fmax = float(max(np.abs(Fa[..., 2]).max(), np.abs(Fb[..., 2]).max()))
+        umx = float(max(ua.max(), ub.max()))
+        vals = []
+        lp = pl.get((a[0], b[0])) or pl.get((b[0], a[0]))
+        dp = pdz.get((a[0], a[1], b[1])) or pdz.get((a[0], b[1], a[1]))
+        if a[1] == b[1] and lp:
+            vals += [f"cos {lp['cos']:.2f}" if lp.get("cos") is not None else "",
+                     f"크기 비 {lp['force_ratio']:.2f}" if lp.get("force_ratio") is not None else "",
+                     f"MAC {lp['mac']:.2f}" if lp.get("mac") is not None else ""]
+        elif a[0] == b[0] and dp and dp.get("mac") is not None:
+            vals.append(f"MAC {dp['mac']:.2f}")
+        modes = [((c.get("mode") or {}).get("label") or (c.get("mode") or {}).get("name")) for c in (ca, cb)]   # 코어 낱말(굽힘 …)
+        vals.append("모드 " + " | ".join(str(m or "—") for m in modes))
+
+        def lab(c):                   # 칸 라벨 = 코어가 만든 cells[].label(화면 그림 제목과 같은 글자)
+            return (cells.get(tuple(c)) or {}).get("label") or f"{llab.get(c[0], c[0])} × {dfr.get(c[1], {}).get('label', c[1])}"
+        figs = []
+        for c, F, u, cc in ((a, Fa, ua, ca), (b, Fb, ub, cb)):
+            fr = dfr[c[1]].get("frame") if dfr.get(c[1]) else None
+            fr = fr or {"L_xi": 1.0, "L_eta": float(F.shape[1]) / float(F.shape[0])}
+            ol = xarr.get("outline_" + c[1])
+            at = cc.get("umax_at") or {}
+            figs.append(("하중 " + lab(c), heatmap(F[..., 2], fr, ol, None, "div", vec=F[..., :2], title="하중 F_n + 면내",
+                                                    w=460, legend_label="F_n", vmax=fmax)))
+            figs.append(("변형 " + lab(c), heatmap(u, fr, ol, None, "seq", title="변형 ‖u‖(강체 제거)", w=460,
+                                                    legend_label="‖u‖", vmax=umx,
+                                                    pin=None if at.get("xi") is None else (at["xi"], at["eta"]))))
+        out.append(f"<div class='card'><h3>{_e(lab(a))} | {_e(lab(b))}</h3><p class='small'>{_e(text)}</p>"
+                   f"<div class='pairvals'>{''.join(f'<span>{_e(v)}</span>' for v in vals if v)}</div>"
+                   f"<div class='grid2'><div>{figs[0][1]}</div><div>{figs[2][1]}</div>"
+                   f"<div>{figs[1][1]}</div><div>{figs[3][1]}</div></div></div>")
+    return "".join(out) or "<p class='muted'>그릴 쌍 없음</p>"
+
+
+def _xc_sections(xdoc: dict, xarr) -> str:
+    sents = (xdoc.get("summary") or {}).get("sentences") or []
+    out = ["<h2>요약</h2><ul class='sent'>"
+           + "".join(f"<li class='{_e(x.get('level'))}' data-id='{_e(x.get('id'))}'>{_e(x.get('text'))}</li>"
+                     for x in sents) + "</ul>"]
+    out.append("<h2>1. 하중 × 설계안 비교</h2><p class='muted small'>칸 = 기준 설계안 대비 % (파랑 = 개선 · 빨강 = 악화), "
+               "작은 글자 = 값, ● = 그 하중에서 가장 나은 설계안. 비운 칸은 마우스를 올리면 사유.</p>"
+               "<div class='grid2'><div class='card'><h3>강성 — 컴플라이언스 C (작을수록 강함)</h3>"
+               + _xc_matrix(xdoc, "C") + "</div><div class='card'><h3>변형 — 평가 영역 최대 변위 umax</h3>"
+               + _xc_matrix(xdoc, "umax") + "</div></div>")
+    out.append("<h2>2. 등가하중 · 변형 모드 비교</h2><p class='muted small'>요약 문장이 가리키는 쌍. 위 = 하중(법선 성분 색 + "
+               "면내 화살표), 아래 = 변형(강체 제거 변위 크기, ○ = 최대 변위 위치). 두 칸은 같은 색 범위.</p>"
+               + _xc_pairs(xdoc, xarr))
+    return "".join(out)

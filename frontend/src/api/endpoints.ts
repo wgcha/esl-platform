@@ -1,6 +1,6 @@
 import { request, API_PREFIX } from "./client";
 import type {
-  AnalysisCreate, AnalysisFileOut, DeleteCheckOut, DeleteOut, AnalysisOut, ComparisonCreate, DispFieldOut, DispLayer, ComparisonOut, EntryCreate, EntryOut, EntryPatch, EntryQuery, FieldLayer, FieldOut, SectionAxis,
+  AnalysisCreate, AnalysisFileOut, XcompareFieldsOut, XcompareOut, DeleteCheckOut, DeleteOut, AnalysisOut, ComparisonCreate, DispFieldOut, DispLayer, ComparisonOut, EntryCreate, EntryOut, EntryPatch, EntryQuery, FieldLayer, FieldOut, SectionAxis,
   SectionOut,
   ArtifactOut, CaseCreate, CaseOut, EslRunOut, ExportTarget, ForcesOut, InspectH3dResult, InspectRadResult, InspectResultsResult, JobOut,
   JobType, LogOut, Me, Metric, Preview, Project, QueueOut, StatusOut, SupportSetOut, SupportSuggestOut, TstarView,
@@ -81,6 +81,10 @@ export const api = {
   analysis: (id: string) => request<AnalysisOut>("GET", `/library/analyses/${id}`),
   analysisDeleteCheck: (id: string) => request<DeleteCheckOut>("GET", `/library/analyses/${id}/delete-check`),
   deleteAnalysis: (id: string) => request<DeleteOut>("DELETE", `/library/analyses/${id}`),
+  /** v0.25.3 §7.3: xcompare.json 그대로(옛 분석 = 404 XC_NOT_AVAILABLE) */
+  xcompare: (id: string) => request<XcompareOut>("GET", `/library/analyses/${id}/xcompare`),
+  /** v0.25.3 §7.3: 칸 ≤ 4개 "<load>:<design>" — range 는 요청 칸 공통 */
+  xcompareFields: (id: string, cells: string[]) => request<XcompareFieldsOut>("GET", `/library/analyses/${id}/xcompare/fields`, { query: { cells: cells.join(",") } }),
   analysisFiles: (id: string) => request<AnalysisFileOut[]>("GET", `/library/analyses/${id}/files`),
   analysisReportUrl: (id: string) => `${API_PREFIX}/library/analyses/${id}/report`,
   analysisDownloadUrl: (id: string, rel: string) => `${API_PREFIX}/library/analyses/${id}/download` + `?rel=${encodeURIComponent(rel)}`,

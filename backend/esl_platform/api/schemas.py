@@ -1121,6 +1121,10 @@ class AnalysisOptions(_Req):
     target_inch: float | None = Field(default=None, gt=0)
     # §12.1 최적화 하중(덱 subcase) 구성: 없으면 설정 optdeck.cases(기본 all = 모든 씬)
     optdeck_cases: Literal["all", "representative", "representative+worst"] | None = None
+    # v0.25.3 라이브러리 종합분석 v2(esl_library_analysis_v2.md §7.3): 기준 설계안(분석 항목·대상 항목 ID, 없으면 자동) ·
+    # 하중 × 설계안 비교 단계 실행 여부(없으면 설정 xcompare.enabled)
+    base_design: str | None = Field(default=None, min_length=1, max_length=64)
+    xcompare: bool | None = None
 
 
 class AnalysisCreate(_Req):
@@ -1217,6 +1221,88 @@ class AnalysisFileOut(_Out):
     size: int
     path: str
     downloadable: bool
+
+
+# ---------------------------------------------------------------- v0.25.3 라이브러리 종합분석 v2(esl_library_analysis_v2.md §7.1·§7.3)
+# xcompare.json 그대로(esl/xcompare/1). 키 이름은 계약 §7.1 과 같다(api/types.ts 와 check:api). 안쪽 목록 원소는 코어가 쓴 dict 를 그대로 둔다
+# (모르는 키도 잃지 않도록 extra=allow) — 화면 계약은 아래 최상위 키 + 문장 {id, level, code, text, refs}.
+class _XcDoc(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class XcompareReason(_XcDoc):
+    code: str
+    text: str
+
+
+class XcompareSentence(_XcDoc):
+    id: str
+    level: str                                     # info | good | warn | muted
+    code: str
+    text: str
+    refs: dict[str, Any] = Field(default_factory=dict)      # {cells[], pairs[]}
+
+
+class XcompareSummary(_XcDoc):
+    sentences: list[XcompareSentence] = Field(default_factory=list)
+    limit: XcompareSentence | None = None          # S-LIMIT 한계 문장 객체(목록 밖, 항상) — 건너뜀·실패 문서는 null
+
+
+class XcompareOut(_XcDoc):
+    schema_: str = Field(alias="schema")           # "esl/xcompare/1"
+    created_at: str | None = None
+    status: Literal["ok", "skipped", "failed"]
+    reason: XcompareReason | None = None
+    source: str | None = None
+    base_design: str | None = None
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    designs: list[dict[str, Any]] = Field(default_factory=list)
+    loads: list[dict[str, Any]] = Field(default_factory=list)
+    cells: list[dict[str, Any]] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    cols: list[dict[str, Any]] = Field(default_factory=list)
+    own: list[dict[str, Any]] = Field(default_factory=list)
+    pairs_load: list[dict[str, Any]] = Field(default_factory=list)
+    pairs_design: list[dict[str, Any]] = Field(default_factory=list)
+    summary: XcompareSummary = Field(default_factory=XcompareSummary)
+    thresholds: dict[str, Any] = Field(default_factory=dict)
+    cut: dict[str, Any] = Field(default_factory=dict)
+    stats: dict[str, Any] = Field(default_factory=dict)
+    warnings: list[Any] = Field(default_factory=list)
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+
+class XcompareGrid(_Out):
+    nx: int
+    ny: int
+
+
+class XcompareRange(_Out):
+    F: float          # 요청 칸 공통 max |F_n|(발산 ±F)
+    u: float          # 요청 칸 공통 max u(순차 0..u)
+
+
+class XcompareFieldPin(_Out):
+    xi: float | None = None
+    eta: float | None = None
+
+
+class XcompareFieldCell(_Out):
+    load: str
+    design: str
+    F_n: list[list[float]]
+    F_xi: list[list[float]]
+    F_eta: list[list[float]]
+    u: list[list[float]]
+    pin: XcompareFieldPin | None = None
+    outline: list[Any] = Field(default_factory=list)
+
+
+class XcompareFieldsOut(_Out):
+    grid: XcompareGrid
+    range: XcompareRange
+    cells: list[XcompareFieldCell]
 
 
 # ---------------------------------------------------------------- P3-UX: 업로드·찾아보기·버전(계약 esl_p3_ux.md §1~§3)

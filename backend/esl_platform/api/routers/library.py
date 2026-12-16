@@ -30,6 +30,8 @@ from ..schemas import (
     ExportBatchOut,
     ExportBatchSummary,
     JobOut,
+    XcompareFieldsOut,
+    XcompareOut,
 )
 from ..services import bundle as bundle_svc
 from ..services import comparisons as cmp_svc
@@ -149,6 +151,20 @@ def analysis_delete(aid: str, request: Request, principal: Principal = Depends(g
 def analysis_report(aid: str, request: Request, download: bool = False,
                     principal: Principal = Depends(get_principal)) -> Response:
     return html_report(svc.analysis_report(get_ctx(request), aid), f"analysis_{aid}_report.html", download)
+
+
+@router.get("/library/analyses/{aid}/xcompare", response_model=XcompareOut)
+def analysis_xcompare(aid: str, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """v0.25.3 하중 × 설계안 비교 결과(xcompare.json 그대로). 없음 404 XC_NOT_AVAILABLE, 프로젝트 조회 권한 없음 403."""
+    return svc.xcompare_doc(get_ctx(request), aid, principal)
+
+
+@router.get("/library/analyses/{aid}/xcompare/fields", response_model=XcompareFieldsOut)
+def analysis_xcompare_fields(aid: str, request: Request,
+                             cells: str = Query(min_length=1, max_length=2000, description="<load>:<design>[,…] (≤ pair_fields_max 칸)"),
+                             principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_NOT_AVAILABLE."""
+    return svc.xcompare_fields(get_ctx(request), aid, cells, principal)
 
 
 @router.get("/library/analyses/{aid}/files", response_model=list[AnalysisFileOut])

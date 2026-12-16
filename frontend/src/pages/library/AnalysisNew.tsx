@@ -37,6 +37,8 @@ export interface AnalysisForm {
   deckCases: OptdeckCases;
   /** v0.10.0: 라이브러리에서 선택한 ESL(?entries=) — 있으면 필터 대신 filters.entry_ids */
   entryIds: string[];
+  /** v0.25.3 §7.4: 기준 설계안(항목 ID, "" = 자동) — 모델 버전이 2개 이상일 때만 보임 */
+  baseDesign: string;
 }
 
 const DECK_HINT: Record<OptdeckCases, string> = {
@@ -62,7 +64,24 @@ export const DEFAULT_FORM: AnalysisForm = {
   targetInch: "",
   deckCases: "all",
   entryIds: [],
+  baseDesign: "",
 };
+
+/** v0.25.3 §7.4: 포함 항목(+설계 대상)의 모델 버전 목록 — 버전마다 첫 항목 ID 가 base_design 값. 2개 미만이면 빈 목록(선택 숨김).
+ *  라벨 = 코어 설계안 라벨 규칙과 같게: 버전만, 모델 이름이 둘 이상일 때만 "모델 · 버전" */
+export function designChoices(matched: EntryOut[], target?: EntryOut): { id: string; label: string }[] {
+  const m = new Map<string, EntryOut>();
+  for (const e of [...(target ? [target] : []), ...matched]) {
+    const k = `${e.model.name ?? "?"}|${e.model.version ?? ""}`;
+    if (!m.has(k)) m.set(k, e);
+  }
+  if (m.size < 2) return [];
+  const multi = new Set([...m.values()].map((e) => e.model.name ?? "?")).size > 1;
+  return [...m.values()].map((e) => ({
+    id: e.id,
+    label: e.model.version ? (multi ? `${e.model.name ?? "?"} · ${e.model.version}` : e.model.version) : (e.model.name ?? "?"),
+  }));
+}
 
 /** 폼 → filters(키마다 목록, 빈 키는 보내지 않음 = 전체) */
 export function toFilters(f: AnalysisForm): AnalysisFilters {
@@ -146,6 +165,8 @@ export function AnalysisNew() {
   const list = entries.data ?? [];
   const { reason, fieldErr, matched } = validateForm(f, entries.data);
   const nRep = Number(f.nRep);
+  const designs = designChoices(matched, entries.data?.find((x) => x.id === f.target));
+  const baseOk = designs.some((d) => d.id === f.baseDesign);
 
   async function submit() {
     setBusy(true);
@@ -158,6 +179,7 @@ export function AnalysisNew() {
       worst_case: f.worstCase,
       optdeck_cases: f.deckCases,
     };
+    if (baseOk) options.base_design = f.baseDesign;
     if (posNum(f.targetMass) !== null) options.target_mass = posNum(f.targetMass);
     if (posNum(f.targetInch) !== null) options.target_inch = posNum(f.targetInch);
     try {
@@ -201,6 +223,18 @@ export function AnalysisNew() {
               ))}
             </select>
           </Field>
+          {designs.length > 0 && (
+            <Field label="기준 설계안" hint="비교 %의 기준이 되는 모델 버전 — 자동 = 대상 항목의 모델, 없으면 가장 앞 버전">
+              <select aria-label="기준 설계안" value={baseOk ? f.baseDesign : ""} onChange={(e) => set("baseDesign", e.target.value)}>
+                <option value="">자동</option>
+                {designs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           {f.entryIds.length > 0 ? (
             <div className="inline-actions" data-testid="picked-entries">
               <span className="small">라이브러리에서 선택한 ESL {f.entryIds.length}개</span>

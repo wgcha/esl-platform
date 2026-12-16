@@ -1,0 +1,1029 @@
+"""라이브러리 종합분석 v2 — 하중 × 설계안 비교(강성 C · 변형 umax) + 등가하중 · 변형 모드 비교
+(계약 docs/contracts/esl_library_analysis_v2.md §3·§4·§5·§7.1, D-0.25.3-3~9).
+
+``run(entries, target, opts, env) -> (doc, arrays)`` — ``xcompare.json``(``SCHEMA``) 문서 + ``xcompare.npz`` 배열.
+
+- 하중 = 분석 항목 1개의 전 노드 ESL(raw ``f``) + 3-2-1, 설계안 = 항목(+ 대상)의 서로 다른 ``mesh_sha256``.
+- 칸(하중 k × 설계안 d)마다 관계(``XPLAN`` 행 — self · topo · cross · size)를 판정하고 그 행의 열(load · sup · disp)만
+  읽어 공용 함수를 고른다(관계 이름으로 분기하지 않음). 계산은 전부 기존 함수 호출: 풀이·C·umax = ``evaluate.evaluate``,
+  평가 영역 = ``eval_region.eval_mask``, 다른 메시 전달 = ``load_transfer.run_transfer_plan``, 지지 이전 =
+  ``compare_lt.transfer_supports``, 변위 보간 = ``load_transfer.build_disp`` + ``stiffness_metric.apply_disp``, 강체 제거 =
+  ``stiffness_metric.remove_rigid``, MAC = ``bforce.mac``, 모드 비율 = ``modes.classify``, umax 위치 = ``cfield.umax_pin``,
+  하중 패턴 = ``pattern``(특징·cos·하중 중심·집중도). 문장 = ``narrate.build``(규칙 표 → 문구 자원).
+- 파일 IO·설정 해석 없음: 임계는 ``opts["thresholds"]``(``settings.xcompare_thresholds``), 솔버·평가 영역·전달·모드 기준은
+  ``env``(작업 params ``xcompare_env`` — 강성 스터디 스냅샷과 같은 읽기 경로)로 받는다. 저장·읽기는 ``save``·``load`` 두
+  함수만(분석 폴더 ``<esl_root>/_analysis/<id>/`` — 바이트 결정적).
+
+인수
+----
+entries : 분석 항목(LibraryEntry) — ``raw`` 가 없으면 ``env["raw_of"](entry_id) -> raw dict`` 로 읽는다(고른 하중·설계안만).
+target  : 대상 항목(LibraryEntry | None) — 있으면 그 메시도 설계안이고 기준 후보.
+opts    : {"base_design": 항목 ID | None, "source": "full", "thresholds": {§8.1 + cos_min}, "analysis": analysis.json 결과
+           (load_cases·clusters·cases — 고르기 순서·패턴 묶음 꼬리표) | None, "grid": {nx, ny} | None}
+env     : {"solver": {drill_factor, backend, …점검 키}, "reaction_warn": float,
+           "eval_region": {"mode", "free_edge_mm", "boxes"}, "load_transfer": 스터디 load_transfer 설정(방법·work),
+           "mode": opt_run.mode 기준값, "frame": {frame_min_holes, frame_match_mm, frame_resid_mm, hole_min_perimeter_mm},
+           "units_label": str | None, "raw_of": callable | None, "messages": {코드: 문구} | None, "progress": callable | None}
+"""
+from __future__ import annotations
+
+import os
+import time
+import zipfile
+
+import numpy as np
+
+from esl.errors import EslError
+from esl.library import _util as U
+from esl.library import narrate, pattern
+
+SCHEMA = "esl/xcompare/1"
+JSON_NAME = "xcompare.json"
+NPZ_NAME = "xcompare.npz"
+STATUSES = ("ok", "skipped", "failed")
+
+# 문서 최상위 키(§7.1) — B1(응답 스키마)·F1(api/types.ts) 이 같은 이름을 쓴다.
+DOC_KEYS = ("schema", "created_at", "status", "reason", "source", "base_design", "inputs", "designs", "loads", "cells",
+            "rows", "cols", "own", "pairs_load", "pairs_design", "summary", "thresholds", "cut", "stats", "warnings")
+DESIGN_KEYS = ("id", "label", "mesh_sha256", "topo_sha256", "entry_id", "n_nodes", "version", "product")
+LOAD_KEYS = ("id", "label", "scene_key", "design", "verdict", "cluster", "sum_abs_f")
+CELL_KEYS = ("load", "design", "relation", "kind", "C", "umax", "umax_at", "mode", "rel_C", "rel_u", "transfer",
+             "reaction_rel", "skipped")
+ROW_KEYS = ("load", "order", "best", "best_u")
+COL_KEYS = ("design", "worst_load", "worst_load_u", "C_worst", "umax_worst", "rel_C_worst", "rel_u_worst")
+OWN_KEYS = ("scene_key", "label", "cells", "a", "b", "rel_u", "rel_C")
+PAIR_LOAD_KEYS = ("a", "b", "cos", "force_ratio", "center_a", "center_b", "shift", "conc_a", "conc_b", "mac",
+                  "cluster_same", "same_scene", "verdict")
+PAIR_DESIGN_KEYS = ("load", "a", "b", "mac", "mode_delta", "umax_shift", "verdict")
+SENTENCE_KEYS = ("id", "level", "code", "text", "refs")
+# 칸 종류(§1.3): own = 낙하 그대로(하중을 자기 설계안에), same_load = 같은 하중을 다른 설계안에.
+KINDS = ("own", "same_load")
+
+# xcompare.npz 키(§7.1): grid_F (K, D, nx, ny, 3 국부 성분 ξ·η·n) · grid_u (K, D, nx, ny) 강체 제거 변위 셀 평균 ‖u‖ ·
+# load_id (K,) · design_id (D,) · outline_<design id> (S, 2, 2) 설계안 외곽 선분(정규화 좌표). 비운 칸 = 0.
+NPZ_KEYS = ("grid_F", "grid_u", "load_id", "design_id")
+OUTLINE_PREFIX = "outline_"
+
+# 사유 코드(문서 reason·칸 skipped·API 오류). 문구는 resources/lib_summary_messages.json.
+REASONS = ("XC_DISABLED", "XC_FAILED", "XC_NO_DESIGN", "XC_SIZE_MISMATCH", "XC_SOURCE_UNAVAILABLE", "XC_MEMORY",
+           "XC_SOLVE_FAILED", "XC_NOT_IMPLEMENTED")
+
+# ---------------------------------------------------------------- 계획 표 (§3.2 — 선언형, 빈 칸 = CONFIG_INVALID)
+# 행 = 하중 항목 메시와 설계안 메시의 관계(판정 순서대로 첫 일치). 열만 읽어 공용 함수를 고른다.
+#   test : 판정 이름(_RELATION_TESTS) · load : raw | node | work | none · sup : entry | node | xfer | none ·
+#   disp : I | interp | none(기준 설계안 노드로 변위 옮기기) · kind : own | same_load | none
+XPLAN = (
+    {"relation": "self", "test": "mesh_sha", "load": "raw", "sup": "entry", "disp": "I", "kind": "own"},
+    {"relation": "topo", "test": "topo_sha", "load": "node", "sup": "node", "disp": "I", "kind": "same_load"},
+    {"relation": "cross", "test": "size_tol", "load": "work", "sup": "xfer", "disp": "interp", "kind": "same_load"},
+    {"relation": "size", "test": "always", "load": "none", "sup": "none", "disp": "none", "kind": "none"},
+)
+XPLAN_COLS = ("relation", "test", "load", "sup", "disp", "kind")
+XPLAN_VALUES = {"test": ("mesh_sha", "topo_sha", "size_tol", "always"), "load": ("raw", "node", "work", "none"),
+                "sup": ("entry", "node", "xfer", "none"), "disp": ("I", "interp", "none"),
+                "kind": ("own", "same_load", "none")}
+
+# 하중 출처 표(§3.2): v0.25.3 은 full(전 노드 ESL)만 켬 — 키 집합 = esl.view3d_src.KEYS(check_plan).
+SOURCES = {"jig": {"state": "later"}, "jig_disp": {"state": "later"}, "jig_spring": {"state": "later"},
+           "full": {"state": "on"}, "bforce": {"state": "later"}, "fint": {"state": "later"}}
+SOURCE_STATES = ("on", "later")
+
+
+def check_plan(plan=XPLAN, sources=SOURCES) -> None:
+    """계획 표·출처 표 검사: 모든 열 채움·알려진 값, 마지막 행 = always, 출처 키 = view3d_src.KEYS."""
+    from esl import view3d_src
+
+    if not plan:
+        raise EslError("CONFIG_INVALID", "xcompare.XPLAN 이 비어 있음")
+    seen = set()
+    for i, row in enumerate(plan):
+        for col in XPLAN_COLS:
+            v = row.get(col) if isinstance(row, dict) else None
+            if v is None or v == "":
+                raise EslError("CONFIG_INVALID", f"xcompare.XPLAN[{i}].{col} 빈 칸")
+            if col in XPLAN_VALUES and v not in XPLAN_VALUES[col]:
+                raise EslError("CONFIG_INVALID", f"xcompare.XPLAN[{i}].{col} = {v!r} — {list(XPLAN_VALUES[col])}")
+        if set(row) - set(XPLAN_COLS):
+            raise EslError("CONFIG_INVALID", f"xcompare.XPLAN[{i}] 모르는 열 {sorted(set(row) - set(XPLAN_COLS))}")
+        if row["relation"] in seen:
+            raise EslError("CONFIG_INVALID", f"xcompare.XPLAN 관계 {row['relation']} 중복")
+        seen.add(row["relation"])
+    if plan[-1]["test"] != "always":
+        raise EslError("CONFIG_INVALID", "xcompare.XPLAN 마지막 행 test = always 여야 함")
+    if set(sources) != set(view3d_src.KEYS):
+        raise EslError("CONFIG_INVALID", f"xcompare.SOURCES 키 {sorted(sources)} ≠ view3d_src.KEYS {sorted(view3d_src.KEYS)}")
+    for k, v in sources.items():
+        if not isinstance(v, dict) or v.get("state") not in SOURCE_STATES:
+            raise EslError("CONFIG_INVALID", f"xcompare.SOURCES[{k}].state — {list(SOURCE_STATES)}")
+
+
+def source_ok(source: str | None) -> bool:
+    """요청 출처가 이번 버전에서 켜져 있나(아니면 호출자가 422 XC_SOURCE_UNAVAILABLE)."""
+    return (SOURCES.get(source or "full") or {}).get("state") == "on"
+
+
+# ---------------------------------------------------------------- 문서
+def empty_doc(status: str, code: str | None = None, text: str | None = None, *, thresholds: dict | None = None,
+              entry_ids=(), base_design=None, source: str = "full") -> dict:
+    """비교 없이 끝난 문서(skipped·failed) — 화면·보고서는 옛 구성 + 사유 1줄. 키 집합은 ok 문서와 같다."""
+    if status not in STATUSES:
+        raise EslError("INPUT_INVALID", f"status {status!r} — {list(STATUSES)}")
+    return U.jsonable({
+        "schema": SCHEMA, "created_at": U.utcnow(), "status": status,
+        "reason": None if code is None else {"code": code, "text": text or code},
+        "source": source, "base_design": base_design,
+        "inputs": {"entry_ids": list(entry_ids), "mesh_sha256": [], "cfg_sha256": None},
+        "designs": [], "loads": [], "cells": [], "rows": [], "cols": [], "own": [], "pairs_load": [], "pairs_design": [],
+        "summary": {"sentences": [], "limit": None}, "thresholds": dict(thresholds or {}),
+        "cut": {"loads": [], "designs": []}, "stats": {"n_factorizations": 0, "n_solves": 0, "seconds": 0.0},
+        "warnings": []})
+
+
+def run(entries, target, opts: dict | None, env: dict | None) -> tuple[dict, dict]:
+    """하중 × 설계안 비교 실행 → (doc, arrays). 실패는 EslError(호출자가 ``empty_doc("failed", …)`` 로 저장 — 분석은 성공)."""
+    t0 = time.monotonic()
+    check_plan()
+    o = dict(opts or {})
+    env = dict(env or {})
+    source = o.get("source") or "full"
+    if not source_ok(source):
+        raise EslError("XC_SOURCE_UNAVAILABLE", f"하중 출처 {source!r} 는 이번 버전에서 꺼져 있음(full 만)")
+    th = thresholds_of(o.get("thresholds"))
+    entries = list(entries)
+    if not entries:
+        raise EslError("INPUT_INVALID", "비교할 하중(항목)이 없음")
+    msgs = env.get("messages") or _messages()
+    progress = env.get("progress") or (lambda _s: None)
+    ctx = _Ctx(entries, target, env, th)
+    designs, cut_designs = _pick_designs(ctx, o.get("base_design"), int(th["max_designs"]), msgs)
+    loads, cut_loads = _pick_loads(entries, o.get("analysis") or {}, int(th["max_loads"]))
+    base = designs[0]["id"] if not any(d["is_base"] for d in designs) else next(d["id"] for d in designs if d["is_base"])
+    lrecs, scene_lab = _load_records(loads, designs, o.get("analysis") or {}, msgs)
+    g = o.get("grid") or (ctx.design_entry(base).meta.get("grid") or {})
+    nx, ny = int(g["nx"]), int(g["ny"])
+    K, D = len(loads), len(designs)
+    grid_F = np.zeros((K, D, nx, ny, 3))
+    grid_M = np.zeros((K, D, nx, ny, 3))
+    grid_u = np.zeros((K, D, nx, ny))
+    cells: dict = {}
+    ud: dict = {}
+    warns: list = []
+    stats = {"n_factorizations": 0, "n_solves": 0}
+    for di, d in enumerate(designs):
+        progress(f"설계안 {di + 1}/{D} — {d['label']}")
+        _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, stats, msgs, nx, ny)
+    # ---- 행렬 지표(§4)
+    order = [d["id"] for d in designs]
+    lid = [e.entry_id for e in loads]
+    _rel_to_base(cells, lid, order, base)
+    rows = _rows(cells, lid, order)
+    cols = _cols(cells, lid, order, base)
+    own = _own(cells, lrecs, order, base, scene_lab)
+    # ---- 등가하중·변형 모드 비교(§5)
+    pairs_load = _pairs_load(ctx, loads, lrecs, designs, base, cells, ud, grid_F, grid_M, th)
+    pairs_design = _pairs_design(ctx, lid, designs, cells, ud, th, warns, msgs)
+    warns += _mapping_warnings(lrecs, o.get("analysis") or {}, th)
+    _cell_labels(cells, lrecs, designs, scene_lab, msgs)
+    _warning_texts(warns, cells, lrecs, designs, msgs)
+    units = _units(ctx, env)
+    doc = {"schema": SCHEMA, "created_at": U.utcnow(), "status": "ok", "reason": None, "source": source,
+           "base_design": base,
+           "inputs": {"entry_ids": [e.entry_id for e in entries], "mesh_sha256": [d["mesh_sha256"] for d in designs],
+                      "cfg_sha256": _cfg_sha(th, env), "units_label": units,
+                      "length_unit": narrate.length_unit(units, _length_units())},
+           "designs": [{k: d[k] for k in DESIGN_KEYS} | {"is_base": d["is_base"], "versions": d["versions"]}
+                       for d in designs],
+           "loads": lrecs, "cells": [cells[(k, dd)] for k in lid for dd in order],
+           "rows": rows, "cols": cols, "own": own, "pairs_load": pairs_load, "pairs_design": pairs_design,
+           "summary": {"sentences": [], "limit": None}, "thresholds": th,
+           "cut": {"loads": cut_loads, "designs": cut_designs},
+           "stats": {**stats, "seconds": 0.0}, "warnings": warns}
+    doc = U.jsonable(doc)
+    doc["summary"] = U.jsonable(narrate.build(doc, msgs, {**th, "length_unit": doc["inputs"]["length_unit"]}))
+    doc["stats"]["seconds"] = round(time.monotonic() - t0, 3)
+    arrays = {"grid_F": grid_F, "grid_u": grid_u, "load_id": np.array(lid, dtype=str),
+              "design_id": np.array(order, dtype=str)}
+    for d in designs:
+        m = ctx.mesh(d)
+        arrays[OUTLINE_PREFIX + d["id"]] = _an().boundary_outline(m["x0"], m["conn"], m["elem_type"], d["frame"])
+    return doc, arrays
+
+
+# ---------------------------------------------------------------- 설정·자원
+def thresholds_of(th: dict | None) -> dict:
+    """판정 임계 = settings.XCOMPARE_DEFAULTS + convergence.cos_min 기본 위에 호출자 값(설정 해석은 호출자 — 여기선 채움만)."""
+    from esl.library import settings as st
+    out = dict(st.XCOMPARE_DEFAULTS)
+    out["cos_min"] = st.DEFAULTS[("convergence", "cos_min")]
+    for k, v in (th or {}).items():
+        if k not in out:
+            raise EslError("CONFIG_INVALID", f"xcompare thresholds: 모르는 키 {k}")
+        out[k] = v
+    return out
+
+
+def _messages() -> dict:
+    from esl.io import messages as mio
+    return mio.messages(narrate.MESSAGES_PATH)
+
+
+def _length_units() -> dict:
+    """단위계 → 길이 단위 표(자원 ``lib_summary_messages.json`` 의 ``length_units`` — §6.3)."""
+    from esl.io import messages as mio
+    return mio.section(narrate.MESSAGES_PATH, "length_units")
+
+
+def _cfg_sha(th: dict, env: dict) -> str:
+    import hashlib
+    import json
+    keep = {k: v for k, v in env.items() if k not in ("raw_of", "messages", "progress")}
+    s = json.dumps(U.jsonable({"thresholds": th, "env": keep}), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def _units(ctx, env) -> str | None:
+    if env.get("units_label"):
+        return str(env["units_label"])
+    for e in ctx.all_entries:
+        u = (e.meta.get("model") or {}).get("units_label")
+        if u:
+            return str(u)
+    return None
+
+
+def _an():
+    from esl.library import analysis
+    return analysis
+
+
+# ---------------------------------------------------------------- 고르기 (§3.3)
+class _Ctx:
+    """항목 raw·설계안 메시·전달 캐시(실행 1회 수명)."""
+
+    def __init__(self, entries, target, env, th):
+        self.entries = entries
+        self.target = target
+        self.all_entries = ([target] if target is not None else []) + list(entries)
+        self.env = env
+        self.th = th
+        self._raw: dict = {}
+        self._mesh: dict = {}
+        self._h: dict = {}
+        self._place: dict = {}
+        self._disp: dict = {}
+        self.by_id = {e.entry_id: e for e in self.all_entries}
+
+    def raw(self, e) -> dict:
+        eid = e.entry_id
+        if eid not in self._raw:
+            r = e.raw
+            if r is None:
+                f = self.env.get("raw_of")
+                r = f(eid) if callable(f) else None
+            if r is None:
+                raise EslError("INPUT_INVALID", f"항목 {eid}: 원본(raw) 배열 없음 — env raw_of 필요")
+            self._raw[eid] = {k: r[k] for k in _RAW_NEED if k in r}
+        return self._raw[eid]
+
+    def design_entry(self, did):
+        return self.by_id[self.designs[did]["entry_id"]]
+
+    def mesh(self, d) -> dict:
+        if d["id"] not in self._mesh:
+            r = self.raw(self.by_id[d["entry_id"]])
+            ne = int(np.asarray(r["elem_type"]).size)
+            self._mesh[d["id"]] = {"node_id": np.asarray(r["node_id"]), "x0": np.asarray(r["x0"], dtype=np.float64),
+                                   "conn": np.asarray(r["conn"]), "elem_type": np.asarray(r["elem_type"]),
+                                   "thickness": np.asarray(r["thickness"]), "E": np.asarray(r["E"]),
+                                   "nu": np.asarray(r["nu"]),
+                                   "elem_id": np.asarray(r.get("elem_id", np.arange(1, ne + 1))),
+                                   "elem_pid": np.asarray(r.get("elem_pid", np.ones(ne, dtype=np.int64)))}
+        return self._mesh[d["id"]]
+
+    def h(self, d) -> float:
+        """사영 길이 척도 h = 설계안 메시 모서리 길이 중앙값(스터디 ①② ``_lt_h`` 와 같은 계산)."""
+        if d["id"] not in self._h:
+            from esl.opt.mesh_check import _edge_lengths
+            m = self.mesh(d)
+            L = _edge_lengths(m["x0"], np.asarray(m["conn"], dtype=np.int64), np.asarray(m["elem_type"]).astype(int))
+            self._h[d["id"]] = float(np.nanmedian(L))
+        return self._h[d["id"]]
+
+    def placement(self, src_key, src_mesh, src_frame, d) -> dict:
+        """원본 메시 → 설계안 배치(스터디 ②③ auto 판정 ``step_graph.frame_check`` + ``placement_of``), 쌍마다 1회."""
+        key = (src_key, d["id"])
+        if key not in self._place:
+            from esl.doe import step_graph as sg
+            fr = self.env.get("frame") or {}
+            ft = {k: fr[k] for k in ("frame_min_holes", "frame_match_mm", "frame_resid_mm") if k in fr}
+            cfg = {"select": {"step_graph": {"fixed_transfer": ft}}} if ft else None
+            kw = {"hole_min_perimeter": float(fr["hole_min_perimeter_mm"])} if fr.get("hole_min_perimeter_mm") else {}
+            tm = self.mesh(d)
+            fc = sg.frame_check({k: src_mesh[k] for k in ("x0", "conn", "elem_type", "node_id")},
+                                {k: tm[k] for k in ("x0", "conn", "elem_type", "node_id")}, None, cfg, h=self.h(d), **kw)
+            pl = sg.placement_of(fc)
+            out = {k: v for k, v in pl.items() if k in ("kind", "R", "t")}
+            if out["kind"] == "frame":
+                out.update(src_frame=src_frame, dst_frame=d["frame"])
+            self._place[key] = out
+        return self._place[key]
+
+
+_RAW_NEED = ("node_id", "x0", "elem_id", "elem_type", "conn", "elem_pid", "thickness", "E", "nu", "f",
+             "support_node_id", "support_dof")
+
+
+def _version_rank(designs) -> dict:
+    from esl.library import compare as cmp
+    vs = cmp.sort_versions([d["version"] for d in designs])
+    return {v: i for i, v in enumerate(vs)}
+
+
+def _pick_designs(ctx, base_entry, max_designs, msgs=None) -> tuple[list, list]:
+    """설계안 = 서로 다른 mesh_sha256(대표 항목 = 대상 → 첫 항목). 버전 자연 정렬, 기준 = base_design → 대상 → 첫째.
+    상한 초과 = 기준 + 항목 수 많은 순(동률 = 정렬 순)."""
+    groups: dict = {}
+    for e in ctx.all_entries:
+        m = e.meta.get("mesh_sha256")
+        if m not in groups:
+            md = e.meta.get("model") or {}
+            groups[m] = {"mesh_sha256": m, "topo_sha256": e.meta.get("topo_sha256"), "entry_id": e.entry_id,
+                         "version": None if md.get("version") is None else str(md.get("version")),
+                         "product": md.get("product"), "n_nodes": int(md.get("n_nodes") or 0) or None,
+                         "frame": e.meta["frame"], "n": 0, "is_base": False}
+    vers: dict = {}
+    for e in ctx.all_entries:                 # 같은 메시(= 한 설계안)에 묶인 버전들 — 두께만 다른 버전도 묶인다(한계 문장)
+        v = (e.meta.get("model") or {}).get("version")
+        if v is not None:
+            vers.setdefault(e.meta.get("mesh_sha256"), set()).add(str(v))
+    for e in ctx.entries:
+        groups[e.meta.get("mesh_sha256")]["n"] += 1
+    ds = list(groups.values())
+    from esl.library import compare as cmp
+    for d in ds:
+        d["versions"] = cmp.sort_versions(vers.get(d["mesh_sha256"]) or [])
+    vr = _version_rank(ds)
+    ds.sort(key=lambda d: (vr.get(d["version"], len(vr)), str(d["product"]), str(d["mesh_sha256"])))
+    if base_entry:
+        e = ctx.by_id.get(str(base_entry))
+        if e is None:
+            raise EslError("BASE_DESIGN_INVALID", f"기준 설계안 {base_entry} 가 분석 항목·대상이 아님")
+        bm = e.meta.get("mesh_sha256")
+    elif ctx.target is not None:
+        bm = ctx.target.meta.get("mesh_sha256")
+    else:
+        bm = ds[0]["mesh_sha256"]
+    for d in ds:
+        d["is_base"] = d["mesh_sha256"] == bm
+    cut = []
+    if len(ds) > max_designs:
+        rest = sorted([d for d in ds if not d["is_base"]], key=lambda d: (-d["n"], ds.index(d)))
+        keep = {id(d) for d in [x for x in ds if x["is_base"]] + rest[:max(0, max_designs - 1)]}
+        cut = [d["mesh_sha256"] for d in ds if id(d) not in keep]
+        ds = [d for d in ds if id(d) in keep]
+    labels = design_labels(ds, msgs)
+    for i, d in enumerate(ds):
+        d["id"] = f"D{i + 1}"
+        d["label"] = labels[i]
+        if d["n_nodes"] is None:
+            d["n_nodes"] = int(np.asarray(ctx.raw(ctx.by_id[d["entry_id"]])["node_id"]).size)
+    ctx.designs = {d["id"]: d for d in ds}
+    return ds, cut
+
+
+def _pick_loads(entries, an_res, max_loads) -> tuple[list, list]:
+    """하중 = 분석 항목 전부. 상한 초과 = 패턴 묶음 대표 → 최악 → Σ|f| 큰 순(결정적), 행 순서 = 입력 순서."""
+    if len(entries) <= max_loads:
+        return list(entries), []
+    ids = [e.entry_id for e in entries]
+    prio = []
+    cl = an_res.get("clusters") or []
+    src = ([c.get("medoid_entry") for c in cl] + [c.get("worst_entry") for c in cl]) if cl else \
+        [lc.get("entry_id") for lc in an_res.get("load_cases") or []]
+    for eid in src:
+        if eid in ids and eid not in prio:
+            prio.append(eid)
+    sab = {e.entry_id: float((e.meta.get("summary") or {}).get("sum_abs_f") or 0.0) for e in entries}
+    rest = sorted([i for i in ids if i not in prio], key=lambda i: (-sab[i], ids.index(i)))
+    pick = set((prio + rest)[:max_loads])
+    return [e for e in entries if e.entry_id in pick], [i for i in ids if i not in pick]
+
+
+# ---------------------------------------------------------------- 표시 이름(라벨) — 문장·행렬·그림 제목·보고서가 같은 라벨
+# 문구·구분자는 resources/lib_summary_messages.json(LOAD_LABEL*·DESIGN_LABEL*·LABEL_SRC·DROP_*) — 코드에는 키만.
+def _msgs(msgs) -> dict:
+    return msgs if msgs is not None else _messages()
+
+
+def design_label(d: dict, multi_product: bool, msgs=None) -> str:
+    """설계안 라벨 = 버전만(DESIGN_LABEL), 설계안끼리 모델 이름이 다를 때만 "모델 · 버전"(DESIGN_LABEL_MODEL).
+    버전이 없으면 모델 → 메시 해시 앞 6자리."""
+    m = _msgs(msgs)
+    v, p = d.get("version"), d.get("product")
+    if v is None:
+        return str(p) if p is not None else str(d.get("mesh_sha256") or "")[:6]
+    if multi_product and p is not None:
+        return m["DESIGN_LABEL_MODEL"].format(product=p, version=v)
+    return m["DESIGN_LABEL"].format(version=v)
+
+
+def design_labels(ds, msgs=None) -> list:
+    """설계안 목록 → 라벨(같은 라벨이 둘 이상이면 LABEL_SRC 로 메시 해시 앞 6자리를 괄호에)."""
+    m = _msgs(msgs)
+    multi = len({d.get("product") for d in ds if d.get("product") is not None}) > 1
+    labs = [design_label(d, multi, m) for d in ds]
+    return [m["LABEL_SRC"].format(label=x, src=str(d.get("mesh_sha256") or "")[:6]) if labs.count(x) > 1 else x
+            for x, d in zip(labs, ds)]
+
+
+def load_label(meta: dict, msgs=None) -> str:
+    """하중 라벨 = 씬 라벨만(설계안 이름 없음): 낙하 유형 낱말(DROP_*) · Scene 번호 · orient — 같은 씬 필드
+    (``compare.SCENE_KEYS`` 의 drop_type·scene·orient, 낙하 분류는 drop_class 우선). 예 "꼭지점 S3 · 146"."""
+    m = _msgs(msgs)
+    s = meta.get("scene") or {}
+    kind = s.get("drop_class") or s.get("drop_type")
+    word = m.get(f"DROP_{kind}", str(kind)) if kind else "?"
+    scene = s.get("scene") if s.get("scene") is not None else "?"
+    if s.get("orient"):
+        return m["LOAD_LABEL_ORIENT"].format(drop=word, scene=scene, orient=s.get("orient"))
+    return m["LOAD_LABEL"].format(drop=word, scene=scene)
+
+
+def load_labels(loads, designs, msgs=None) -> list:
+    """하중 항목 목록 → 라벨. 씬 라벨이 같은 하중이 둘 이상이면 출처(그 하중 항목의 설계안 라벨 — 버전)를 괄호로
+    (LABEL_SRC, 예 "꼭지점 S3 · 146 (v073)"). 그래도 같으면(같은 버전·다른 시나리오 등) 씬 라벨 자리에 기존
+    ``compare.scene_label``(시나리오·seq·round·suffix 포함), 그래도 같으면 끝에 순번(``LABEL_SEQ`` "… [2]")."""
+    from esl.library import compare as cmp
+    m = _msgs(msgs)
+    dlab = {d["mesh_sha256"]: d["label"] for d in designs}
+    multi = len({d.get("product") for d in designs if d.get("product") is not None}) > 1
+
+    def src(e):
+        if e.meta.get("mesh_sha256") in dlab:
+            return dlab[e.meta.get("mesh_sha256")]
+        md = e.meta.get("model") or {}
+        return design_label({"version": md.get("version"), "product": md.get("product"),
+                             "mesh_sha256": e.meta.get("mesh_sha256")}, multi, m)
+
+    short = [load_label(e.meta, m) for e in loads]
+    out = [m["LABEL_SRC"].format(label=x, src=src(e)) if short.count(x) > 1 else x for x, e in zip(short, loads)]
+    out = [m["LABEL_SRC"].format(label=cmp.scene_label(e.meta), src=src(e)) if out.count(x) > 1 else x
+           for x, e in zip(out, loads)]
+    seen: dict = {}                       # 그래도 같으면(씬 키·메시까지 같은 항목) 끝에 순번(LABEL_SEQ) — 목록 순서대로 1, 2, …
+    res = []
+    for x in out:
+        if out.count(x) > 1:
+            seen[x] = seen.get(x, 0) + 1
+            res.append(m["LABEL_SEQ"].format(label=x, n=seen[x]))
+        else:
+            res.append(x)
+    return res
+
+
+def _load_records(loads, designs, an_res, msgs=None) -> tuple[list, dict]:
+    """하중 행 기록 + {하중 id: 씬 라벨(출처 괄호 없음)} — 후자는 낙하 그대로(own) 행 이름."""
+    from esl.library import compare as cmp
+    dm = {d["mesh_sha256"]: d["id"] for d in designs}
+    cl = {c.get("entry_id"): c.get("cluster") for c in an_res.get("cases") or []}
+    labels = load_labels(loads, designs, msgs)
+    out, scene_lab = [], {}
+    for e, lab in zip(loads, labels):
+        q = e.meta.get("quality") or {}
+        scene_lab[e.entry_id] = load_label(e.meta, msgs)
+        out.append({"id": e.entry_id, "label": lab, "scene_key": "|".join(cmp.scene_key(e.meta)),
+                    "design": dm.get(e.meta.get("mesh_sha256")), "verdict": q.get("verdict"),
+                    "cluster": cl.get(e.entry_id),
+                    "sum_abs_f": float((e.meta.get("summary") or {}).get("sum_abs_f") or 0.0),
+                    "drop_class": (e.meta.get("scene") or {}).get("drop_class")
+                    or (e.meta.get("scene") or {}).get("drop_type")})
+    return out, scene_lab
+
+
+# ---------------------------------------------------------------- 관계 판정·계획 열 함수 (§3.2)
+def _t_mesh(a, b, th):
+    return a.get("mesh_sha256") is not None and a.get("mesh_sha256") == b.get("mesh_sha256")
+
+
+def _t_topo(a, b, th):
+    return bool(a.get("topo_sha256")) and a.get("topo_sha256") == b.get("topo_sha256")
+
+
+def _t_size(a, b, th):
+    fa, fb = a["frame"], b["frame"]
+    tol = float(th["size_tol"])
+    return all(abs(float(fb[k]) / float(fa[k]) - 1.0) <= tol for k in ("L_xi", "L_eta"))
+
+
+_TESTS = {"mesh_sha": _t_mesh, "topo_sha": _t_topo, "size_tol": _t_size, "always": lambda a, b, th: True}
+
+
+def relation(src_meta: dict, dst_meta: dict, th: dict, plan=XPLAN) -> dict:
+    """하중 항목 메시(src) ↔ 설계안 메시(dst) 관계 = 판정 순서대로 첫 일치 XPLAN 행."""
+    for row in plan:
+        if _TESTS[row["test"]](src_meta, dst_meta, th):
+            return row
+    raise EslError("CONFIG_INVALID", "xcompare.XPLAN 일치 행 없음")
+
+
+def _supports_of(raw) -> list:
+    return [(int(n), str(dof)) for n, dof in zip(np.asarray(raw["support_node_id"]).tolist(),
+                                                  np.asarray(raw["support_dof"]).tolist())]
+
+
+def _ld_raw(ctx, e, d):
+    return np.asarray(ctx.raw(e)["f"], dtype=np.float64), None
+
+
+def _ld_node(ctx, e, d):
+    r = ctx.raw(e)
+    m = ctx.mesh(d)
+    nid = np.asarray(m["node_id"], dtype=np.int64)
+    order = np.argsort(nid, kind="stable")
+    pos = order[np.searchsorted(nid[order], np.asarray(r["node_id"], dtype=np.int64))]
+    F = np.zeros((nid.size, 3))
+    F[pos] = np.asarray(r["f"], dtype=np.float64)
+    return F, None
+
+
+def _ld_work(ctx, e, d):
+    from esl.doe import load_transfer as ltm
+    from esl.doe import transfer_plan as tp
+    r = ctx.raw(e)
+    lt = ctx.env.get("load_transfer") or {}
+    if not lt:
+        from esl.doe import DEFAULTS
+        lt = DEFAULTS["load_transfer"]
+    m = ctx.mesh(d)
+    smesh = {k: r[k] for k in ltm.MESH_KEYS}
+    src = ltm.src_load(e.entry_id, smesh, r["f"], e.meta.get("frame"), e.summary_for_mapping())
+    pl = ctx.placement(e.meta.get("mesh_sha256"), smesh, e.meta.get("frame"), d)
+    if not hasattr(ctx, "_dst") or ctx._dst[0] != d["id"]:
+        ctx._dst = (d["id"], ltm.dst_mesh({k: m[k] for k in ltm.MESH_KEYS}, d["frame"], None, ctx.h(d)), {})
+    plan = {"identity": {"key": "none"}, "placement": {k: v for k, v in pl.items() if k in ("kind", "R", "t")}}
+    out, info = ltm.run_transfer_plan(plan, [src], ctx._dst[1], tp.method_of(lt, None, ctx.env.get("mapping")),
+                                      ctx._dst[2])
+    p = info["per_esl"][0]
+    tr = {"far_frac": p.get("far_frac"), "dF_rel": p.get("dF_rel"), "dM_rel": p.get("dM_rel"),
+          "fail_frac": p.get("fail_frac"), "placement": pl["kind"], "strategy": p.get("strategy"),
+          "warnings": [w.get("code") for w in info.get("warnings") or []]}
+    return np.asarray(out[0][1], dtype=np.float64), tr
+
+
+def _sp_entry(ctx, e, d):
+    return _supports_of(ctx.raw(e)), {"mode": "entry"}
+
+
+def _sp_xfer(ctx, e, d):
+    from esl.doe import compare_lt as clt
+    from esl.doe import load_transfer as ltm
+    r = ctx.raw(e)
+    sup = _supports_of(r)
+    nid = np.asarray(r["node_id"], dtype=np.int64)
+    pos = {int(v): i for i, v in enumerate(nid.tolist())}
+    xs = np.asarray(r["x0"], dtype=np.float64)[[pos[n] for n, _ in sup]]
+    pl = ctx.placement(e.meta.get("mesh_sha256"), {k: r[k] for k in ltm.MESH_KEYS}, e.meta.get("frame"), d)
+    xp, _ = ltm.place(xs, np.zeros_like(xs), pl)
+    lt = ctx.env.get("load_transfer") or {}
+    tol = float(lt["support_tol_mm"]) if lt.get("support_tol_mm") is not None else 2.0 * ctx.h(d)
+    ref = [{"xyz": xp[i].tolist(), "dof": dof} for i, (_, dof) in enumerate(sup)]
+    return clt.transfer_supports(ref, ctx.mesh(d), None, tol)
+
+
+_LOAD_FN = {"raw": _ld_raw, "node": _ld_node, "work": _ld_work}
+_SUP_FN = {"entry": _sp_entry, "node": _sp_entry, "xfer": _sp_xfer}
+
+
+def _disp_op(ctx, a, b):
+    """설계안 b 변위 → 설계안 a 노드 연산자(계획 열 disp: I = 같은 노드 ID 순열, interp = build_disp, none = None).
+    반환 (S, R) | None. 쌍마다 1회."""
+    key = (a["id"], b["id"])
+    if key not in ctx._disp:
+        from esl.doe import load_transfer as ltm
+        row = relation(b, a, ctx.th)
+        ma, mb = ctx.mesh(a), ctx.mesh(b)
+        lt = ctx.env.get("load_transfer") or {}
+        if not lt:
+            from esl.doe import DEFAULTS
+            lt = DEFAULTS["load_transfer"]
+        if row["disp"] == "none":
+            ctx._disp[key] = None
+        elif row["disp"] == "I":
+            S, info = ltm.build_disp(mb, ma, None, lt["work"], ctx.h(a), identity={"key": "topo"})
+            ctx._disp[key] = (S, info.get("R"))
+        else:
+            pl = ctx.placement(b["mesh_sha256"], mb, b["frame"], a)
+            S, info = ltm.build_disp(mb, ma, pl, lt["work"], ctx.h(a), identity={"key": "none"})
+            ctx._disp[key] = (S, info.get("R"))
+    return ctx._disp[key]
+
+
+# ---------------------------------------------------------------- 설계안 풀이 (§4.1)
+def _skip(code, msgs, detail=None) -> dict:
+    """비운 칸 사유: text = 사용자 문구(자원 REASON_*), detail = 개발자용 원문(예외 코드·메시지 — 화면은 data 속성만)."""
+    out = {"code": code, "text": msgs.get(f"REASON_{code}", code)}
+    if detail:
+        out["detail"] = str(detail)
+    return out
+
+
+def _cell0(load, d, row) -> dict:
+    return {"load": load, "design": d["id"], "relation": row["relation"],
+            "kind": row["kind"] if row["kind"] in KINDS else None, "C": None, "umax": None, "umax_at": None,
+            "mode": None, "rel_C": None, "rel_u": None, "transfer": None, "reaction_rel": None, "skipped": None}
+
+
+def _memory_ok(ctx, n_nodes) -> tuple[bool, dict | None]:
+    mm = ctx.env.get("memory_margin")
+    if mm is None:
+        return True, None
+    from esl.doe import evaluate as ev
+    sv = ctx.env.get("solver") or {}
+    pl = ev.parallel_limit(int(n_nodes), 1, float(mm), str(sv.get("backend", "auto")))
+    av = pl.get("available_bytes")
+    return (not av or pl["estimate_bytes"] <= float(av) * float(mm)), pl
+
+
+def _solve_design(ctx, d, di, loads, cells, ud, grid_F, grid_M, grid_u, warns, stats, msgs, nx, ny):
+    from esl.doe import eval_region as evr
+    from esl.doe import evaluate as ev
+    from esl.doe import stiffness_metric as smm
+    from esl.library import normalize as nz
+    from esl.mech import cfield as cf
+    from esl.opt import modes as om
+    m = ctx.mesh(d)
+    x0 = m["x0"]
+    fr = d["frame"]
+    rows = {}
+    for e in loads:
+        row = relation(e.meta, d, ctx.th)
+        rows[e.entry_id] = row
+        cells[(e.entry_id, d["id"])] = _cell0(e.entry_id, d, row)
+    ok, mem = _memory_ok(ctx, x0.shape[0])
+    if not ok:
+        for e in loads:
+            c = cells[(e.entry_id, d["id"])]
+            if rows[e.entry_id]["load"] != "none":
+                c["skipped"] = _skip("XC_MEMORY", msgs, f"estimate {mem['estimate_bytes']:.0f} B > "
+                                     f"available {mem.get('available_bytes')} B × memory_margin {ctx.env.get('memory_margin')}")
+        warns.append({"code": "XC_MEMORY", "design": d["id"], "_v": mem["estimate_bytes"] / 1024 ** 3})
+    from esl.doe import DEFAULTS as DD
+    er = ctx.env.get("eval_region")
+    evmask = None
+    if er:
+        evmask = evr.eval_mask(x0, m["conn"], m["elem_type"], er.get("mode", DD["rank"]["eval_region"]),
+                               float(er.get("free_edge_mm", DD["rank"]["eval_free_edge_mm"])),
+                               er.get("boxes") or DD["rank"]["eval_boxes"])
+    groups: dict = {}
+    Fk: dict = {}
+    for e in loads:
+        row = rows[e.entry_id]
+        c = cells[(e.entry_id, d["id"])]
+        if c["skipped"] is not None:
+            continue
+        if row["load"] == "none":
+            c["skipped"] = _skip("XC_SIZE_MISMATCH", msgs)
+            continue
+        try:
+            F, tr = _LOAD_FN[row["load"]](ctx, e, d)
+            sup, sinfo = _SUP_FN[row["sup"]](ctx, e, d)
+        except EslError as exc:
+            c["skipped"] = _skip("XC_FAILED", msgs, f"{exc.code}: {exc.message}")
+            continue
+        if tr is not None:
+            tr["support"] = sinfo.get("mode")
+        c["transfer"] = tr
+        Fk[e.entry_id] = F
+        groups.setdefault(tuple(sup), []).append((e.entry_id, F))
+    sv = ctx.env.get("solver") or _opt_defaults()["solver"]
+    rw = float(ctx.env["reaction_warn"] if ctx.env.get("reaction_warn") is not None else DD["solve"]["reaction_warn"])
+    k_of = {e.entry_id: i for i, e in enumerate(loads)}
+    for sup, lds in groups.items():
+        try:
+            r = ev.evaluate(m, list(sup), lds, sv, reaction_warn=rw, keep_u=[x[0] for x in lds], eval_nodes=evmask)
+        except EslError as exc:
+            for eid, _ in lds:
+                cells[(eid, d["id"])]["skipped"] = _skip("XC_SOLVE_FAILED", msgs, f"{exc.code}: {exc.message}")
+            continue
+        stats["n_factorizations"] += int(r["stats"]["n_factorizations"])
+        stats["n_solves"] += int(r["stats"]["n_solves"])
+        for w in r["warnings"]:
+            warns.append({"code": w.get("code"), "design": d["id"], "load": w.get("entry_id"), "_v": w.get("ratio")})
+        for p in r["per_esl"]:
+            eid = p["entry_id"]
+            c = cells[(eid, d["id"])]
+            u = np.asarray(r["u"][eid], dtype=np.float64)
+            pin = cf.umax_pin(u, evmask)
+            xi = eta = None
+            if pin["index"] is not None:
+                loc = nz.local_coords(fr, x0[pin["index"]])[0]
+                xi, eta = float(loc[0]), float(loc[1])
+            u_def = smm.remove_rigid(x0, u)[:, :3]
+            mc = ctx.env.get("mode") or _mode_defaults()
+            try:
+                cl = om.classify(x0, m["conn"], m["elem_type"], u_def, fr, mc)
+                mt = cl.get("metrics") or {}
+                mode = {"bend": mt.get("bend"), "twist": mt.get("twist"), "dent": mt.get("resid"),
+                        "name": cl.get("mode")}
+            except EslError:
+                mode = {"bend": None, "twist": None, "dent": None, "name": None}
+            k = k_of[eid]
+            gs = nz.grid_summary(x0, Fk[eid], nx, ny, fr, top_n=1)
+            grid_F[k, di] = gs["cell_F_loc"]
+            grid_M[k, di] = gs["cell_M_loc"]
+            grid_u[k, di] = pattern.cell_mean(fr, x0, np.linalg.norm(u_def, axis=1), nx, ny)
+            ud[(eid, d["id"])] = u_def
+            zk = None if xi is None else "ZONE_" + pattern.zone(xi, eta)
+            mode["label"] = msgs.get("MODE_" + (mode["name"] or "none"))
+            c.update(C=float(p["C"]), umax=float(p["umax_ev"] if "umax_ev" in p else p["umax"]),
+                     umax_at=None if xi is None else {"xi": xi, "eta": eta, "zone": zk, "zone_label": msgs.get(zk)},
+                     mode=mode, reaction_rel=float(p.get("reaction_rel") or 0.0))
+    if hasattr(ctx, "_dst"):
+        del ctx._dst
+
+
+def _opt_defaults() -> dict:
+    from esl.opt import DEFAULTS
+    return DEFAULTS
+
+
+def _mode_defaults() -> dict:
+    return _opt_defaults()["mode"]
+
+
+# ---------------------------------------------------------------- 행렬 지표 (§4.1·§4.3)
+def _ok(c) -> bool:
+    return c is not None and c.get("skipped") is None and c.get("C") is not None
+
+
+def _ratio(a, b):
+    return None if a is None or b is None or float(b) == 0.0 else float(a) / float(b) - 1.0
+
+
+def _rel_to_base(cells, lid, order, base):
+    for k in lid:
+        b = cells.get((k, base))
+        for dd in order:
+            c = cells[(k, dd)]
+            if _ok(c) and _ok(b):
+                c["rel_C"] = _ratio(c["C"], b["C"])
+                c["rel_u"] = _ratio(c["umax"], b["umax"])
+
+
+def _rows(cells, lid, order) -> list:
+    out = []
+    for k in lid:
+        cs = [cells[(k, dd)] for dd in order if _ok(cells[(k, dd)])]
+        cs_c = sorted(cs, key=lambda c: (c["C"], order.index(c["design"])))
+        cs_u = sorted(cs, key=lambda c: (c["umax"], order.index(c["design"])))
+        out.append({"load": k, "order": [c["design"] for c in cs_c], "best": cs_c[0]["design"] if cs_c else None,
+                    "best_u": cs_u[0]["design"] if cs_u else None})
+    return out
+
+
+def _cols(cells, lid, order, base) -> list:
+    out = []
+    for dd in order:
+        cs = [cells[(k, dd)] for k in lid if _ok(cells[(k, dd)])]
+        if not cs:
+            out.append({"design": dd, "worst_load": None, "worst_load_u": None, "C_worst": None, "umax_worst": None,
+                        "rel_C_worst": None, "rel_u_worst": None})
+            continue
+        wc, wu = cs[0], cs[0]
+        for c in cs[1:]:                    # evaluate.worst 와 같은 규칙(최대, 동률 = 앞)
+            if c["C"] > wc["C"]:
+                wc = c
+            if c["umax"] > wu["umax"]:
+                wu = c
+        out.append({"design": dd, "worst_load": wc["load"], "worst_load_u": wu["load"], "C_worst": wc["C"],
+                    "umax_worst": wu["umax"], "rel_C_worst": None, "rel_u_worst": None})
+    b = next((c for c in out if c["design"] == base), None)
+    for c in out:
+        if b is not None and c["C_worst"] is not None:
+            c["rel_C_worst"] = _ratio(c["C_worst"], b["C_worst"])
+            c["rel_u_worst"] = _ratio(c["umax_worst"], b["umax_worst"])
+    return out
+
+
+def _cell_labels(cells, lrecs, designs, scene_lab, msgs) -> None:
+    """칸 라벨(그림 제목·툴팁 — 화면·보고서 같은 글자) = CELL_LABEL "하중 × 설계안". 하중 라벨이 이미 그 설계안(출처 괄호)을
+    말하면(자기 설계안 칸 + 출처 괄호 붙은 라벨) 하중 라벨만."""
+    dl = {d["id"]: d["label"] for d in designs}
+    for L in lrecs:
+        for d in designs:
+            c = cells.get((L["id"], d["id"]))
+            if c is None:
+                continue
+            named = L["design"] == d["id"] and L["label"] != scene_lab.get(L["id"], L["label"])
+            c["label"] = L["label"] if named else msgs["CELL_LABEL"].format(load=L["label"], design=dl[d["id"]])
+
+
+def _warning_texts(warns, cells, lrecs, designs, msgs) -> None:
+    """경고 목록 글자(§7.4 — 화면·보고서에 원시 코드 대신): 자원 ``WARN_<code>``(없으면 ``WARN_OTHER``)를 칸·하중·설계안 라벨로
+    채운다. 코드는 ``code`` 키 그대로, 원문(예외 메시지)은 ``detail``. 임시 값 ``_v`` 는 지움."""
+    dl = {d["id"]: d["label"] for d in designs}
+    ll = {L["id"]: L["label"] for L in lrecs}
+    for w in warns:
+        v = w.pop("_v", None)
+        code = w.get("code") or ""
+        c = cells.get((w.get("load"), w.get("design"))) or {}
+        slots = {"cell": c.get("label") or ll.get(w.get("load")) or dl.get(w.get("design"), ""),
+                 "load": ll.get(w.get("load"), ""), "design": dl.get(w.get("design"), ""),
+                 "v": "" if v is None else f"{float(v):.3g}", "gb": "" if v is None else f"{float(v):.3g}"}
+        key = f"WARN_{code}" if f"WARN_{code}" in msgs else "WARN_OTHER"
+        w["text"] = narrate.fill(msgs, key, **{k: slots[k] for k in narrate.SLOTS[key]})
+        if key == "WARN_OTHER" and code:
+            w.setdefault("detail", code)
+
+
+def _mapping_warnings(lrecs, an_res, th) -> list:
+    """분석 매핑(대상 메시 위 셀 합력·합모멘트 보존, esl_p2_library §3) 상대오차 > ``mapping_cons_warn`` 인 하중 →
+    경고 {code MAPPING_CONSERVATION, load, text}(S-TRUST 가 "조심" 문장으로). 자기 메시 항목(매핑 없음)은 제외."""
+    lim = float(th["mapping_cons_warn"])
+    cons = {c.get("entry_id"): (c.get("mapping") or {}).get("conservation_rel_max") for c in an_res.get("cases") or []}
+    out = []
+    for L in lrecs:
+        v = cons.get(L["id"])
+        if v is not None and float(v) > lim:
+            out.append({"code": "MAPPING_CONSERVATION", "load": L["id"], "_v": float(v)})
+    return out
+
+
+def _own(cells, lrecs, order, base, scene_lab=None) -> list:
+    """낙하 그대로(§4.3): 같은 씬 키의 self 칸이 설계안 2개 이상 → 행. a = 기준(없으면 앞), b = |rel_u| 최대."""
+    by: dict = {}
+    for L in lrecs:
+        c = cells.get((L["id"], L["design"])) if L["design"] else None
+        if c is None or not _ok(c) or c["kind"] != "own":
+            continue
+        g = by.setdefault(L["scene_key"], {})
+        g.setdefault(L["design"], (L, c))               # 같은 설계안에 같은 키가 여럿이면 첫 항목
+    out = []
+    for key, g in by.items():
+        if len(g) < 2:
+            continue
+        ds = sorted(g, key=order.index)
+        a = base if base in g else ds[0]
+        La, ca = g[a]
+        best, bd = None, None
+        for dd in ds:
+            if dd == a:
+                continue
+            r = _ratio(g[dd][1]["umax"], ca["umax"])
+            if r is not None and (bd is None or abs(r) > abs(bd) + 1e-15):
+                best, bd = dd, r
+        if best is None:
+            continue
+        cb = g[best][1]
+        out.append({"scene_key": key, "label": (scene_lab or {}).get(La["id"], La["label"]),
+                    "cells": [{"design": dd, "load": g[dd][0]["id"], "umax": g[dd][1]["umax"], "C": g[dd][1]["C"]}
+                              for dd in ds],
+                    "a": a, "b": best, "rel_u": bd, "rel_C": _ratio(cb["C"], ca["C"])})
+    return out
+
+
+# ---------------------------------------------------------------- 등가하중·변형 모드 비교 (§5)
+def _verdict3(v, hi, lo):
+    if v is None:
+        return None
+    return "same" if v >= float(hi) else ("similar" if v >= float(lo) else "diff")
+
+
+def _pairs_load(ctx, loads, lrecs, designs, base, cells, ud, grid_F, grid_M, th) -> list:
+    from esl.mech import bforce
+    di = [d["id"] for d in designs].index(base)
+    fb = ctx.designs[base]["frame"]
+    nx, ny = grid_F.shape[2], grid_F.shape[3]
+    Lc = pattern.cell_size(fb["L_xi"], fb["L_eta"], nx, ny)
+    feats, Fc = [], []
+    for k, e in enumerate(loads):
+        c = cells[(e.entry_id, base)]
+        if _ok(c):
+            feats.append(pattern.cell_feature(grid_F[k, di], grid_M[k, di], Lc))
+            Fc.append(grid_F[k, di])
+        else:                                            # 기준에 올릴 수 없는 하중 = 항목 자기 격자 특징
+            feats.append(pattern.feature(e))
+            Fc.append(np.asarray(e.summary["cell_F_loc"], dtype=np.float64))
+    frac = float(th["conc_cell_frac"])
+    cen = [pattern.load_center(F) for F in Fc]
+    con = [pattern.concentration(F, frac) for F in Fc]
+    out = []
+    for i in range(len(loads)):
+        for j in range(i + 1, len(loads)):
+            a, b = lrecs[i], lrecs[j]
+            ca, cb = cells[(a["id"], base)], cells[(b["id"], base)]
+            mac = bforce.mac(ud[(a["id"], base)], ud[(b["id"], base)]) if _ok(ca) and _ok(cb) else None
+            cs = pattern.cos(feats[i], feats[j])
+            sh = None if cen[i] is None or cen[j] is None else [cen[j][0] - cen[i][0], cen[j][1] - cen[i][1]]
+            out.append({"a": a["id"], "b": b["id"], "cos": cs,
+                        "force_ratio": None if not a["sum_abs_f"] else b["sum_abs_f"] / a["sum_abs_f"],
+                        "center_a": None if cen[i] is None else list(cen[i]),
+                        "center_b": None if cen[j] is None else list(cen[j]), "shift": sh,
+                        "conc_a": con[i], "conc_b": con[j], "mac": mac,
+                        "cluster_same": a["cluster"] is not None and a["cluster"] == b["cluster"],
+                        "same_scene": a["scene_key"] == b["scene_key"],
+                        "verdict": {"pattern": _verdict3(cs, th["cos_min"], th["cos_diff"]),
+                                    "mode": _verdict3(mac, th["mac_same"], th["mac_diff"])}})
+    return out
+
+
+def _pairs_design(ctx, lid, designs, cells, ud, th, warns, msgs) -> list:
+    from esl.doe import stiffness_metric as smm
+    from esl.mech import bforce
+    out = []
+    for k in lid:
+        for i in range(len(designs)):
+            for j in range(i + 1, len(designs)):
+                a, b = designs[i], designs[j]
+                ca, cb = cells[(k, a["id"])], cells[(k, b["id"])]
+                if not (_ok(ca) and _ok(cb)):
+                    continue
+                mac = None
+                try:
+                    op = _disp_op(ctx, a, b)
+                except EslError as exc:
+                    op = None
+                    if not any(w.get("code") == "XC_DISP_FAILED" and w.get("design") == b["id"] for w in warns):
+                        warns.append({"code": "XC_DISP_FAILED", "design": b["id"], "detail": f"{exc.code}: {exc.message}"})
+                if op is not None:
+                    S, R = op
+                    ub = smm.apply_disp(S, ud[(k, b["id"])], R)
+                    mac = bforce.mac(ud[(k, a["id"])], ub)
+                ma, mb = ca.get("mode") or {}, cb.get("mode") or {}
+                md = {x: (None if ma.get(x) is None or mb.get(x) is None else float(mb[x]) - float(ma[x]))
+                      for x in ("bend", "twist", "dent")}
+                pa, pb = ca.get("umax_at"), cb.get("umax_at")
+                us = None if not pa or not pb else float(np.hypot(pb["xi"] - pa["xi"], pb["eta"] - pa["eta"]))
+                out.append({"load": k, "a": a["id"], "b": b["id"], "mac": mac, "mode_delta": md, "umax_shift": us,
+                            "verdict": {"mode": _verdict3(mac, th["mac_same"], th["mac_diff"])}})
+    return out
+
+
+# ---------------------------------------------------------------- 그림 자료 (API ``/xcompare/fields`` 용)
+def fields(doc: dict, arrays: dict, cells, max_cells: int | None = None) -> dict:
+    """요청 칸 [(load, design)] → {grid{nx, ny}, range{F, u}, cells[{load, design, F_n, F_xi, F_eta, u, pin{xi, eta},
+    outline}]}. range = 요청 칸 공통(F = max|F_n|, u = max u). 없는 칸 = EslError XC_NOT_AVAILABLE(404), 상한 초과 =
+    INPUT_INVALID(422)."""
+    cells = [(str(a), str(b)) for a, b in cells]
+    th = doc.get("thresholds") or {}
+    lim = int(max_cells if max_cells is not None else th.get("pair_fields_max", thresholds_of(None)["pair_fields_max"]))
+    if len(cells) > lim:
+        raise EslError("INPUT_INVALID", f"칸 {len(cells)}개 > pair_fields_max {lim}")
+    lid = [str(x) for x in np.asarray(arrays["load_id"]).tolist()]
+    did = [str(x) for x in np.asarray(arrays["design_id"]).tolist()]
+    GF = np.asarray(arrays["grid_F"], dtype=np.float64)
+    Gu = np.asarray(arrays["grid_u"], dtype=np.float64)
+    by = {(c["load"], c["design"]): c for c in doc.get("cells") or []}
+    out, fmax, umax = [], 0.0, 0.0
+    for ld, dd in cells:
+        if ld not in lid or dd not in did or (ld, dd) not in by:
+            raise EslError("XC_NOT_AVAILABLE", f"칸 {ld}:{dd} 없음")
+        k, d = lid.index(ld), did.index(dd)
+        F, u = GF[k, d], Gu[k, d]
+        fmax = max(fmax, float(np.abs(F[..., 2]).max()) if F.size else 0.0)
+        umax = max(umax, float(u.max()) if u.size else 0.0)
+        at = by[(ld, dd)].get("umax_at") or {}
+        ol = arrays.get(OUTLINE_PREFIX + dd)
+        out.append({"load": ld, "design": dd, "F_n": F[..., 2].tolist(), "F_xi": F[..., 0].tolist(),
+                    "F_eta": F[..., 1].tolist(), "u": u.tolist(),
+                    "pin": None if at.get("xi") is None else {"xi": at["xi"], "eta": at["eta"]},
+                    "outline": [] if ol is None else np.asarray(ol).tolist()})
+    nx, ny = (int(GF.shape[2]), int(GF.shape[3])) if GF.ndim == 5 else (0, 0)
+    return U.jsonable({"grid": {"nx": nx, "ny": ny}, "range": {"F": fmax, "u": umax}, "cells": out})
+
+
+# ---------------------------------------------------------------- 저장·읽기 (분석 폴더만)
+_ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+
+
+def _save_npz(path: str, arrays: dict) -> None:
+    """키 정렬·zip 날짜 고정 npz(allow_pickle=False 로 읽힘) — 같은 배열 = 같은 바이트(V-0253-13)."""
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for k in sorted(arrays):
+            zi = zipfile.ZipInfo(f"{k}.npy", date_time=_ZIP_DATE)
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            zi.external_attr = 0o644 << 16
+            with zf.open(zi, "w", force_zip64=True) as fh:
+                np.lib.format.write_array(fh, np.ascontiguousarray(arrays[k]), allow_pickle=False)
+
+
+def save(doc: dict, arrays: dict | None, out_dir: str, writer: U.Writer) -> list[str]:
+    """``xcompare.json`` (+ 배열이 있으면 ``xcompare.npz``) — 기존 파일은 _backup 이동. 반환 파일 이름 목록."""
+    files = [JSON_NAME]
+    U.write_json(writer.fresh_file(os.path.join(out_dir, JSON_NAME), out_dir), doc)
+    if arrays:
+        files.append(NPZ_NAME)
+        _save_npz(writer.fresh_file(os.path.join(out_dir, NPZ_NAME), out_dir), arrays)
+    return files
+
+
+def load(out_dir: str) -> tuple[dict, dict | None] | None:
+    """(doc, arrays | None) — ``xcompare.json`` 이 없으면 None(옛 분석)."""
+    p = os.path.join(out_dir, JSON_NAME)
+    if not os.path.isfile(p):
+        return None
+    q = os.path.join(out_dir, NPZ_NAME)
+    return U.read_json(p), (U.load_npz(q) if os.path.isfile(q) else None)
+
+
+def _now() -> float:
+    return time.monotonic()

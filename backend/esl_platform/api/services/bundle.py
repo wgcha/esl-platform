@@ -25,6 +25,8 @@ CASE_PARTS = ("export", "report", "summary", "raw")
 CASE_DEFAULT = ("export", "report", "summary")
 ANALYSIS_PARTS = ("report", "deck", "csv", "raw")
 ANALYSIS_DEFAULT = ("report", "deck", "csv")
+# "csv" 묶음에 함께 넣는 요약 json — v0.25.3 하중 × 설계안 비교(xcompare.json; 격자 xcompare.npz 는 raw)
+ANALYSIS_CSV_JSON = ("analysis.json", "xcompare.json")
 READ_CHUNK = 1 << 20
 _SKIP_DIRS = {"_backup", "__pycache__", "logs"}
 _STORED_EXT = {".npz", ".zip", ".png", ".jpg", ".gz", ".h3d"}
@@ -98,7 +100,7 @@ def analysis_files(adir: str, parts: list[str]) -> list[tuple[str, str]]:
             take = True
         if "deck" in parts and rel.startswith("opt/"):
             take = True
-        if "csv" in parts and (low.endswith(".csv") or rel == "analysis.json"):
+        if "csv" in parts and (low.endswith(".csv") or rel in ANALYSIS_CSV_JSON):
             take = True
         if raw and low.endswith(".npz"):
             take = True

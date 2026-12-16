@@ -513,13 +513,15 @@ def test_analysis_bundle(client, engine, esl_root):
     (a / "opt" / "deck.fem").write_text("deck")
     (a / "envelope.csv").write_text("a")
     (a / "mapped_loads.npz").write_bytes(b"N")
+    (a / "xcompare.json").write_text("{}")          # v0.25.3: csv 묶음 = 요약 json, 격자 npz = raw
+    (a / "xcompare.npz").write_bytes(b"X")
     (a / "logs").mkdir()
     (a / "logs" / "x.log").write_text("l")
     z = _zip(client.get(f"{API}/library/analyses/{aid}/bundle", headers=R))
     assert set(z.namelist()) == {f"analysis_{aid}/report.html", f"analysis_{aid}/opt/deck.fem",
-                                 f"analysis_{aid}/envelope.csv"}
+                                 f"analysis_{aid}/envelope.csv", f"analysis_{aid}/xcompare.json"}
     z = _zip(client.get(f"{API}/library/analyses/{aid}/bundle", params={"parts": "raw"}, headers=R))
-    assert set(z.namelist()) == {f"analysis_{aid}/mapped_loads.npz"}
+    assert set(z.namelist()) == {f"analysis_{aid}/mapped_loads.npz", f"analysis_{aid}/xcompare.npz"}
 
 
 # ---------------------------------------------------------------- 버전
