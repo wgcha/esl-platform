@@ -63,11 +63,11 @@
 |---|---|
 | 1. 병합 b1(630dd456)·f1(1d836fa8) | 완료(충돌 0) |
 | 2. 접점(env jig·jig_grid 시험 · XCOMPARE_SRC_DEFAULTS 실제 · sources_view · 진행 문구 · headline · 스키마 null · fixture 교체 · V-35) | 완료 |
-| 3. 계약 §17 + D-0.25.4-23~ | 대기 |
-| 4. 화면 높이 판단 | 대기 |
-| 5. 시험 전체(/tmp/int254/run_all.sh) | 대기 |
-| 6. 스크린샷 | 대기 |
-| 7. VERSION·CHANGELOG·manual·field_check · 인수 메모 삭제 | 대기 |
+| 3. 계약 §17 + D-0.25.4-23~29 | 완료 |
+| 4. 화면 높이 판단 | 완료 — 위반 아님(1~3단 끝 1412 ≤ 1440, 페이지 1638 = v0.25.3 같음), D-29 |
+| 5. 시험 전체(/tmp/int254/run_all.sh — STEPS=core 부터 하나씩, progress.txt) | 진행 중 |
+| 6. 스크린샷 | 완료 work/screens/v0254_lib_xcompare_real_{jig_2560,jig_1280,full_2560}.png (/home/claude/int254_scripts/xcmeasure.mjs) |
+| 7. VERSION·CHANGELOG·manual·field_check · 인수 메모 삭제 | 문서 완료, 메모 삭제는 마지막 |
 
 - 접점 결정: report xc_sources = cli.sources_view 그대로(core_adapter 중복 로직 삭제) · 진행 문구 "출처 i/n · 설계안 j/D"(cli._src_progress — 출처 ≥ 2 일
   때만) · headline = narrate.headline(HEADLINE_IDS S-BEST→S-SAME→S-WORSE, 없으면 SCOPE·SRC·SRCMISS 뺀 첫 문장) · 색인 스키마 = 코어 꼴(npz 만 null)
