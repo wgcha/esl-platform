@@ -21,6 +21,7 @@ import copy
 import datetime as _dt
 import logging
 import os
+import re
 import shutil
 import uuid
 from typing import Any
@@ -618,6 +619,8 @@ def xcompare_env(ctx: AppContext) -> dict[str, Any]:
     c = doe.cfg(ctx)
     oc = opt_settings(ctx.settings)
     ft = c["select"]["step_graph"]["fixed_transfer"]
+    rk = c.get("rank") or {}
+    jig = rk.get("jig") or {}
     return _jsonable({
         "solver": copy.deepcopy(oc["solver"]),
         "reaction_warn": float(c["solve"]["reaction_warn"]),
@@ -627,6 +630,9 @@ def xcompare_env(ctx: AppContext) -> dict[str, Any]:
         "frame": {"frame_min_holes": ft["frame_min_holes"], "frame_match_mm": ft["frame_match_mm"],
                   "frame_resid_mm": ft["frame_resid_mm"],
                   "hole_min_perimeter_mm": float(oc["keepout"]["hole_min_perimeter_mm"])},
+        # v0.25.4 §9.1: 지그 출처 입력 — rank.jig 의 세 값(env jig) · rank.jig_grid 블록 전부(env jig_grid, tie_force 포함). 복제 없이 설정 그대로
+        "jig": {k: jig[k] for k in ("normal_kink_deg", "aux321_dup_deg", "aux_reaction_warn") if k in jig},
+        "jig_grid": copy.deepcopy(rk.get("jig_grid") or {}),
         "memory_margin": float(c["run"]["memory_margin"])})          # §8.2 설계안 분해 전 메모리 추정(스터디 run 과 같은 값)
 
 
@@ -778,7 +784,8 @@ def _kind(rel: str) -> str:
         return "optdeck"
     if rel.startswith("logs/"):
         return "log"
-    if rel in ("analysis.json", "mapped_loads.npz", "envelope.csv", "representatives.csv", "xcompare.json", "xcompare.npz"):
+    if rel in ("analysis.json", "mapped_loads.npz", "envelope.csv", "representatives.csv", "xcompare.json", "xcompare.npz") \
+            or re.fullmatch(r"xcompare_[a-z][a-z0-9_]*\.(json|npz)", rel):
         return "analysis"
     return "other"
 
@@ -854,21 +861,63 @@ def _xc_unavailable() -> DomainError:
     return not_found("XC_NOT_AVAILABLE", "이 분석에는 하중 × 설계안 비교 결과가 없습니다(옛 분석이거나 비교를 만들지 않았습니다)")
 
 
-def xcompare_doc(ctx: AppContext, aid: str, principal: Principal | None = None) -> dict[str, Any]:
-    """GET /library/analyses/{id}/xcompare = 분석 폴더 xcompare.json 그대로. 파일 없음 404 XC_NOT_AVAILABLE."""
-    with ctx.engine.connect() as conn:
-        a = _load_analysis(conn, aid)
-    _require_view_analysis(principal, a)
-    path = safe_case_file(_adir(ctx, a), XC_JSON)
-    if not os.path.isfile(path):
-        raise _xc_unavailable()
+XC_SOURCES_JSON = "xcompare_sources.json"
+XC_FULL = "full"
+_XC_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+
+
+def _read_xc_json(path: str, label: str) -> dict[str, Any]:
     try:
         doc = co.read_json(path)
     except (OSError, ValueError) as exc:
-        raise DomainError("XC_FILE_INVALID", f"xcompare.json 을 읽을 수 없습니다: {exc}", status=500) from None
+        raise DomainError("XC_FILE_INVALID", f"{label} 을 읽을 수 없습니다: {exc}", status=500) from None
     if not isinstance(doc, dict):
-        raise DomainError("XC_FILE_INVALID", "xcompare.json 형식이 올바르지 않습니다", status=500)
+        raise DomainError("XC_FILE_INVALID", f"{label} 형식이 올바르지 않습니다", status=500)
     return doc
+
+
+def xcompare_sources_doc(ctx: AppContext, aid: str, principal: Principal | None = None) -> dict[str, Any]:
+    """GET /library/analyses/{id}/xcompare/sources = xcompare_sources.json 그대로(v0.25.4 §8.2). 없음 404 XC_NOT_AVAILABLE."""
+    with ctx.engine.connect() as conn:
+        a = _load_analysis(conn, aid)
+    _require_view_analysis(principal, a)
+    path = safe_case_file(_adir(ctx, a), XC_SOURCES_JSON)
+    if not os.path.isfile(path):
+        raise _xc_unavailable()
+    return _read_xc_json(path, XC_SOURCES_JSON)
+
+
+def _xc_source_files(ctx: AppContext, a: dict[str, Any], source: str | None) -> tuple[str, str]:
+    """(json 이름, npz 이름). source 없음·full = 전 노드 파일(xcompare.json·npz — 지금과 같음), 그 밖 = xcompare_<키>.json·npz.
+    키 검사: 모르는 키·꺼진 출처(later) = 422 XC_SOURCE_UNAVAILABLE(알려진 키 = 색인 items ∪ 코어 SOURCES 의 state ≠ later),
+    알려진 키인데 파일이 없으면 호출자가 404 XC_NOT_AVAILABLE."""
+    if source is None or source == XC_FULL:
+        return XC_JSON, XC_NPZ
+    known: set[str] = set(core_adapter.xcompare_source_keys())
+    ip = safe_case_file(_adir(ctx, a), XC_SOURCES_JSON)
+    if os.path.isfile(ip):
+        try:
+            known |= {str(i.get("key")) for i in (co.read_json(ip).get("items") or []) if isinstance(i, dict)}
+        except (OSError, ValueError, AttributeError):
+            pass
+    if not _XC_KEY_RE.match(source) or source not in known:
+        raise unprocessable("XC_SOURCE_UNAVAILABLE", f"하중 출처 {source!r} 는 쓸 수 없습니다(꺼져 있거나 모르는 출처)",
+                            source=source)
+    return f"xcompare_{source}.json", f"xcompare_{source}.npz"
+
+
+def xcompare_doc(ctx: AppContext, aid: str, principal: Principal | None = None,
+                 source: str | None = None) -> dict[str, Any]:
+    """GET /library/analyses/{id}/xcompare[?source=] = 분석 폴더 xcompare.json(source 없음) 또는 그 출처 문서 그대로.
+    파일 없음 404 XC_NOT_AVAILABLE, 모르는 출처 422 XC_SOURCE_UNAVAILABLE."""
+    with ctx.engine.connect() as conn:
+        a = _load_analysis(conn, aid)
+    _require_view_analysis(principal, a)
+    jname, _ = _xc_source_files(ctx, a, source)
+    path = safe_case_file(_adir(ctx, a), jname)
+    if not os.path.isfile(path):
+        raise _xc_unavailable()
+    return _read_xc_json(path, jname)
 
 
 def _parse_xc_cells(raw: str, limit: int) -> list[tuple[str, str]]:
@@ -889,18 +938,20 @@ def _parse_xc_cells(raw: str, limit: int) -> list[tuple[str, str]]:
     return out
 
 
-def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal | None = None) -> dict[str, Any]:
+def xcompare_fields(ctx: AppContext, aid: str, cells: str, principal: Principal | None = None,
+                    source: str | None = None) -> dict[str, Any]:
     """GET …/xcompare/fields?cells=<load>:<design>[,…] — xcompare.npz 의 칸별 격자 값(그림용). range = 요청 칸 공통 최대.
     값 만들기는 코어 ``esl.library.xcompare.fields``(npz 키 §7.1: grid_F (K, D, nx, ny, 3 = 국부 ξ·η·n) · grid_u · load_id ·
     design_id · outline_<d>) — 여기는 권한·경로 보호·칸 검사만."""
     import numpy as np
 
-    doc = xcompare_doc(ctx, aid, principal)
+    doc = xcompare_doc(ctx, aid, principal, source)
     limit = int(_xc_setting(ctx, doc, "pair_fields_max"))
     want = _parse_xc_cells(cells, limit)
     with ctx.engine.connect() as conn:
         a = _load_analysis(conn, aid)
-    path = safe_case_file(_adir(ctx, a), XC_NPZ)
+    _, nname = _xc_source_files(ctx, a, source)
+    path = safe_case_file(_adir(ctx, a), nname)
     if not os.path.isfile(path):
         raise _xc_unavailable()
     index = {(c.get("load"), c.get("design")): c for c in doc.get("cells") or []}
