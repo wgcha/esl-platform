@@ -316,7 +316,7 @@ xcompare_sources.json
 | 항목 | 변경 |
 |---|---|
 | `AnalysisOptions` | **새 필드 없음**(출처는 설정으로만 — 만들기 화면 변화 0) |
-| `AnalysisOut.result.xcompare` | 새 키 2개(색인이 있을 때만): `source`(= `effective`) · `sources[{key, label, status}]`. 기존 키 `status·n_loads·n_designs·base_design·headline` — `headline` 은 `effective` 출처의 첫 판정 문장. 색인 없는 분석 = 키 없음(응답 바이트 불변) |
+| `AnalysisOut.result.xcompare` | 새 키 2개(색인이 있을 때만): `source`(= `effective`) · `sources[{key, label, status}]`(색인 `items` 순서). 기존 키 `status·n_loads·n_designs·base_design·headline` — `headline` 은 `effective` 출처 문서의 **대표 문장**(`narrate.headline` — §17.3, D-0.25.4-23). 색인 없는 분석 = 키 없음(응답 바이트 불변) |
 | `GET /library/analyses/{id}/xcompare` | 새 선택 쿼리 `source`: 없음 = `xcompare.json`(**지금과 같은 응답**) · 키 = 그 출처 파일. 모르는 키·`later` = 422 `XC_SOURCE_UNAVAILABLE`, 파일 없음 = 404 `XC_NOT_AVAILABLE` |
 | `GET …/xcompare/fields` | 같은 선택 쿼리 `source` |
 | **새** `GET …/xcompare/sources` → `XcompareSourcesOut` | `xcompare_sources.json` 그대로. 없음 = 404 `XC_NOT_AVAILABLE`(화면 = 출처 1개로 취급) |
@@ -489,7 +489,7 @@ xcompare_sources.json
 | 31 | `GET …/xcompare`: 쿼리 없음 = v0.25.3 응답과 같은 본문 · `source=jig_spring` 200 · `source=jig` 422 `XC_SOURCE_UNAVAILABLE` · 파일 없음 404 · 다른 프로젝트 403 |
 | 32 | `GET …/xcompare/sources`: 새 분석 200(스키마) · v0.25.3 분석 404 `XC_NOT_AVAILABLE` |
 | 33 | `fields?source=`: 출처별 다른 배열 · 그 출처에서 빈 칸 404 |
-| 34 | `result.xcompare.source`·`sources` · `headline` = `effective` 출처 첫 판정 문장 · 색인 없는 분석 응답에 새 키 없음 |
+| 34 | `result.xcompare.source`·`sources` · `headline` = `effective` 출처 대표 문장(§17.3) · 색인 없는 분석 응답에 새 키 없음 |
 | 35 ★ | 워커 실제 경로(코어 자식 실행)로 만든 응답 = 프런트 fixture(`make_fixture.py` 바이트 복사 — LA2 V-0253-30 방식) · env 키 집합 = `cli.xcompare_env()` |
 | 36 | 묶음 zip 목록(새 파일 포함 · `["full"]` 분석은 불변) · 진행 문구 "출처 i/n" |
 
@@ -571,4 +571,60 @@ xcompare_sources.json
 - **R-3** 메모리 추정 낙관·cgroup 한도(LA2 §15.3 보류분) — 지그 분해 포함해 E-0254-6 실측 뒤.
 - **R-4** 격자 크기 수렴(`conv_mm`) 진단을 비교 화면에 — 스터디 d000 진단과 같은 값.
 
-(구현 사실·계약 보정·실측은 여기에.)
+### 17.1 구현 사실 (C1 — 계약과 다르게·더한 점)
+
+- `jig_grid.run_group(mesh_S, sup_idx, G, arrays, eids, *, raws, methods, cell_mm, placement, frame_A, frame_dst, load_fn, tie_dofs,
+  jig_params, cfg, solver_cfg, omega=None, ev_mask=None, keep_u=False, values=None, marks_max=None)` — §3.1 보다 인수 `tie_dofs`·
+  `cell_mm`·`raws` 가 더 있다. `values` = 목록 또는 "하중 전달 뒤 부르는 함수"(스터디 전달 캐시 순서 그대로 — 스터디 바이트 불변).
+  `merge(results, cfg, srcs, *, keep_u=False, recon=None)` — d000 재현 `recon` 은 호출자(stages·xcompare)가 묶음마다 만들어 넘김.
+  두 호출자(`esl/doe/stages.py`·`esl/library/xcompare.py`) 모두 키워드 인수로 부르고 워커·백엔드는 직접 부르지 않는다.
+- 지그 출처 문서 `stats` 에 `n_budget_cut`(분해 예산으로 비운 (설계안, 묶음) 쌍 수)을 더함.
+- 모든 하중에 지그 자료가 없으면 지그 문서 = `status: "skipped"`(`XC_JIG_NO_SOURCE`) · 배열 없음(npz 없음 — 색인 `npz: null`).
+- 출처 일치 `same` 인데 두 출처 모두 "비슷"(유리한 설계안 없음) = 새 문구 **`SRC_AGREE_SAME`**(§6.3 표에 없던 경우 — "{a}와 {b} 출처 모두
+  설계안끼리 차이가 작습니다").
+- S-TRUST 문구 우선 = `TRUST_VERDICT` → `TRUST_JIG_MAP` → `TRUST_TRANSFER`. S-CUT 우선 = `CUT_LOADS` → `CUT_DESIGNS` →
+  `CUT_JIG_BUDGET` → `SKIP_SIZE`.
+- 하중 자료 없음 사유 코드 = `source_load.find` 사유 그대로(npz 없고 json 만 = `JIG_NO_DATA`, Case 없음 = `JIG_NOT_FOUND`, Case 진단
+  code, sp_k 불일치 = `JIG_SPRING_MISMATCH`). 문구 = `REASON_JIG_NOT_FOUND` | `REASON_JIG_OTHER`.
+- 보고서: 참고 칸 꼬리표·출처 꼬리표·다른 출처 접힘 CSS 는 색인이 있을 때만 덧붙인다(v0.25.3 바이트 유지). 보고서·워커가 쓰는
+  `xc_sources` 묶음 = `cli.sources_view(out_dir)` 한 곳(워커 `core_adapter._xcompare_sources_for_report` 가 그대로 부름).
+- 색인 `items[]` 는 코어가 모든 키를 채운다(`npz` 만 status ≠ ok 일 때 null) — 응답 스키마 `XcompareSourceItem`·`XcompareSourcesOut.default·
+  effective` 도 그 꼴(null 불허)로 맞춤(`check:api`).
+
+### 17.2 시험 보정
+
+- **V-0254-4**(topo 칸 = 스터디 같은 메시 지그): 스터디는 자기 d000 맞춤 하중을 쓰므로(Case 지그 하중 아님) 값이 같을 수 없다 → 같은 호출
+  (`jig_bc.factorize(sm_d, BC 노드 ID 이동)`·`respond`) 구조로만 확인. V-0254-1 이 그 함수 = Case 재현임을 실제 파이프라인으로 확인.
+- **V-0254-5**(cross 칸 = 스터디 ④): 같은 배치를 주면 상대차 0.0. 라이브러리 기본 auto 배치(frame 판정)는 스터디 ④ 계획 배치(global)와
+  달라 1e-8 수준 차 → 시험은 스터디 배치를 비교 배치로 준다.
+- **V-0254-35**(★): 워커 자식 프로세스(`esl_worker.child.run_core` → `run_library_stage` → `cli.xcompare_stage`)로 make_fixture 세계를
+  실제 항목 폴더에서 돌린 결과 = 코어 fixture = 프런트 목 바이트(`make_fixture.py --full --mock`). 차이는 `created_at`·`stats.seconds`·
+  `inputs.cfg_sha256` 뿐(해시 = env 전체 — 워커 env 는 코어 기본 위에 params 를 덮으므로 스터디 키가 더 들어감, 값은 같은 기본).
+
+### 17.3 통합 결정 (D-0.25.4-23~29)
+
+- **대표 문장**(`result.xcompare.headline`): 코어 `narrate.headline(sentences)` 한 곳 — `HEADLINE_IDS`(S-BEST → S-SAME → S-WORSE, 표
+  순서) 중 첫 문장, 없으면 `HEADLINE_SKIP`(S-SCOPE · S-SRC · S-SRCMISS)을 뺀 첫 문장, 없으면 첫 문장. 지그 문서는 S-SRC 가 범위 문장
+  바로 다음이라 v0.25.3 규칙(범위 다음 첫 문장)이면 대표 문장이 출처 비교 문장이 됐다. 출처 문장은 토글·색인 꼬리표가 따로 보여 준다.
+  v0.25.3 문서와 다른 경우 = S-MEM 이 있을 때뿐(전에는 S-MEM, 이제 판정 문장). 워커 `register` 는 코어 함수를, 프런트 목은 같은 표를
+  쓴다(목 시험이 `narrate.py` 표와 대조).
+- **진행 문구**: 출처가 2개 이상이면 `cli._src_progress` 가 코어 진행 문구에 "출처 i/n · " 를 붙임(전 노드 = 1/n, 지그 = 2/n …) — 워커
+  % = (i − 1 + j/D)/n. 출처 = `["full"]` 이면 v0.25.3 문구("설계안 j/D") 그대로.
+- **워커 대체값**: `core_adapter.xcompare_defaults()` = `XCOMPARE_DEFAULTS` + `XCOMPARE_SRC_DEFAULTS`(코어 상수 읽기 — 리터럴 0). 작업
+  params `xcompare_env.jig` 키 = `cli.XC_ENV_JIG_KEYS`, 전 노드 출처 키 = `xcompare.FULL_SOURCE`(백엔드도 코어에서 읽음).
+- **이전 출처 파일 치우기**(워커가 건너뜀·실패 전체 문서를 쓸 때): 대상 = 그 분석 폴더(`<esl_root>/_analysis/<id>/`) **바로 안**의
+  `xcompare_<키>.json|npz`(`xcompare_sources.json` 포함) 이름 꼴인 파일·링크 자신뿐 — 하위·위·형제 폴더, 폴더 항목, 링크 대상, 전 노드
+  `xcompare.json/.npz` 는 건드리지 않는다(시험 고정).
+- **첫 요청**: 화면은 `GET …/xcompare?source=<result.xcompare.source>`(색인 있을 때) — `source=full` = `xcompare.json` 과 같은 바이트,
+  `source` 없음(옛 분석) = v0.25.3 요청·응답 그대로.
+- **화면 높이**: V-0253-36 규칙 = 1~3단(요약 · 행렬 · 쌍 그림)이 2560 × 1440 한 화면, 접힘 3개(4단)는 아래 스크롤 허용. 실제 코어
+  산출물 목으로 잰 값: 1~3단 아래 끝 1412 px ≤ 1440 · 페이지 1638 px(= v0.25.3 같은 자료 1638 px — 접힘 3개) · 1280 × 900 = 847 ≤ 900.
+  F1 보고 1677 px 는 계약 예시 목의 경고 목록 1줄(1~3단 아래) 몫이라 규칙 안 → 바꾸지 않음. 경고가 많은 실제 분석에서도 목록은 1~3단
+  아래에 붙는다.
+
+### 17.4 실측 (C1 — §9.2 추정 대비)
+
+3만 노드(A 30 351 · B 29 156) · 설계안 2 · 하중 12 · 원천 묶음 2, backend auto, 2코어: **전 노드 57.4 s**(분해 2 · 풀이 24 · RSS 최고
+2.94 GB) / **지그 스프링 45.7 s**(분해 4 = D·G · 풀이 24 · RSS 최고 2.47 GB) → 비교 단계 합 **1.8배**(추정 2.5~3배보다 작음 — 지그 분해는
+D·G = 4, 격자 준비가 추정보다 쌈). 메모리 최고 = 지그 ≤ 전 노드 → 최고 **2.94 GB**(전 노드 단계). 22만 노드는 E-0254-6
+(`docs/manual/field_check_v0254.md`).
