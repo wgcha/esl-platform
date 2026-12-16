@@ -844,6 +844,7 @@ def _lib_xcompare(spec: dict, echo) -> dict:
 
     L = spec["lib"]
     out = spec["out"]
+    started = time.time()
     try:
         cfg = _lib_cfg(L["cfg"])
         cli = _mod("esl.library.cli")
@@ -871,7 +872,6 @@ def _lib_xcompare(spec: dict, echo) -> dict:
         w = _writer(spec)
         w.makedirs(out)
         asked = o.get("xcompare")
-        started = time.time()
         doc = _wrap(cli.xcompare_stage, out, w, entries, target, res, cfg, env, o.get("base_design") or None,
                     enabled=None if asked is None else bool(asked), echo=echo)
         files = [XC_JSON] + ([XC_NPZ] if doc.get("status") == "ok" and os.path.isfile(os.path.join(out, XC_NPZ)) else [])
