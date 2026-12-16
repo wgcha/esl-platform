@@ -32,6 +32,8 @@ export function installMockFetch() {
   if (params.get("demoH3d") === "1") server.demoH3dExtract();
   // v0.25.3 시연: ?demoXcompare=1 종합분석에 하중 × 설계안 비교(요약·행렬·쌍 그림)
   if (params.get("demoXcompare") === "1") server.demoXcompare();
+  // v0.25.4 시연: ?demoXcompareSrc=1 출처 토글(지그 스프링 | 전 노드 ESL) 포함
+  if (params.get("demoXcompareSrc") === "1") server.demoXcompareSources();
   // v0.10.0 시연: ?demoSupportBlocked=<caseId> 자동 지지 BLOCKED, ?demoExportFail=<entryId,…> 내보내기 항목 실패
   const sb = params.get("demoSupportBlocked");
   if (sb) server.demoSupportBlocked(sb);

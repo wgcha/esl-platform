@@ -133,7 +133,7 @@ export function AnalysisDetail() {
   const r = a?.result;
   // v0.25.3 §7.4: result.xcompare 가 있으면 새 구성(요약 → 행렬 → 쌍 그림 → 접힘 3개), 없으면 지금 화면 그대로 + 한 줄
   const brief = r?.xcompare ?? null;
-  const xcDoc = usePolling<XcompareOut | "none">(() => (done && brief ? api.xcompare(analysisId).catch(() => "none" as const) : Promise.resolve("none" as const)), 0, [analysisId, done, !!brief]);
+  const xcDoc = usePolling<XcompareOut | "none">(() => (done && brief ? api.xcompare(analysisId, brief.source ?? undefined).catch(() => "none" as const) : Promise.resolve("none" as const)), 0, [analysisId, done, !!brief]);
   const xcd = xcDoc.data === "none" ? null : xcDoc.data;
   const xc = xcd && xcd.status === "ok" && brief?.status === "ok" ? xcd : null;
   const xcLoading = !!brief && xcDoc.data === null;
@@ -161,7 +161,7 @@ export function AnalysisDetail() {
       </div>
       <ErrorLine text={an.error} />
       {a?.job_id && !done && <JobProgress jobId={a.job_id} onDone={() => void an.reload()} />}
-      {done && r && xc && <XcompareView analysisId={analysisId} doc={xc} />}
+      {done && r && xc && <XcompareView analysisId={analysisId} doc={xc} brief={brief} />}
       {done && r && !xc && !xcLoading && (
         <p className="xc-none small muted" data-testid="xc-none">
           비교 요약 없음 — {xcReason}

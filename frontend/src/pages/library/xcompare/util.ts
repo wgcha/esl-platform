@@ -50,12 +50,18 @@ export function refsAllCells(doc: XcompareOut, s: XcompareSentence): string[] {
 export function defaultPair(doc: XcompareOut): { cells: string[]; sentence: string | null } {
   const ss = doc.summary?.sentences ?? [];
   const order = [...ss.filter((s) => s.id === "S-PAIR"), ...ss.filter((s) => s.id !== "S-PAIR")];
+  // 지그 출처에서 비운 칸(지그 자료 없는 하중)은 쌍 그림에 올릴 수 없으므로 건너뜀
+  const filled = (k: string) => {
+    const p = parseKey(k);
+    const c = findCell(doc, p.load, p.design);
+    return !c || !c.skipped;
+  };
   for (const s of order) {
     const c = refsToCells(doc, s);
-    if (c.length >= 2) return { cells: c, sentence: s.id };
+    if (c.length >= 2 && c.every(filled)) return { cells: c, sentence: s.id };
   }
   const base = doc.base_design ?? "";
-  const cells = doc.loads.slice(0, 2).map((l) => cellKey(l.id, base));
+  const cells = doc.loads.map((l) => cellKey(l.id, base)).filter(filled).slice(0, 2);
   return { cells, sentence: null };
 }
 
@@ -88,6 +94,9 @@ export const SKIP_SHORT: Record<string, string> = {
   XC_SOURCE_UNAVAILABLE: "출처 꺼짐",
   XC_NO_DESIGN: "설계안 없음",
   XC_NOT_IMPLEMENTED: "구현 중",
+  XC_JIG_NO_SOURCE: "지그 자료 없음",
+  XC_JIG_FAILED: "지그 풀이 실패",
+  XC_JIG_BUDGET: "계산 상한",
 };
 export const skipShort = (code: string | undefined | null) => (code ? SKIP_SHORT[code] ?? "제외" : "");
 
@@ -109,3 +118,10 @@ export function cellLabel(doc: XcompareOut, load: string, design: string): strin
 export function figTitle(kindLabel: string, label: string): string {
   return `${kindLabel} · ${label}`;
 }
+
+/** 강성 C 토글 툴팁(출처별, 계약 §8.3). 키 = 문서 source, 모르면 전 노드 문구 */
+export const METRIC_C_TIP_DEFAULT = "컴플라이언스 — 작을수록 강함";
+export const METRIC_C_TIP: Record<string, string> = {
+  full: METRIC_C_TIP_DEFAULT,
+  jig_spring: "지그 경계 컴플라이언스(받침 일 포함) — 작을수록 강함",
+};
