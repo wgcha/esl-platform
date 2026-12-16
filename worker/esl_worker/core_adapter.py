@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import importlib
 import inspect
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -731,7 +732,35 @@ def write_xcompare_stub(out: str, status: str, code: str, text: str | None = Non
                "pairs_load": [], "pairs_design": [], "summary": {"sentences": [], "limit": None}, "thresholds": {},
                "cut": {"loads": [], "designs": []}, "stats": {}, "warnings": []}
     os.makedirs(out, exist_ok=True)
+    clear_xcompare_sources(out)          # 건너뜀·실패 전체 문서 = 이전 시도의 출처 문서·색인이 남아 어긋나지 않게 치운다
     write_text_atomic(os.path.join(out, XC_JSON), json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+
+
+def clear_xcompare_sources(out: str) -> None:
+    """v0.25.4: 이전 시도가 남긴 ``xcompare_<키>.json/.npz`` · ``xcompare_sources.json`` 을 지운다(전 노드 xcompare.json·npz 는 그대로)."""
+    import os
+    import re
+
+    pat = re.compile(r"^xcompare_[a-z][a-z0-9_]*\.(json|npz)$")
+    try:
+        names = os.listdir(out)
+    except OSError:
+        return
+    for n in names:
+        if pat.match(n):
+            try:
+                os.remove(os.path.join(out, n))
+            except OSError:
+                pass
+
+
+def xcompare_source_keys() -> list[str]:
+    """코어 출처 표(``esl.library.xcompare.SOURCES``)에서 쓸 수 있는 키(state ≠ later). 코어를 못 읽으면 전 노드(full)만."""
+    try:
+        src = _attr("esl.library.xcompare", "SOURCES")
+        return [k for k, v in src.items() if (v or {}).get("state") != "later"]
+    except Exception:  # noqa: BLE001
+        return ["full"]
 
 
 def xcompare_defaults() -> dict:
@@ -748,7 +777,8 @@ def xcompare_fields(doc: dict, arrays: dict, cells, max_cells: int | None = None
 
 
 def _xcompare_progress(spec: dict):
-    """진행 파일 "<pct>|<문구>"(executor._core_progress 가 읽어 작업 progress_label 로). 문구 "설계안 n/D" 에서 n/D 로 %."""
+    """진행 파일 "<pct>|<문구>"(executor._core_progress 가 읽어 작업 progress_label 로). 문구 = "설계안 j/D" 또는 v0.25.4
+    "출처 i/n · 설계안 j/D"(§8.1) — 출처가 있으면 % = (i − 1 + j/D) / n, 없으면 j/D."""
     import re
 
     path = spec.get("progress_path")
@@ -757,9 +787,16 @@ def _xcompare_progress(spec: dict):
     def put(text: str) -> None:
         if not path:
             return
-        m = re.search(r"(\d+)\s*/\s*(\d+)", str(text))
-        if m and int(m.group(2)) > 0:
-            last[1] = int(max(0, min(99, 100 * int(m.group(1)) / int(m.group(2)))))
+        ms = re.search(r"출처\s*(\d+)\s*/\s*(\d+)", str(text))
+        md = re.search(r"설계안\s*(\d+)\s*/\s*(\d+)", str(text)) or (None if ms else re.search(r"(\d+)\s*/\s*(\d+)", str(text)))
+        frac = None
+        if ms and int(ms.group(2)) > 0:
+            part = (int(md.group(1)) / int(md.group(2))) if md and int(md.group(2)) > 0 else 0.0
+            frac = (int(ms.group(1)) - 1 + part) / int(ms.group(2))
+        elif md and int(md.group(2)) > 0:
+            frac = int(md.group(1)) / int(md.group(2))
+        if frac is not None:
+            last[1] = int(max(0, min(99, 100 * frac)))
         txt = f"{last[1]}|{text}"
         if txt == last[0]:
             return
@@ -768,6 +805,34 @@ def _xcompare_progress(spec: dict):
 
         write_text_atomic(path, txt, "utf-8")
     return put
+
+
+def _xcompare_source_files(out: str) -> list[str]:
+    """출처별 문서·색인(``xcompare_<키>.json/.npz`` · ``xcompare_sources.json``) 이름 — 정렬."""
+    import os
+    import re
+
+    pat = re.compile(r"^xcompare_[a-z][a-z0-9_]*\.(json|npz)$")
+    try:
+        return sorted(n for n in os.listdir(out) if pat.match(n))
+    except OSError:
+        return []
+
+
+def xcompare_saved_this_run(out: str, started: float) -> dict | None:
+    """이번 실행이 쓴 ok 전 노드 xcompare.json(수정 시각 ≥ 시작) 이면 그 문서, 아니면 None."""
+    import json
+    import os
+
+    p = os.path.join(out, XC_JSON)
+    try:
+        if os.path.getmtime(p) < started - 1.0:
+            return None
+        with open(p, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) and doc.get("status") == "ok" else None
 
 
 def _lib_xcompare(spec: dict, echo) -> dict:
@@ -806,9 +871,11 @@ def _lib_xcompare(spec: dict, echo) -> dict:
         w = _writer(spec)
         w.makedirs(out)
         asked = o.get("xcompare")
+        started = time.time()
         doc = _wrap(cli.xcompare_stage, out, w, entries, target, res, cfg, env, o.get("base_design") or None,
                     enabled=None if asked is None else bool(asked), echo=echo)
         files = [XC_JSON] + ([XC_NPZ] if doc.get("status") == "ok" and os.path.isfile(os.path.join(out, XC_NPZ)) else [])
+        files += _xcompare_source_files(out)
         for x in doc.get("warnings") or []:
             echo(f"  경고: {x.get('text') if isinstance(x, dict) else x}")
         return {"files": files, "status": doc.get("status")}
@@ -816,8 +883,42 @@ def _lib_xcompare(spec: dict, echo) -> dict:
         code = getattr(exc, "code", None) or "XC_FAILED"
         text = (getattr(exc, "message", None) or str(exc) or type(exc).__name__)[:500]
         echo(f"[lib_xcompare] 실패 — {code}: {text}")
+        kept = xcompare_saved_this_run(out, started)
+        if kept is not None:             # v0.25.4 §5: 전 노드 문서가 이미 저장됐다면(그 뒤 지그 출처 쪽 예외) 그대로 둔다 — 분석·전 노드 비교는 실패 아님
+            echo("[lib_xcompare] 전 노드 비교는 먼저 저장됨 — 그대로 두고 출처 단계 실패만 기록")
+            return {"files": [XC_JSON] + ([XC_NPZ] if os.path.isfile(os.path.join(out, XC_NPZ)) else [])
+                    + _xcompare_source_files(out), "status": kept.get("status"), "source_failed": f"{code}: {text}"}
         write_xcompare_stub(out, "failed", str(code), text)
         return {"files": [XC_JSON], "status": "failed"}
+
+
+def _xcompare_sources_for_report(out: str) -> dict | None:
+    """xcompare_sources.json 이 있으면 {"index": 색인, "docs": {키: {"doc", "arrays"}}}(코어 ``xcompare.load(out, source=키)`` — status ok
+    출처만, 읽기 실패 출처는 뺀다). 색인 없음(옛·전 노드만 분석) = None."""
+    import os
+
+    try:
+        ld_s = _attr("esl.library.xcompare", "load_sources")
+        ld = _attr("esl.library.xcompare", "load")
+    except CoreUnavailable:
+        return None
+    if not os.path.isfile(os.path.join(out, "xcompare_sources.json")):
+        return None
+    index = _wrap(ld_s, out)
+    if not index:
+        return None
+    docs = {}
+    for it in index.get("items") or []:
+        key = it.get("key")
+        if not key or it.get("status") != "ok":
+            continue
+        try:
+            got = _wrap(ld, out, None if key == "full" else key)
+        except Exception:  # noqa: BLE001 - 한 출처를 못 읽어도 보고서는 만든다
+            got = None
+        if got is not None:
+            docs[key] = {"doc": got[0], "arrays": got[1]}
+    return {"index": index, "docs": docs}
 
 
 def _lib_report(spec: dict, echo) -> dict:
@@ -837,7 +938,12 @@ def _lib_report(spec: dict, echo) -> dict:
         info["title"] = L["title"]
     # v0.25.3 §7.5: xcompare.json 이 있으면 새 구성(ok) 또는 옛 구성 + 사유 1줄(skipped·failed), 없으면 v0.25.2 그대로(xc=None)
     xl = _wrap(_attr("esl.library.xcompare", "load"), out)
-    _wrap(ra.write, res, html, arrays, opt, info, xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]})
+    # v0.25.4 §8.4: 색인이 있으면 출처별 문서도 읽어 xc_sources 로(없으면 인수 자체를 안 넘김 = v0.25.3 호출 그대로)
+    extra = {}
+    xs = _xcompare_sources_for_report(out)
+    if xs is not None:
+        extra["xc_sources"] = xs
+    _wrap(ra.write, res, html, arrays, opt, info, xc=None if xl is None else {"doc": xl[0], "arrays": xl[1]}, **extra)
     echo(f"[lib_report] report.html ({os.path.getsize(html) / 1024:.0f} KB)"
          + ("" if xl is None else f", 비교 {xl[0].get('status')}"))
     return {"files": ["report.html"]}

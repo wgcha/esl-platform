@@ -454,6 +454,7 @@ class Executor:
             with open(log_path, "a", encoding="utf-8") as fh:
                 fh.write(f"[lib_xcompare] 건너뜀 — {where}\n")
             return "SKIPPED", {**out, "skipped": where, "status": "skipped"}
+        started = time.time()
         try:
             try:
                 self._run_core(st, log_path)
@@ -461,6 +462,12 @@ class Executor:
                 self._clear_progress_label()
         except _StepFailed as exc:
             text = f"{exc.code}: {exc.message}"[:500]
+            if core_adapter.xcompare_saved_this_run(self.cdir, started) is not None:
+                # v0.25.4 §5: 전 노드 비교는 먼저 저장돼 있다(그 뒤 지그 출처 단계에서 코어가 죽음) — 덮어쓰지 않고 출처 단계 실패만 경고
+                with open(log_path, "a", encoding="utf-8") as fh:
+                    fh.write(f"[lib_xcompare] 출처 단계 실패(전 노드 비교는 저장됨) — {text}\n")
+                self._xcompare_warn(f"하중 출처 비교 중 실패(전 노드 비교는 완료): {text}")
+                return "SUCCEEDED", {**out, "status": "ok", "source_failed": exc.code, "message": exc.message[:300]}
             core_adapter.write_xcompare_stub(self.cdir, "failed", exc.code, exc.message[:500])
             with open(log_path, "a", encoding="utf-8") as fh:
                 fh.write(f"[lib_xcompare] 실패 — {text}\n")

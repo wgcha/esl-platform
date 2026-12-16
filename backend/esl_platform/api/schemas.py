@@ -1269,6 +1269,45 @@ class XcompareOut(_XcDoc):
     cut: dict[str, Any] = Field(default_factory=dict)
     stats: dict[str, Any] = Field(default_factory=dict)
     warnings: list[Any] = Field(default_factory=list)
+    # v0.25.4 XJ(esl_library_xcompare_jig.md §6.1·§8.2): 출처가 2개 이상일 때만 있는 키(전 노드 문서에는 없음 → 응답 불변)
+    source_compare: dict[str, Any] | None = None
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_source_compare(self, handler):
+        """전 노드 문서(source_compare 키 없음)는 v0.25.3 응답과 같은 본문 — null 키를 새로 내지 않는다(계약 §10)."""
+        out = handler(self)
+        if isinstance(out, dict) and out.get("source_compare") is None:
+            out.pop("source_compare", None)
+        return out
+
+
+class XcompareSourceItem(_XcDoc):
+    key: str
+    label: str | None = None
+    short: str | None = None
+    status: Literal["ok", "skipped", "failed"]
+    reason: XcompareReason | None = None
+    file: str | None = None
+    npz: str | None = None
+    n_loads: int | None = None
+    n_loads_ok: int | None = None
+    n_cells_ok: int | None = None
+    n_cells_ref: int | None = None
+
+
+class XcompareSourcesOut(_XcDoc):
+    """GET …/xcompare/sources = xcompare_sources.json 그대로(esl/xcompare_sources/1, 계약 §6.1)."""
+    schema_: str = Field(alias="schema")           # "esl/xcompare_sources/1"
+    created_at: str | None = None
+    default: str | None = None
+    effective: str | None = None
+    order: list[str] = Field(default_factory=list)
+    items: list[XcompareSourceItem] = Field(default_factory=list)
+    agree: list[dict[str, Any]] = Field(default_factory=list)
+    sentence: XcompareSentence | None = None
+    stats: dict[str, Any] = Field(default_factory=dict)
 
     model_config = ConfigDict(extra="allow", populate_by_name=True)
 

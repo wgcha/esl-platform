@@ -32,6 +32,7 @@ from ..schemas import (
     JobOut,
     XcompareFieldsOut,
     XcompareOut,
+    XcompareSourcesOut,
 )
 from ..services import bundle as bundle_svc
 from ..services import comparisons as cmp_svc
@@ -154,17 +155,28 @@ def analysis_report(aid: str, request: Request, download: bool = False,
 
 
 @router.get("/library/analyses/{aid}/xcompare", response_model=XcompareOut)
-def analysis_xcompare(aid: str, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
-    """v0.25.3 하중 × 설계안 비교 결과(xcompare.json 그대로). 없음 404 XC_NOT_AVAILABLE, 프로젝트 조회 권한 없음 403."""
-    return svc.xcompare_doc(get_ctx(request), aid, principal)
+def analysis_xcompare(aid: str, request: Request,
+                      source: str | None = Query(default=None, min_length=1, max_length=40,
+                                                 description="v0.25.4 하중 출처 키(없음 = 전 노드 xcompare.json)"),
+                      principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """하중 × 설계안 비교 결과(xcompare.json 그대로, source 로 출처 문서). 없음 404 XC_NOT_AVAILABLE, 모르는 출처 422
+    XC_SOURCE_UNAVAILABLE, 프로젝트 조회 권한 없음 403."""
+    return svc.xcompare_doc(get_ctx(request), aid, principal, source)
+
+
+@router.get("/library/analyses/{aid}/xcompare/sources", response_model=XcompareSourcesOut)
+def analysis_xcompare_sources(aid: str, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+    """v0.25.4 하중 출처 색인(xcompare_sources.json 그대로). 없음(옛·전 노드만 분석) 404 XC_NOT_AVAILABLE."""
+    return svc.xcompare_sources_doc(get_ctx(request), aid, principal)
 
 
 @router.get("/library/analyses/{aid}/xcompare/fields", response_model=XcompareFieldsOut)
 def analysis_xcompare_fields(aid: str, request: Request,
                              cells: str = Query(min_length=1, max_length=2000, description="<load>:<design>[,…] (≤ pair_fields_max 칸)"),
+                             source: str | None = Query(default=None, min_length=1, max_length=40, description="v0.25.4 하중 출처 키"),
                              principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     """v0.25.3 칸별 하중·변형 격자 값(그림용). range = 요청 칸 공통 최대. 칸 수 초과 422, 없는 칸 404 XC_NOT_AVAILABLE."""
-    return svc.xcompare_fields(get_ctx(request), aid, cells, principal)
+    return svc.xcompare_fields(get_ctx(request), aid, cells, principal, source)
 
 
 @router.get("/library/analyses/{aid}/files", response_model=list[AnalysisFileOut])
