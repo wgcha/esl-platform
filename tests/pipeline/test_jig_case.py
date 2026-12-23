@@ -26,6 +26,7 @@ from test_bforce_stage import _add_bforce
 
 from esl import config as cfgm
 from esl import pipeline, view3d, view3d_src
+from esl import val_metrics as vm
 from esl import val_src as vs
 from esl.errors import EslError
 from esl.io import fixed_scan as fxs
@@ -391,7 +392,13 @@ def test_v9_validate_jig_rows_groups_response_and_report(base, esl_run, tmp_path
     d_rel = kabsch.remove_linear_rigid(X0, u_rel)[0]
     for k in SRCS:
         x = rows[k]
-        assert x["status"] == "done" and x["dir"] == k and x["reaction_role"] == "info" and x["verdict"] in ("PASS", "FAIL")
+        assert x["status"] == "done" and x["dir"] == k and x["reaction_role"] == "info"
+        judged = [("mac", "min", 0.95, 0.90), ("umax_err", "max", 0.10, 0.20)]     # v0.26.0 §6: 지그 변위·스프링 = 대표 지수 판정
+        if vs.plan(k)["judge"] == "index":
+            grades = [vm.tier(abs(x["metrics"][m]), p, c, s) for m, s, p, c in judged]
+            assert x["verdict"] == max(grades, key=("PASS", "CONDITIONAL", "FAIL").index), (k, x["metrics"])
+        else:
+            assert x["verdict"] in ("PASS", "FAIL")
         v = jload(out, pipeline.D_VAL, k, "validation.json")
         mm = {m["metric"]: m for m in v["metrics"]}
         assert mm["reaction_rel"]["role"] == "info" and mm["reaction_rel"]["pass"] is None

@@ -21,10 +21,26 @@ from esl.export import csvout
 
 OLD_SCHEMA = "esl/validation/3"
 OLD_SCHEME = vm.VERDICT_SCHEMES[0]
-NEW_CRIT_KEYS = ("disp_rms_rel_cond_max", "mac_min", "mac_cond_min")
+# v0.26.0(esl_simple_screens.md §6): 대표 지수 판정 출처(지그 변위·스프링)의 umax_err 행·기준 2키·"판정 제외" 가 된 judge 행도 되돌림
+INDEX_CRIT_KEYS = ("umax_err_max", "umax_err_cond_max")
+INDEX_METRIC = "umax_err"
+NEW_CRIT_KEYS = ("disp_rms_rel_cond_max", "mac_min", "mac_cond_min", *INDEX_CRIT_KEYS)
 NEW_ROW_KEYS = ("grade", "criterion_cond", "sense")
 NEW_METRIC = "mac"
-OLD_JUDGE_CODE = {k: v for k, v in vm.FAIL_REASON.items() if k != NEW_METRIC}
+OLD_JUDGE_CODE = {k: v for k, v in vm.FAIL_REASON.items() if k not in (NEW_METRIC, INDEX_METRIC)}
+
+
+def _unindex(m: dict, doc: dict) -> dict:
+    """대표 지수 판정 문서의 info 행(변위 RMS·최대·잡음) → 옛 judge 행(기준 = 문서 criteria 의 옛 기준)."""
+    decl = {r["metric"]: r for r in vm.JUDGE_ROWS}.get(m["metric"])
+    if decl is None or m["role"] != "info":
+        return m
+    if m["metric"] == "reaction_rel" and doc["criteria"].get("reaction_role") == "info":
+        return m
+    c = doc["criteria"][decl["pass"]]
+    if m["value"] is None:
+        return {"metric": m["metric"], "value": None, "criterion": c, "pass": None, "status": "skipped", "role": "judge"}
+    return {"metric": m["metric"], "value": m["value"], "criterion": c, "pass": None, "role": "judge"}
 
 
 def is_new(doc) -> bool:
@@ -40,9 +56,12 @@ def back_validation(doc: dict) -> dict:
     crit = {k: v for k, v in doc["criteria"].items() if k not in NEW_CRIT_KEYS}
     d["criteria"] = crit
     mets = []
+    is_index = INDEX_CRIT_KEYS[0] in doc["criteria"]
     for m in doc["metrics"]:
-        if m["metric"] == NEW_METRIC:
+        if m["metric"] in (NEW_METRIC, INDEX_METRIC):
             continue
+        if is_index:
+            m = _unindex(m, doc)
         if m["role"] == "judge":
             m = {k: v for k, v in m.items() if k not in NEW_ROW_KEYS}
             c = crit["reaction_rel_max"] if m["metric"] == "reaction_rel" else m["criterion"]
@@ -63,7 +82,7 @@ def back_validation(doc: dict) -> dict:
 def _row_back(r: dict, vdoc: dict | None) -> dict:
     out = {k: v for k, v in r.items() if k not in ("verdict_scheme", "cond_reasons")}
     if isinstance(out.get("metrics"), dict):
-        out["metrics"] = {k: v for k, v in out["metrics"].items() if k != NEW_METRIC}
+        out["metrics"] = {k: v for k, v in out["metrics"].items() if k not in (NEW_METRIC, INDEX_METRIC)}
     if vdoc is not None:
         out["verdict"], out["fail_reasons"] = vdoc["verdict"], list(vdoc["fail_reasons"])
     if out.get("reaction_warned"):                    # v0.24.4: PASS 유지 + 주의 표식(한계 자리)
@@ -103,7 +122,7 @@ def back_summary(summ: dict, val_dir: str) -> dict:
         dirs = {r["key"]: r["dir"] for r in vs.VAL_PLAN}
         src = {}
         for k, x in s["sources"].items():
-            y = {kk: vv for kk, vv in x.items() if kk not in ("cond_reasons", NEW_METRIC)}
+            y = {kk: vv for kk, vv in x.items() if kk not in ("cond_reasons", NEW_METRIC, INDEX_METRIC)}
             if y.get("status") == "done":
                 bd = _val_doc(val_dir, dirs.get(k))
                 if bd is not None:

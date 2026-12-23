@@ -14,15 +14,16 @@ export interface KeyIndexProps {
   umaxErr: number | null | undefined;
   /** 값이 "–" 일 때의 툴팁 사유 */
   why?: string | null;
-  /** MAC 이 판정 사유일 때만 색 */
+  /** 그 지표가 판정 사유일 때만 색 */
   macTone?: "bad" | "warn";
+  umaxTone?: "bad" | "warn";
   testId?: string;
 }
 
 const MAC_TITLE = "변형 형상 일치(1에 가까울수록 일치)";
 const UMAX_TITLE = "최대 변위 크기의 차이 ÷ 기준 최대 변위";
 
-export function KeyIndex({ mac, umaxErr, why, macTone, testId = "key-index" }: KeyIndexProps) {
+export function KeyIndex({ mac, umaxErr, why, macTone, umaxTone, testId = "key-index" }: KeyIndexProps) {
   const item = (label: string, text: string, title: string, id: string, tone?: "bad" | "warn") => (
     <div className={tone ? `key-item ${tone}` : "key-item"} title={text === "–" ? (why ? plainText(why) : undefined) : title} data-testid={id}>
       <span className="key-label">{label}</span> <strong className="key-value">{text}</strong>
@@ -31,7 +32,7 @@ export function KeyIndex({ mac, umaxErr, why, macTone, testId = "key-index" }: K
   return (
     <div className="key-index" data-testid={testId}>
       {item("MAC", fmtMac(mac), MAC_TITLE, "key-mac", macTone)}
-      {item("최대 변위 오차", fmtUmaxErr(umaxErr), UMAX_TITLE, "key-umax")}
+      {item("최대 변위 오차", fmtUmaxErr(umaxErr), UMAX_TITLE, "key-umax", umaxTone)}
     </div>
   );
 }

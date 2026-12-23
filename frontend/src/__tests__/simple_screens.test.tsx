@@ -2,14 +2,15 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { ValidationOut, View3dSourcesOut } from "../api/types";
 import { App } from "../app/App";
 import { FigLegend } from "../pages/library/xcompare/GridFigure";
 import { fmtUmaxErr } from "../components/KeyIndex";
 import { variantValidation } from "../mock/data";
+import { reasonText } from "../stages/Stage5";
 import { MockServer, createMockFetch } from "../mock/server";
 import { valSourceRows } from "../mock/valsrcmock";
 import { defaultCaseSource, defaultValSource } from "../view3d/sources";
-import type { View3dSourcesOut } from "../api/types";
 
 type Kind = Parameters<typeof variantValidation>[1];
 const C = "/p/p-body/c/c-demo";
@@ -33,7 +34,7 @@ function renderAt(path: string, setup?: (s: MockServer) => void) {
 }
 
 /** 화면 글자(툴팁 제외)에 내부 사유 코드가 없다 */
-const CODES = /\b(DISP_RMS|DISP_MAX|DISP_NOISE|REACTION|NOISE_FLOOR|HOTSPOT_STRAIN|FIELD_MAX_ERR|FIELD_P90_ERR|NO_FULL_SOLVE|ZERO_DISP|JIG_[A-Z_]+|V3D_[A-Z_]+|VAL_[A-Z_]+)\b|full_solve/;
+const CODES = /\b(DISP_RMS|DISP_MAX|DISP_NOISE|REACTION|NOISE_FLOOR|HOTSPOT_STRAIN|FIELD_MAX_ERR|FIELD_P90_ERR|UMAX_ERR|NO_FULL_SOLVE|ZERO_DISP|JIG_[A-Z_]+|V3D_[A-Z_]+|VAL_[A-Z_]+)\b|full_solve/;
 
 beforeEach(() => {
   try {
@@ -134,6 +135,78 @@ describe("S4·S5 ④ 5상태", () => {
 
   it("대표 지수 부호는 항상 표시", () => {
     expect([fmtUmaxErr(-0.057), fmtUmaxErr(0.012), fmtUmaxErr(0), fmtUmaxErr(null)]).toEqual(["−5.7 %", "+1.2 %", "+0.0 %", "–"]);
+  });
+});
+
+describe("§6 ④ 지그 스프링·지그 변위 판정(J4·J6)", () => {
+  /** 새 체계 검증 + 지그 3방식(스프링 가능). patch = 지그 스프링 검증 응답 바꿔치기 */
+  const openJig = (patch?: (v: ValidationOut) => ValidationOut) =>
+    renderAt(`${C}/step/4`, (s) => {
+      s.validations[0] = variantValidation(s.validations[0], "TIER_PASS");
+      s.valSourcesMode = "ok";
+      s.jigRows = true;
+      s.jigSpringOk = true;
+      if (!patch) return;
+      const orig = s.handle.bind(s);
+      s.handle = (m, p, q, b) => {
+        const res = orig(m, p, q, b);
+        return /\/validations\/[^/]+$/.test(p) && q.get("src") === "jig_spring" ? { ...res, body: patch(res.body as ValidationOut) } : res;
+      };
+    });
+  const judged = async (badge: string) => {
+    await screen.findByTestId("judge-stats"); // 출처 응답이 온 뒤의 카드
+    expect(screen.getByTitle(/^이 출처 판정/).textContent).toBe(badge);
+    return screen.getByRole("region", { name: "판정" });
+  };
+  const lines = (judge: HTMLElement) => within(judge).queryAllByRole("listitem").map((li) => li.textContent);
+  const tone = () => [screen.getByTestId("key-mac").className, screen.getByTestId("key-umax").className];
+  const withUmax = (v: ValidationOut, x: number) => ({ ...v, disp: { ...v.disp!, umax_err: x } });
+
+  it("PASS: 변위 RMS 7.2 % 라도 PASS, 사유·색 없음", async () => {
+    openJig((v) => withUmax({ ...v, status: "PASS", verdict: "PASS", cond_reasons: [] }, -0.04));
+    const judge = await judged("PASS");
+    expect(screen.getByTestId("val-src-tab").querySelector("[aria-selected=true]")!.getAttribute("data-tab")).toBe("jig_spring");
+    expect(screen.getByTestId("key-umax").textContent).toBe("최대 변위 오차 −4.0 %");
+    expect(lines(judge)).toEqual([]);
+    expect(tone()).toEqual(["key-item", "key-item"]);
+    expect(judge.textContent).not.toContain("변위 RMS");
+    expect(screen.queryByTestId("val-reg-basis")).toBeNull();
+  });
+
+  it("조건부: PASS 기준 ±10 %, 대표 지수 색, 등록 기준 글자", async () => {
+    openJig();
+    const judge = await judged("조건부 PASS");
+    expect(lines(judge)).toEqual(["최대 변위 오차 +15.0 % — PASS 기준 ±10 % 초과"]);
+    expect(tone()).toEqual(["key-item", "key-item warn"]);
+    expect(screen.getByTestId("val-reg-basis").textContent).toBe("등록 기준(전 노드): PASS");
+    expect(document.body.textContent).not.toMatch(CODES);
+  });
+
+  it("FAIL(음수): 조건부 상한 ±20 %, 기준 숫자는 criteria 에서", async () => {
+    openJig((v) => withUmax({ ...v, status: "FAIL", verdict: "FAIL", fail_reasons: ["UMAX_ERR"], cond_reasons: [] }, -0.23));
+    const judge = await judged("FAIL");
+    expect(lines(judge)).toEqual(["최대 변위 오차 −23.0 % — 기준 ±20 % 초과"]);
+    expect(tone()).toEqual(["key-item", "key-item bad"]);
+    expect(document.body.textContent).not.toMatch(CODES);
+  });
+
+  it("기준 문장: 설정한 기준을 따르고, 반올림해 같아 보이면 자릿수를 늘린다", () => {
+    const base = variantValidation(new MockServer({ user: "power" }).validations[0], "TIER_PASS");
+    const v = (x: number) => ({ ...base, criteria: { ...base.criteria, umax_err_max: 0.15, umax_err_cond_max: 0.3 }, disp: { umax_err: x } as ValidationOut["disp"] });
+    expect(reasonText("UMAX_ERR", v(-0.31), "fail")).toBe("최대 변위 오차 −31.0 % — 기준 ±30 % 초과");
+    expect(reasonText("UMAX_ERR", v(0.1500001), "cond")).toBe("최대 변위 오차 +15.0000 % — PASS 기준 ±15 % 초과");
+  });
+
+  it("옛 검증: 옛 사유 그대로, 최대 변위 오차 = – (색 없음)", async () => {
+    openJig((v) => {
+      const { umax_err_max: _a, umax_err_cond_max: _b, ...criteria } = v.criteria as Record<string, unknown>;
+      const { umax_err: _c, ...disp } = v.disp!;
+      return { ...v, status: "FAIL", verdict: "FAIL", fail_reasons: ["DISP_RMS"], cond_reasons: [], criteria, disp } as ValidationOut;
+    });
+    const judge = await judged("FAIL");
+    expect(lines(judge)).toEqual(["변위 RMS 오차 7.2 % — 기준 10 % 초과"]);
+    expect(screen.getByTestId("key-umax").textContent).toBe("최대 변위 오차 –");
+    expect(tone()).toEqual(["key-item", "key-item"]);
   });
 });
 

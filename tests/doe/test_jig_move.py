@@ -181,7 +181,7 @@ def case_snapshot(out: str, root: str) -> dict[str, str]:
 CASE_PLAN_CHANGED = ("05_val/sources.json", "07_report/report.html")
 OLD_JIG_VAL_ROW = {"key": "jig", "legacy": False, "load": None, "required": False, "load_frame": None, "balance": None,
                    "support": None, "reaction_role": None, "reaction_tol_key": None, "reaction_warn_key": None,
-                   "target": None, "rigid": "linear", "resp": "solve", "fallback": None, "noise_force": False,
+                   "judge": "full", "target": None, "rigid": "linear", "resp": "solve", "fallback": None, "noise_force": False,
                    "summary": None, "doc": None, "limits": None, "dir": None, "na": "V3D_STUDY_ONLY", "note": None}
 
 

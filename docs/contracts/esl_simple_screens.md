@@ -4,14 +4,14 @@
 (esl_disp_primary.md §9, esl_validate_tiers.md §4.5, esl_view3d_sources.md §6.1의 군집·상위 노드 표).
 
 ## 1. 원칙
-- 판정 기준·판정 결과·등록 조건·보고서 내용은 바꾸지 않는다. 화면에서 뺀 수치 중 주요 수치는 보고서(07_report)에, 나머지(변형 RMS·ΣF·ΣM 오차 등)는 결과 받기(zip)의 run.json·04_esl/esl_summary.json 에 있다. 군집 합력 표는 화면에서 제거.
+- 판정 기준·판정 결과·등록 조건·보고서 내용은 바꾸지 않는다(예외 = §6 지그 두 출처의 판정). 화면에서 뺀 수치 중 주요 수치는 보고서(07_report)에, 나머지(변형 RMS·ΣF·ΣM 오차 등)는 결과 받기(zip)의 run.json·04_esl/esl_summary.json 에 있다. 군집 합력 표는 화면에서 제거.
 - 옛 산출물 파일은 바이트 그대로. 새 검증만 §2 키 1개가 늘어난다. DB migration 없음, 새 버튼 없음.
 - 대표 지수 = **MAC** 과 **최대 변위 오차**(umax 오차) 2개.
 
 ## 2. 코어·백엔드
 | 항목 | 내용 |
 |---|---|
-| umax 오차 | `disp.umax_err` = (max‖d_val‖ − max‖d_rel‖) / max‖d_rel‖, 부호 있음, 분모 0 → null. 정의는 `esl.mech.bforce.recon_report` 와 같아야 하며 식을 복제하지 않는다. 모든 출처 공통. 판정에 쓰지 않는다(`metrics` 행 추가 없음) |
+| umax 오차 | `disp.umax_err` = (max‖d_val‖ − max‖d_rel‖) / max‖d_rel‖, 부호 있음, 분모 0 → null. 정의는 `esl.mech.bforce.recon_report` 와 같아야 하며 식을 복제하지 않는다. 모든 출처 공통. 판정에는 §6 지그 두 출처만 쓴다(그 밖의 출처는 `metrics` 행 추가 없음) |
 | 전달 | validation.json `disp`(dict) → DB `disp` → API `disp` 그대로 통과. 스키마·openapi 변경 없음 |
 | 기본 출처 | 설정 `view3d.case_src_default` 기본값 `full` → `jig_spring`(pydantic + 예시 yaml 2). ③ 3D 와 ④ 검증이 이 값 하나를 같이 쓴다 |
 | ④ 응답 default | `GET /validations/{vid}/sources` 의 `default` = 설정 출처가 그 검증에서 available 이면 그것, 아니면 지금처럼 legacy(전 노드). sources.json 파일의 `default` 는 불변 |
@@ -62,3 +62,28 @@
 | S5 | 화면에 사유 코드 문자열 없음 |
 | S6 | 2560×1440 스크린샷에서 ④ 판정 + 단면이 한 화면 |
 | S7 | 보고서 바이트가 변경 전과 동일(created_at 제외) |
+
+## 6. 지그 스프링·지그 변위의 판정 (사용자 결정 2026-12-23: "MAC과 최대 변위 오차로 판정")
+대상 = `jig_spring`·`jig_disp` 두 출처의 **새 검증**만. 전 노드(등록 기준)·경계력·내력·지그 고정(`jig`)의 판정·파일은 그대로다. 저장된 옛 결과는 다시 판정하지 않는다.
+
+| 지표 | PASS | 조건부 PASS | 설정 키(선택, 없으면 기본값) |
+|---|---|---|---|
+| MAC | ≥ 0.95 | ≥ 0.90 | 기존 `validation.mac_min`·`mac_cond_min` |
+| \|최대 변위 오차\| | ≤ 0.10 | ≤ 0.20 | 새 `validation.umax_err_max`·`umax_err_cond_max` |
+
+- 숫자는 임시값. 경계 포함. 종합 규칙(판정 불가 > FAIL > 조건부 > PASS)은 지금 함수 그대로. 새 키는 cfg 에 주입하지 않는다(설정 해시 불변). 조건부 < PASS 역전 = `CONFIG_INVALID`, 조건부만 없으면 max(0.20, umax_err_max).
+- 선언: `VAL_PLAN` 열 `judge` = `"full"`(지금 5지표) | `"index"`(MAC·umax). 출처 이름으로 분기하지 않는다. index 행 선언은 `val_metrics` 의 표 한 곳.
+- index 출처의 `metrics`: 변위 RMS·절점별 최댓값·반력·잡음은 값만 남긴 `info` 행(판정 제외), `mac` = judge, `umax_err` = judge 행 추가. `value` 는 부호 있는 값, 비교는 절댓값, 행에 `"abs": true`. 사유 코드 `UMAX_ERR`.
+- index 출처의 `criteria` 에 `umax_err_max`·`umax_err_cond_max` 추가(이 키가 있으면 새 기준으로 판정한 결과). `verdict_scheme` 불변, DB migration 없음. sources.json 행 `metrics` 에 `umax_err` 추가는 index 출처만.
+- 보고서: 지그 두 출처의 판정 설명·기준은 새 규칙으로 적는다. 다른 출처 문구는 바이트 그대로.
+- 화면: `최대 변위 오차 −23.0 % — 기준 ±20 % 초과`(FAIL), `… — PASS 기준 ±10 % 초과`(조건부). 기준 숫자는 `criteria` 에서 읽는다. 대표 지수 칸도 사유일 때 MAC 과 같은 방식으로 색.
+- 하위 작업 하중 출처 선택은 저장된 출처 판정을 그대로 읽으므로, 새 검증부터 새 판정이 보인다.
+
+| ID | 확인 |
+|---|---|
+| J1 | 경계값: umax ±0.10·±0.20, MAC 0.95·0.90 직전·직후, 음수, null, 판정 불가 |
+| J2 | 실제 파이프라인: 지그 두 출처만 판정·metrics·criteria 가 달라지고 나머지 파일은 변경 전과 동일(시각 제외) |
+| J3 | 변위 RMS·절점별 최댓값이 5 % 를 넘고 MAC·umax 가 기준 안이면 PASS |
+| J4 | 옛 sources.json·validation.json 을 API·화면·보고서로 읽으면 옛 판정 그대로 |
+| J5 | 설정 역전·범위 오류 = CONFIG_INVALID, 키 없을 때 설정 해시 불변 |
+| J6 | 화면에 코드 없이 사유 문장, 지그 PASS + 전 노드 판정이 다르면 등록 기준 글자 표시 |

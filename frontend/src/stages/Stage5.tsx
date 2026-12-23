@@ -37,6 +37,8 @@ interface ReasonSpec {
   min?: boolean;
   /** 조건부일 때 덧붙이는 말 */
   condNote?: string;
+  /** true = 부호 있는 값을 크기로 판정 → 값은 부호와 함께, 기준은 "±", 조건부는 "PASS 기준" */
+  signed?: boolean;
 }
 const NOISE: ReasonSpec = { label: "변위 정밀도 잡음", unit: "ratio", value: (v) => v.disp_noise_rel, pass: "disp_noise_rel_max" };
 /** 사유 코드 → 문장 재료(코드는 화면에 보이지 않는다). 아래 4줄 = 0.5.7 이전(LEGACY) 검증의 코드 */
@@ -44,6 +46,7 @@ const REASONS: Readonly<Record<string, ReasonSpec>> = {
   DISP_RMS: { label: "변위 RMS 오차", unit: "ratio", value: (v) => v.disp_rms_rel, pass: "disp_rms_rel_max", cond: "disp_rms_rel_cond_max" },
   DISP_MAX: { label: "절점별 변위 차이 최댓값", unit: "ratio", value: (v) => v.disp_max_rel, pass: "disp_max_rel_max" },
   MAC: { label: "MAC", unit: "plain", value: (v) => v.mac, pass: "mac_min", cond: "mac_cond_min", min: true },
+  UMAX_ERR: { label: "최대 변위 오차", unit: "ratio", value: (v) => v.disp?.umax_err, pass: "umax_err_max", cond: "umax_err_cond_max", signed: true },
   REACTION: { label: "반력", unit: "ratio", value: (v) => v.reaction_rel, pass: "reaction_rel_max", condNote: "받침점 주변 국부 변형 확인" },
   DISP_NOISE: NOISE,
   NOISE_FLOOR: NOISE,
@@ -51,6 +54,14 @@ const REASONS: Readonly<Record<string, ReasonSpec>> = {
   FIELD_MAX_ERR: { label: "최대변형률 요소 오차", unit: "percent", value: (v) => (v.field?.max?.err_pct == null ? undefined : Math.abs(v.field.max.err_pct)), pass: "max_err_pct_max" },
   FIELD_P90_ERR: { label: "전 요소 오차 P90", unit: "percent", value: (v) => v.field?.abs_err_pct?.p90, pass: "p90_err_max" },
 };
+
+/** 부호 있는 값·± 기준 표기(대표 지수와 같은 소수 1자리). 반올림해 둘이 같아 보이면 자릿수를 늘린다 */
+function signedValueText(x: number, crit: number): [string, string] {
+  const lim = String(Number((crit * 100).toPrecision(6)));
+  let d = 1;
+  while (d < 4 && Math.abs(x * 100).toFixed(d) === Number(lim).toFixed(d)) d++;
+  return [`${x < 0 ? "−" : "+"}${Math.abs(x * 100).toFixed(d)} %`, `±${lim} %`];
+}
 
 /** 값·기준 표기. 반올림해 둘이 같아 보이면 자릿수를 늘린다 */
 function valueText(x: number, crit: number, unit: Unit): [string, string] {
@@ -80,9 +91,10 @@ export function reasonText(code: string, v: ValidationOut, level: "fail" | "cond
   const crit = level === "fail" ? condCrit ?? passCrit : passCrit;
   const x = r.value(v);
   if (x == null || !Number.isFinite(x) || crit === undefined) return `${r.label} — ${UNKNOWN_REASON}`;
-  const [val, lim] = valueText(x, crit, r.unit);
+  const [val, lim] = r.signed ? signedValueText(x, crit) : valueText(x, crit, r.unit);
   const note = level === "cond" && r.condNote ? `, ${r.condNote}` : "";
-  return `${r.label} ${val} — 기준 ${lim} ${r.min ? "미만" : "초과"}${note}`;
+  const basis = r.signed && level === "cond" ? "PASS 기준" : "기준";
+  return `${r.label} ${val} — ${basis} ${lim} ${r.min ? "미만" : "초과"}${note}`;
 }
 
 /** 출처 탭의 판정 배지 title — 등록·내보내기 기준은 legacy(전 노드 ESL) 판정 */
@@ -162,7 +174,7 @@ export function Stage5({ c, reload, allowed }: StageProps) {
 
   // 대표 지수 값이 없는 사유: 새 검증의 판정 불가는 그 문장, 그 밖(옛 검증)은 다시 실행
   const indexWhy = status === "UNDETERMINED" && v ? undeterminedText(v) : OLD_INDEX_WHY;
-  const macTone = v?.fail_reasons.includes("MAC") ? "bad" : condCodes.includes("MAC") ? "warn" : undefined;
+  const toneOf = (code: string) => (v?.fail_reasons.includes(code) ? "bad" : condCodes.includes(code) ? "warn" : undefined);
   const content = (
     <>
       {!v0 ? (
@@ -191,7 +203,7 @@ export function Stage5({ c, reload, allowed }: StageProps) {
         <div className="val-stack">
           <Card title="판정" right={headRight(v)}>
             {!pastVal && v0 && <RegisterReason reg={reg} />}
-            <KeyIndex mac={v.mac} umaxErr={v.disp?.umax_err} why={indexWhy} macTone={macTone} testId="judge-stats" />
+            <KeyIndex mac={v.mac} umaxErr={v.disp?.umax_err} why={indexWhy} macTone={toneOf("MAC")} umaxTone={toneOf("UMAX_ERR")} testId="judge-stats" />
             {src && !tiered && curRow?.reaction_warned && (
               <div className="small warn-text" role="status" data-testid="reaction-warn">
                 {plainText(curRow.limit_text[curRow.limits.indexOf("REACTION_ABOVE_WARN")] ?? "반력이 주의 문턱을 넘었습니다")}

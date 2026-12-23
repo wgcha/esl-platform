@@ -587,7 +587,7 @@ export class MockServer {
 
   private valSrcError(v: ValidationOut, src: string | null): MockResponse | null {
     if (!src || src === "full" || this.valSourcesMode === "old") return null;
-    const rows = valSourceRows(this.validationOut(v), this.valSourcesMode, this.isLatestValidation(v), this.jigRows);
+    const rows = valSourceRows(this.validationOut(v), this.valSourcesMode, this.isLatestValidation(v), this.jigRows, this.jigSpringOk);
     const row = rows.find((x) => x.key === src);
     if (!row) return err(404, "SOURCE_NOT_FOUND", "모르는 검증 출처입니다.", { src, keys: rows.map((x) => x.key) });
     if (!row.available) return err(409, "VAL_SOURCE_UNAVAILABLE", `${src} 검증 결과 없음 — ${row.reason}`, { src, reason_code: row.code, reason: row.reason });
@@ -859,7 +859,7 @@ export class MockServer {
       const vv = this.validations.find((x) => x.id === r![1]);
       if (!vv) return err(404, "VALIDATION_NOT_FOUND", "검증 결과를 찾을 수 없습니다.");
       if (this.valSourcesMode === "old") return err(404, "NOT_FOUND", "Not Found");
-      const vrows = valSourceRows(this.validationOut(vv), this.valSourcesMode, this.isLatestValidation(vv), this.jigRows);
+      const vrows = valSourceRows(this.validationOut(vv), this.valSourcesMode, this.isLatestValidation(vv), this.jigRows, this.jigSpringOk);
       return { status: 200, body: { validation_id: vv.id, default: vrows.some((x) => x.key === "jig_spring" && x.available) ? "jig_spring" : "full", rows: vrows } };
     }
     if ((r = m(/^\/validations\/([^/]+)\/(field|section|disp-field)$/)) && method === "GET") {
@@ -922,7 +922,7 @@ export class MockServer {
         const e = this.entries.find((x) => x.id === id);
         const vid = e?.validation_id ?? this.runs.find((x) => x.id === e?.esl_run_id)?.latest_validation_id ?? this.validations[0]?.id;
         const v = e ? this.validations.find((x) => x.id === vid) : null;
-        const base = e ? valSourceRows(v ? this.validationOut(v) : (STUB_VALIDATION as unknown as ValidationOut), mode, true, this.jigRows) : [];
+        const base = e ? valSourceRows(v ? this.validationOut(v) : (STUB_VALIDATION as unknown as ValidationOut), mode, true, this.jigRows, this.jigSpringOk) : [];
         // B3 실제 형식: 행마다 load_available·load_code·load_reason·grade·flags(검증 전 = 하중은 있음)
         const rows: EntrySourceRow[] = base.map((r) => {
           const ok = r.available || r.code === "VAL_SRC_NOT_RUN";
@@ -1353,7 +1353,7 @@ export class MockServer {
       if (this.valSourcesMode === "old") return err(404, "NOT_FOUND", "Not Found");
       const mode = this.valSourcesMode;
       const vs = this.validations.filter((v) => v.case_id === c.id).reverse();
-      return { status: 200, body: { case_id: c.id, items: vs.map((v, i) => ({ validation_id: v.id, rows: valSourceRows(this.validationOut(v), mode, i === 0, this.jigRows) })) } };
+      return { status: 200, body: { case_id: c.id, items: vs.map((v, i) => ({ validation_id: v.id, rows: valSourceRows(this.validationOut(v), mode, i === 0, this.jigRows, this.jigSpringOk) })) } };
     }
     if (sub === "validations" && method === "GET")
       return { status: 200, body: this.validations.filter((v) => v.case_id === c.id).reverse().map((v) => this.validationOut(v)) };

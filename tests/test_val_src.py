@@ -54,7 +54,7 @@ def test_v4_plan_keys_columns_legacy_dirs():
     assert ei.value.code == "SOURCE_NOT_FOUND"
 
 
-@pytest.mark.parametrize("mut", ["drop_col", "extra_col", "two_legacy", "order", "rigid", "resp", "support", "role",
+@pytest.mark.parametrize("mut", ["drop_col", "extra_col", "two_legacy", "order", "rigid", "resp", "support", "role", "judge",
                                  "dup_dir", "bad_loc", "legacy_dir", "root_dir", "legacy_fallback"])
 def test_v4_check_plan_rejects_invalid(mut):
     rows = [dict(r) for r in vs.VAL_PLAN]
@@ -76,6 +76,8 @@ def test_v4_check_plan_rejects_invalid(mut):
         b["support"] = "bc"
     elif mut == "role":
         b["reaction_role"] = "warn"
+    elif mut == "judge":
+        b["judge"] = "umax"
     elif mut == "dup_dir":
         b["dir"] = "fint"
     elif mut == "bad_loc":
@@ -242,7 +244,7 @@ CCFG = {"max_err_pct_max": 10.0, "p90_err_max": 20.0}
 VALS = {"disp_rms_rel": 1e-3, "disp_max_rel": 2e-3, "mac": 0.999, "reaction_rel": 0.5, "disp_noise_rel": 1e-6,
         "hotspot1_strain_rel_err": 0.01, "field_max_err_pct": 1.0, "field_p90_err_pct": 2.0,
         "noise_hotspot_strain_rel": 1e-4, "reaction_sum_rel": 1e-9, "u_rel_linear_rigid_rel": 0.1,
-        "noise_force_rel": None}
+        "noise_force_rel": None, "umax_err": -0.05}
 
 
 def test_v2_metric_rows_reaction_role_and_verdict():

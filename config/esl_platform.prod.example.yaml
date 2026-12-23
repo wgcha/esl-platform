@@ -111,6 +111,7 @@ logging:
   mask_patterns: ['(?i)(password|passwd|token|secret)\s*[=:]\s*\S+']
 core:                                 # 코어 설정: config_path(이 파일 기준 상대경로) 또는 settings
   config_path: esl.yaml               # = config/esl.example.yaml 복사본 — 판정 기준(validation·compare)은 사내 확인 후 교체
+                                      # (선택, v0.26.0) 지그 변위·지그 스프링 판정의 |최대 변위 오차| 기준 = 그 파일의 validation.umax_err_max(0.10)·umax_err_cond_max(0.20)
 report:
   auto: true                          # VALIDATE 성공 시 Case 보고서(CASE_REPORT) 자동 → <case>\07_report\report.html
 view3d:                               # ④ ESL 3D 하중 보기 파생 캐시(계약 esl_3d_load.md §10) — 섹션이 없어도 아래 기본값

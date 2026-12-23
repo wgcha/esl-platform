@@ -108,7 +108,9 @@ def test_fake_paicad_esl_to_validation_to_api(client, synth_inputs, worker_facto
     rowsv = {r["key"]: r for r in sv["rows"]}
     for k in JIG:
         assert rowsv[k]["available"] is True and rowsv[k]["reaction_role"] == "info", (k, rowsv[k])
-        assert rowsv[k]["status"] in ("PASS", "FAIL", "UNDETERMINED", "CAUTION"), rowsv[k]["status"]
+        assert rowsv[k]["status"] in ("PASS", "CONDITIONAL", "FAIL", "UNDETERMINED"), rowsv[k]["status"]
+    for k in ("jig_disp", "jig_spring"):                                      # V-0260-J2: 대표 지수로만 판정(사유 = MAC·UMAX_ERR 뿐)
+        assert set(rowsv[k]["fail_reasons"] + rowsv[k]["cond_reasons"]) <= {"MAC", "UMAX_ERR"}, rowsv[k]
     assert s3.json()["default"] == sv["default"] == "jig_spring"              # V-0260-S3: ③·④ 같은 설정 한 값
     out["val_sources"] = sv
     for k in JIG:

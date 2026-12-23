@@ -793,6 +793,19 @@ $env:PGPASSWORD = $null
 - **자원**: `resources/lib_summary_messages.json` 에 새 문구(`SRC_*`·`LIMIT_JIG_*`·`TRUST_JIG_MAP`·`BEST_REF`·`CUT_JIG_BUDGET`·`WARN_JIG_*`·`REASON_XC_JIG_*`·조사 표 `josa_latin`·힘 단위 표 `force_units`) — 업데이트 스크립트가 같이 바꾼다.
 - **작업 재시작**: `ESL-Backend`·`ESL-Worker`.
 
+### 4.15 v0.26.0 업데이트 안내(지그 스프링·지그 변위 판정)
+
+- 지그 스프링·지그 변위의 **새 검증**은 MAC 과 최대 변위 오차로만 판정한다. 전 노드 ESL(라이브러리 등록 기준)·경계력·내력·지그 고정의 판정은 그대로다. 기준은 코어 `esl.yaml` 의 선택 키(없으면 기본값, 숫자는 임시값):
+
+  | 키 | 기본값 | 뜻 |
+  |---|---|---|
+  | `validation.umax_err_max` | 0.10 | \|최대 변위 오차\| PASS 상한 |
+  | `validation.umax_err_cond_max` | 0.20 | \|최대 변위 오차\| 조건부 PASS 상한(없으면 max(0.20, `umax_err_max`)) |
+  | `validation.mac_min`·`mac_cond_min` | 0.95·0.90 | MAC 기준(§4.5 — 전 노드 판정과 함께 쓰임) |
+
+- 조건부 상한이 PASS 상한보다 작거나 값이 0 이하이면 `CONFIG_INVALID`. 키를 적지 않으면 설정 해시는 그대로다. 바꾼 뒤 작업을 재시작한다(§4.2).
+- 옛 검증은 저장된 판정 그대로 보인다. ④ **검증 다시 실행**(ESL 다시 계산 불필요)이면 새 기준이 적용된다. DB migration 없음.
+
 ## 10. 환경 점검
 
 관리 화면의 환경 점검이 아직 없으므로 두 가지로 확인한다. 설치·업데이트 스크립트는 시작 뒤 자동으로 표를 출력한다.

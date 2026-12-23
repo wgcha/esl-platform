@@ -315,6 +315,10 @@ SCHEMA: dict[str, Any] = {
         "disp_rms_rel_cond_max": _num(0.0, lo_open=True),
         "mac_min": _num(0.0, 1.0, lo_open=True),
         "mac_cond_min": _num(0.0, 1.0, lo_open=True),
+        # 선택(OPTIONAL_KEYS, v0.26.0 esl_simple_screens.md §6): 대표 지수 판정(지그 변위·지그 스프링)의 |최대 변위 오차| PASS·조건부
+        # 상한. 없으면 VALIDATION_INDEX_DEFAULTS(cfg 에 주입 안 함), 역전 = CONFIG_INVALID
+        "umax_err_max": _num(0.0, lo_open=True),
+        "umax_err_cond_max": _num(0.0, lo_open=True),
         # 선택(OPTIONAL_KEYS, v0.24.3 esl_validate_sources.md §11): ④ 검증 출처별(경계력·내력 …). 없으면
         # VALIDATION_SOURCES_DEFAULTS(cfg 에 주입 안 함 — 설정 해시 불변)
         "sources": {"enabled": _bool, "reaction_tol": _tol_map, "reaction_warn": _tol_map},
@@ -424,6 +428,9 @@ VALIDATION_SOURCES_DEFAULTS = {"enabled": True, "reaction_tol": {"fint": 0.10}, 
 # mac_min = MAC(검증) PASS 하한, mac_cond_min = 조건부 하한(없으면 min(이 값, mac_min)). 읽기 = validation_tier_settings.
 # 사용자 결정 2026-11-24: 변위 RMS 5 % PASS·10 % 조건부, MAC ≥ 0.95 PASS·≥ 0.90 조건부.
 VALIDATION_TIER_DEFAULTS = {"disp_rms_rel_cond_max": 0.10, "mac_min": 0.95, "mac_cond_min": 0.90}
+# v0.26.0 대표 지수 판정(계획 열 judge = "index" — 계약 esl_simple_screens.md §6, D-0.26.0-3)의 |최대 변위 오차| 기준 기본값 단일
+# 출처 — 선택 키, cfg 에 주입 안 함(설정 해시 불변). MAC 기준은 위 표를 같이 쓴다. 숫자는 임시값. 읽기 = validation_index_settings.
+VALIDATION_INDEX_DEFAULTS = {"umax_err_max": 0.10, "umax_err_cond_max": 0.20}
 # 0.8.0 누적 씬 키(계약 esl_cumulative_input.md §11): 이전 설정 파일에 없으면 이 값으로 채운다(기본값 단일 출처).
 CUMULATIVE_DEFAULTS = {"enabled": "auto", "thickness_source": "state", "epsp_agg": "auto", "h3d_epsp_mode": "auto",
                        "h3d_eq_mode": "auto", "min_increment": 1.0e-5,
@@ -483,6 +490,7 @@ OPTIONAL_KEYS = frozenset({"case.rad_max_line_kb", "cumulative.max_npt", "cumula
                            "bforce.signs.fint", *(f"bforce.fint.{k}" for k in BFORCE_DEFAULTS["fint"]),
                            "validation.sources", *(f"validation.sources.{k}" for k in VALIDATION_SOURCES_DEFAULTS),
                            *(f"validation.{k}" for k in VALIDATION_TIER_DEFAULTS),
+                           *(f"validation.{k}" for k in VALIDATION_INDEX_DEFAULTS),
                            *(f"jig.{k}" for k in SCHEMA["jig"])})
 # v0.25.2 직접 고른 t*(계약 esl_tstar_manual_jig_force.md §2.5·§8.1 — D-0.25.2-6) 기본값 단일 출처 — 선택 키, cfg 에 주입 안 함(설정 해시
 # 불변, 경고 임계만 — 계산 불변). 읽기 = tstar_manual_settings. 백엔드 코어 설정 통과·config/esl.example.yaml 같은 이름·값.
@@ -633,6 +641,26 @@ def validation_tier_settings(cfg: dict | None) -> dict:
     return {"disp_rms_rel_cond_max": float(cond), "mac_min": mac_min, "mac_cond_min": float(mac_cond)}
 
 
+def validation_index_settings(cfg: dict | None) -> dict:
+    """대표 지수 판정의 |최대 변위 오차| 기준(계약 esl_simple_screens.md §6) — {umax_err_max, umax_err_cond_max}(실제 적용값).
+    없으면 VALIDATION_INDEX_DEFAULTS, 조건부만 없으면 max(기본, umax_err_max). 명시한 조건부 < PASS·범위 오류 = CONFIG_INVALID.
+    cfg 는 바꾸지 않는다."""
+    vc = cfg.get("validation") if isinstance(cfg, dict) else None
+    vc = vc if isinstance(vc, dict) else {}
+    d = VALIDATION_INDEX_DEFAULTS
+    for k in d:
+        if vc.get(k) is not None:
+            SCHEMA["validation"][k](f"validation.{k}", vc[k])
+    pass_max = float(vc["umax_err_max"]) if vc.get("umax_err_max") is not None else d["umax_err_max"]
+    cond = vc.get("umax_err_cond_max")
+    if cond is None:
+        cond = max(d["umax_err_cond_max"], pass_max)
+    elif float(cond) < pass_max:
+        raise _bad("validation.umax_err_cond_max",
+                   f"조건부 상한은 PASS 상한 umax_err_max 이상이어야 함 (값 {cond} < {pass_max})")
+    return {"umax_err_max": pass_max, "umax_err_cond_max": float(cond)}
+
+
 def support_check_settings(cfg: dict | None) -> dict:
     """support.auto_check(없거나 일부만 있으면 SUPPORT_CHECK_DEFAULTS 로 채운 사본). cfg 는 바꾸지 않는다."""
     out = dict(SUPPORT_CHECK_DEFAULTS)
@@ -706,6 +734,7 @@ def validate_settings(cfg: Any) -> dict:
         if jc.get("spring_k_mode") == "value" and jc.get("spring_k_value") is None:
             raise _bad("jig.spring_k_value", "spring_k_mode = value 이면 spring_k_value(> 0 N/mm) 필요")
     validation_tier_settings(cfg)               # 판정 단계 키 사이 조건(역전 = CONFIG_INVALID, 키 경로)
+    validation_index_settings(cfg)
     sup = cfg["support"]
     if sup["candidates"] == "node_ids" and len(set(sup["node_ids"])) < 3:
         raise _bad("support.node_ids", "candidates=node_ids 이면 서로 다른 노드 ID 3개 이상 필요")
