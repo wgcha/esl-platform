@@ -365,8 +365,16 @@ V0244_LEGACY_DONE_SHA = {"d000": "2c2c564dbd92d20a15891004746df9203ad7a77090d485
                          "d002": "4017b2a184062f806f5c461d5514b84f5c49a0c3c0f9e3cf1f99e73f1589c5b2"}
 
 
+@pytest.mark.recorded_golden
+def test_v0245_legacy_done_sha_equals_v0244_record(tmp_path):
+    """옛 스터디의 input_sha256(done.json) = 저장된 기록(환경에 따라 다를 수 있음 — 같은 환경 비교는 compare_runs)."""
+    mesh, doe = build_same(tmp_path / "s")
+    out, _post, ids = run(str(tmp_path / "s" / "o"), doe, mesh, rank=rank_snap(jig=copy.deepcopy(LEGACY_JIG_V0243)))
+    assert {d: U.read_json(os.path.join(out, "run", "designs", d, "done.json"))["input_sha256"] for d in ids} == V0244_LEGACY_DONE_SHA
+
+
 def test_v0245_legacy_snapshot_hash_equals_v0244(tmp_path):
-    """옛 스터디 이어하기·안 추가가 모든 안을 다시 평가하지 않음: input_sha256(done.json)·설정 해시 = main 기록값.
+    """옛 스터디 이어하기·안 추가가 모든 안을 다시 평가하지 않음: 설정 해시 = main 기록값, 안마다 input_sha256 있음.
     계산 뜻은 그대로 옛 것(tie translation·fixed 만 — 호환 상수는 해시 보기에만)."""
     rank = rank_snap(jig=copy.deepcopy(LEGACY_JIG_V0243))
     for scn in ("same", "mesh"):
@@ -376,7 +384,7 @@ def test_v0245_legacy_snapshot_hash_equals_v0244(tmp_path):
     mesh, doe = build_same(tmp_path / "s")
     out, post, ids = run(str(tmp_path / "s" / "o"), doe, mesh, rank=copy.deepcopy(rank))
     got = {d: U.read_json(os.path.join(out, "run", "designs", d, "done.json"))["input_sha256"] for d in ids}
-    assert got == V0244_LEGACY_DONE_SHA
+    assert set(got) == set(V0244_LEGACY_DONE_SHA) and len(set(got.values())) == len(got) and all(len(v) == 64 for v in got.values())
     assert post["metric_effective"] == "jig"                                  # 옛 스냅샷 순위 = C_jig 그대로
     # 호환 상수는 키가 없을 때만 — 스냅샷에 명시된 methods 는 그대로 해시·계산에
     c1 = _ctx(tmp_path, rank_snap(jig={**copy.deepcopy(LEGACY_JIG_V0243), "methods": ["spring"]}))
