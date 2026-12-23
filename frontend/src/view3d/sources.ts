@@ -1,5 +1,6 @@
 // v0.24.1 3D 하중 출처 표(esl_view3d_sources.md §2.1) — 화면 쪽 한 곳. 키·순서·이름 = 코어 view3d_src.KEYS · RANK_SOURCES.
 // Case ③ 출처 탭·스터디 하중 정의 탭(doeTabs.LOAD_SOURCES)이 이 표의 label·title 을 같이 쓴다. 호출부는 열만 읽고 출처 이름으로 분기하지 않는다(AGENTS.md).
+import { plainText } from "../lib/plainText";
 import type { ValidationSourceRow, ValidationSourcesOut, ValidationStatus, View3dReconOut, View3dSourceRow, View3dSourcesOut } from "../api/types";
 
 export interface SourceRow {
@@ -10,8 +11,6 @@ export interface SourceRow {
   title: string;
   /** true = `?src` 없는 옛 URL 이 이 행(정확히 1행 — Case 전 노드 ESL) */
   legacy: boolean;
-  /** manifest 실패 시 `/forces?top=100` 표 폴백 허용(전 노드 전용 자료라 legacy 행만) */
-  fallback: boolean;
   /** v0.24.4 짧은 이름(그룹 안 탭 글자 — 전체 이름 = label). 없으면 label */
   short?: string;
   /** v0.24.4 그룹 키(GROUPS) — 같은 값 ≥ 2 행이 응답에 있을 때만 그룹으로 그림. 없으면 단독 탭 */
@@ -30,12 +29,12 @@ export const GROUPS: Readonly<Record<string, { label: string; title: string }>> 
 };
 
 export const SOURCE_ROWS: readonly SourceRow[] = [
-  { key: "jig", label: "지그 고정", short: "고정", group: "jig", title: "지그 고정: 체결부(tie)를 고정(법선 구속 + 3-2-1 면내) + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도", legacy: false, fallback: false },
-  { key: "jig_disp", label: "지그 변위", short: "변위", group: "jig", optional: true, caution: "tie 변위를 낙하 결과에서 그대로 강제", optUnsupported: "비드 최적화는 지그 고정(병진 고정)만 지원 — 변위(prescribed) 강제는 후속", title: "지그 변위: 체결부(tie)에 낙하 결과의 변위(강체 제외 순수 변위)를 강제 + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도 — tie 변위를 낙하 결과에서 그대로 강제", legacy: false, fallback: false },
-  { key: "jig_spring", label: "지그 스프링", short: "스프링", group: "jig", optional: true, optUnsupported: "비드 최적화는 지그 고정(병진 고정)만 지원 — 스프링 지지는 후속", title: "지그 스프링: 체결부(tie)를 낙하 결과 변위를 바닥으로 하는 스프링으로 지지 + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도", legacy: false, fallback: false },
-  { key: "full", label: "전 노드 ESL", title: "전 노드 ESL(기존): 전 노드 ESL 하중·3-2-1 지지 재풀이로 비교한 순위·표·3D·민감도", legacy: true, fallback: true },
-  { key: "bforce", label: "경계력 ESL", title: "경계력 ESL: 낙하 해석의 접촉력·관성(·tie 체결력)으로 만든 자기평형 하중, 3-2-1 지지 재풀이로 비교한 순위·표·3D·민감도", legacy: false, fallback: false },
-  { key: "fint", label: "내력 ESL", title: "내력 ESL: 낙하 해석의 노드 내력(FINT — 부품 요소 내력, 자기평형)을 하중으로 3-2-1 지지 재풀이해 비교한 순위·표·3D·민감도", legacy: false, fallback: false },
+  { key: "jig", label: "지그 고정", short: "고정", group: "jig", title: "지그 고정: 체결부(tie)를 고정(법선 구속 + 3-2-1 면내) + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도", legacy: false },
+  { key: "jig_disp", label: "지그 변위", short: "변위", group: "jig", optional: true, caution: "tie 변위를 낙하 결과에서 그대로 강제", optUnsupported: "비드 최적화는 지그 고정(병진 고정)만 지원 — 변위(prescribed) 강제는 후속", title: "지그 변위: 체결부(tie)에 낙하 결과의 변위(강체 제외 순수 변위)를 강제 + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도 — tie 변위를 낙하 결과에서 그대로 강제", legacy: false },
+  { key: "jig_spring", label: "지그 스프링", short: "스프링", group: "jig", optional: true, optUnsupported: "비드 최적화는 지그 고정(병진 고정)만 지원 — 스프링 지지는 후속", title: "지그 스프링: 체결부(tie)를 낙하 결과 변위를 바닥으로 하는 스프링으로 지지 + 맞춤 가압 하중으로 비교한 순위·표·3D·민감도", legacy: false },
+  { key: "full", label: "전 노드 ESL", title: "전 노드 ESL(기존): 전 노드 ESL 하중·3-2-1 지지 재풀이로 비교한 순위·표·3D·민감도", legacy: true },
+  { key: "bforce", label: "경계력 ESL", title: "경계력 ESL: 낙하 해석의 접촉력·관성(·tie 체결력)으로 만든 자기평형 하중, 3-2-1 지지 재풀이로 비교한 순위·표·3D·민감도", legacy: false },
+  { key: "fint", label: "내력 ESL", title: "내력 ESL: 낙하 해석의 노드 내력(FINT — 부품 요소 내력, 자기평형)을 하중으로 3-2-1 지지 재풀이해 비교한 순위·표·3D·민감도", legacy: false },
 ];
 
 export const SOURCE_KEYS: readonly string[] = SOURCE_ROWS.map((r) => r.key);
@@ -56,12 +55,9 @@ export const sourceRow = (key: string | null | undefined): SourceRow | null => S
 export const LEGACY_SOURCE: string = SOURCE_ROWS.find((r) => r.legacy)?.key ?? "full";
 export const isLegacySource = (key: string | null | undefined): boolean => !key || !!sourceRow(key)?.legacy;
 
-/** manifest 실패 시 `/forces` 표 폴백 허용: src 없음(legacy)·legacy 행만(열 `fallback`) */
-export const fallbackAllowed = (key: string | null | undefined): boolean => isLegacySource(key) || !!sourceRow(key)?.fallback;
-
 /** 비활성 사유 문구 `<이름> 불가 — <사유>`(Case·스터디 공용 형식) */
 export function unavailText(label: string, why: string | null | undefined): string {
-  return `${label} 불가 — ${why && why.trim() ? why : "사유 없음"}`;
+  return `${label} 불가 — ${why && why.trim() ? plainText(why) : "사유 없음"}`;
 }
 
 /** 출처 탭 한 항목(SourceTabs 입력) */
@@ -157,7 +153,7 @@ export function reactionTolText(row: Pick<ValidationSourceRow, "reaction_role" |
 
 /** 탭 툴팁: 조건 한 줄(cond_text) + 한계 문구. 없으면 표의 정적 설명 */
 function valTitle(row: ValidationSourceRow | undefined, fallback: string): string {
-  const lines = [row?.cond_text, reactionTolText(row), ...(row?.limit_text ?? [])].filter((x): x is string => !!x && x.trim() !== "");
+  const lines = [row?.cond_text, reactionTolText(row), ...(row?.limit_text ?? [])].filter((x): x is string => !!x && x.trim() !== "").map(plainText);
   return lines.length ? lines.join("\n") : fallback;
 }
 
@@ -175,24 +171,25 @@ export function valTabItems(sources: ValidationSourcesOut | null, canRun: boolea
   });
 }
 
-/** ④ 검증 기본 탭: 응답 default(가능할 때) → 가능한 첫 탭 → null */
+/** 기본 탭 공통 순서(esl_simple_screens.md §3): 응답 default(가능할 때) → 전 노드(legacy) → 가능한 첫 탭 → null */
+function defaultTab(items: SourceTabItem[] | null, def: string | null | undefined): string | null {
+  if (!items) return null;
+  const ok = items.filter((i) => i.ok);
+  return (ok.find((i) => i.key === def) ?? ok.find((i) => isLegacySource(i.key)) ?? ok[0])?.key ?? null;
+}
+
+/** ④ 검증 기본 탭 */
 export function defaultValSource(sources: ValidationSourcesOut | null): string | null {
-  const items = tabItemsOf(sources?.rows ?? null);
-  if (!items || !sources) return null;
-  if (items.some((i) => i.key === sources.default && i.ok)) return sources.default;
-  return items.find((i) => i.ok)?.key ?? null;
+  return defaultTab(tabItemsOf(sources?.rows ?? null), sources?.default);
 }
 
 export function valRowOf(sources: ValidationSourcesOut | null, key: string | null): ValidationSourceRow | null {
   return (key && sources?.rows.find((r) => r.key === key)) || null;
 }
 
-/** 기본 탭: 응답 default(가능할 때) → 가능한 첫 탭 → null */
+/** ③ 3D 기본 탭 */
 export function defaultCaseSource(sources: View3dSourcesOut | null): string | null {
-  const items = caseTabItems(sources);
-  if (!items || !sources) return null;
-  if (items.some((i) => i.key === sources.default && i.ok)) return sources.default;
-  return items.find((i) => i.ok)?.key ?? null;
+  return defaultTab(caseTabItems(sources), sources?.default);
 }
 
 export function sourceRowOf(sources: View3dSourcesOut | null, key: string | null): View3dSourceRow | null {

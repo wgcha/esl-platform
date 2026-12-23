@@ -111,7 +111,7 @@ view3d:                               # ④ ESL 3D 하중 보기 파생 캐시(�
   cluster_k_max: 5
   kmeans_max_iter: 50
   build_wait_s: 60                    # 생성 대기 초과 시 503 VIEW3D_BUSY
-  case_src_default: full              # v0.24.1 Case ③ 3D 기본 출처 탭(jig·full·bforce·fint 중 Case 하중 보기가 있는 것 — esl_view3d_sources.md §7)
+  case_src_default: jig_spring        # ③ 3D·④ 검증 공통 기본 출처(jig·jig_disp·jig_spring·full·bforce·fint — esl_simple_screens.md §2). 그 결과가 없으면 full
 library:                              # 라이브러리·종합분석·덱 설정(esl.library.settings 스키마): config_path 또는 settings
   config_path: library.example.yaml   # 항목 <esl_root>/_library/entries/<id>/, 분석 <esl_root>/_analysis/<id>/
 opt_run:                              # v0.7.0 비드 최적화 서버 실행(계약 esl_opt_run.md §11). 섹션이 없으면 enabled: false

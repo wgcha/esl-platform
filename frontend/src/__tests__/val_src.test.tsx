@@ -118,7 +118,7 @@ describe("V-0243-VAL-17 화면: 탭·URL", () => {
     expect(screen.getByTestId("val-src-mark-fint").textContent).toBe("PASS ⚠");
     expect(tab("bforce").title).toContain("하중");
     expect(tab("jig").getAttribute("aria-disabled")).toBe("true");
-    await within(judge()).findByText("변위 RMS (상대)");
+    await screen.findByTestId("judge-stats");
     expect(calls).toContain("GET /esl/api/validations/val-1?");
     expect(calls.some((c) => c.startsWith("GET /esl/api/validations/val-1?src="))).toBe(false);
     expect(calls).toContain("GET /esl/api/validations/val-1/sources?");
@@ -126,27 +126,24 @@ describe("V-0243-VAL-17 화면: 탭·URL", () => {
     await waitFor(() => expect(tab("bforce").getAttribute("aria-selected")).toBe("true"));
     await waitFor(() => expect(calls).toContain("GET /esl/api/validations/val-1?src=bforce"));
     await waitFor(() => expect(calls.some((c) => c.startsWith("GET /esl/api/validations/val-1/disp-field?") && c.includes("src=bforce"))).toBe(true));
-    expect(calls.some((c) => c.startsWith("GET /esl/api/validations/val-1/field?") && c.includes("src=bforce"))).toBe(true);
     await waitFor(() => expect(calls.some((c) => c.startsWith("GET /esl/api/validations/val-1/section?") && c.includes("src=bforce"))).toBe(true));
-    // legacy 탭의 field·disp-field 는 src 를 달지 않았다
-    expect(calls.filter((c) => /\/(field|disp-field)\?/.test(c) && !c.includes("src=")).length).toBeGreaterThan(0);
+    // legacy 탭의 disp-field 는 src 를 달지 않았다. 변형률 field 는 부르지 않는다
+    expect(calls.filter((c) => /\/disp-field\?/.test(c) && !c.includes("src=")).length).toBeGreaterThan(0);
+    expect(calls.some((c) => /\/field\?/.test(c))).toBe(false);
     fireEvent.click(tab("full"));
     await waitFor(() => expect(tab("full").getAttribute("aria-selected")).toBe("true"));
   });
 
-  it("탭을 바꿔도 같은 카드: 판정 4칸·변위 카드·변형률 카드·hotspot·제외 요소, 주 버튼·등록 = full 기준", async () => {
+  it("탭을 바꿔도 같은 카드: 판정·단면 조사, 주 버튼·등록 = full 기준", async () => {
     renderWith(ok);
     await tabs();
-    await within(judge()).findByText("변위 RMS (상대)");
+    await screen.findByTestId("judge-stats");
     const regions = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label") ?? "");
     const before = regions();
     fireEvent.click(tab("fint"));
     await waitFor(() => expect(tab("fint").getAttribute("aria-selected")).toBe("true"));
     await waitFor(() => expect(regions()).toEqual(before));
-    expect(within(judge()).getAllByText(/기준 ≤/).length).toBeGreaterThanOrEqual(3);
-    expect(screen.getByRole("region", { name: "변위 비교 (전 노드)" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "hotspot ε_eq 오차" })).toBeTruthy();
-    expect(screen.getByRole("region", { name: "제외 요소" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "단면 조사" })).toBeTruthy();
     // 출처 탭의 판정 배지 title: 등록·내보내기 기준 안내
     expect(document.querySelector('[title*="라이브러리 등록·내보내기 기준은 전 노드 ESL 판정"]')).toBeTruthy();
     // 주 버튼 = full(PASS) 기준 '라이브러리에 등록'(탭과 무관)
@@ -154,6 +151,7 @@ describe("V-0243-VAL-17 화면: 탭·URL", () => {
     fireEvent.click(tab("bforce")); // 경계력 FAIL 이어도 등록 버튼은 full 기준 그대로
     await waitFor(() => expect(tab("bforce").getAttribute("aria-selected")).toBe("true"));
     expect(screen.getByRole("button", { name: /라이브러리에 등록/ })).toBeTruthy();
+    expect((await screen.findByTestId("val-reg-basis")).textContent).toBe("등록 기준(전 노드): PASS");
   });
 });
 
@@ -177,7 +175,7 @@ describe("V-0243-VAL-18 결과 없는 탭", () => {
     await waitFor(() => expect(calls.some((c) => c.startsWith("POST /esl/api/cases/c-demo/jobs"))).toBe(true));
     // 판정 카드 머리(탭)는 유지, full 탭으로 돌아오면 지금 카드
     fireEvent.click(tab("full"));
-    await within(await screen.findByTestId("judge-stats")).findByText("변위 RMS (상대)");
+    await screen.findByTestId("judge-stats");
   });
 
   it("과거 실행(?val=): 탭은 보이나 빈 탭은 선택 불가·버튼 없음", async () => {
@@ -205,29 +203,8 @@ describe("V-0243-VAL-18 결과 없는 탭", () => {
   });
 });
 
-describe("V-0243-VAL-19 설명 줄·반력 정보·판정 불가·이력", () => {
-  it("변위 설명 = 행 note(legacy 는 지금 문구 그대로), reaction_role info → 반력 칸 기준·색 없음", async () => {
-    renderWith(ok);
-    await tabs();
-    const dc = await screen.findByRole("region", { name: "변위 비교 (전 노드)" });
-    expect(within(dc).getByText(/수치 일관성을 봅니다\(물리적 차이가 아닙니다\)/)).toBeTruthy();
-    const reactionStat = () => within(judge()).getByText("반력 (상대)").closest(".stat") as HTMLElement;
-    expect(within(reactionStat()).getByText(/기준 ≤/)).toBeTruthy();
-    fireEvent.click(tab("bforce"));
-    await waitFor(() => expect(within(screen.getByRole("region", { name: "변위 비교 (전 노드)" })).getByText(/하중이 낙하 변형을 얼마나 재현하는지/)).toBeTruthy());
-    const rs = reactionStat();
-    expect(within(rs).getByText("정보 — 지지 반력")).toBeTruthy();
-    expect(within(rs).queryByText(/기준 ≤/)).toBeNull();
-    expect(rs.className).not.toMatch(/bad|ok/);
-    // 다른 칸은 기준·판정 색 그대로
-    const rms = within(judge()).getByText("변위 RMS (상대)").closest(".stat") as HTMLElement;
-    expect(within(rms).getByText(/기준 ≤/)).toBeTruthy();
-    fireEvent.click(tab("fint")); // role judge 출처는 반력 기준 표시
-    await waitFor(() => expect(tab("fint").getAttribute("aria-selected")).toBe("true"));
-    await waitFor(() => expect(within(reactionStat()).getByText(/기준 ≤/)).toBeTruthy());
-  });
-
-  it("판정 불가 출처: field 없고 undetermined_reason 이면 안내 1줄(옛 검증 안내 warn-box 와 구별)", async () => {
+describe("V-0243-VAL-19 판정 불가·이력", () => {
+  it("판정 불가 출처: 배지·사유 문장, 대표 지수 –, 변위 그림 없음", async () => {
     const { server } = renderWith(ok);
     const orig = server.handle.bind(server);
     server.handle = (m, p, q, b) => {
@@ -238,10 +215,10 @@ describe("V-0243-VAL-19 설명 줄·반력 정보·판정 불가·이력", () =>
     };
     await tabs();
     fireEvent.click(tab("bforce"));
-    const note = await screen.findByTestId("strain-note");
-    expect(note.textContent).toBe("전체 재해석이 없어 변형률 비교를 표시할 수 없습니다");
-    expect(note.className).not.toContain("warn-box");
-    expect(document.querySelector(".warn-box")).toBeNull();
+    expect((await screen.findByTestId("undetermined-reason")).textContent).toContain("전체 재해석을 생략해");
+    expect(screen.getByTestId("key-mac").textContent).toBe("MAC –");
+    expect(screen.queryByTestId("disp-canvas")).toBeNull();
+    expect(screen.getByTestId("disp-note")).toBeTruthy();
   });
 
   it("이력 판정 열: legacy 탭 = 지금 StatusBadge, 출처 탭 = 그 출처 상태(없음 = – + 사유 title)", async () => {
@@ -284,9 +261,9 @@ describe("V-0243-VAL-20 SourceTabs mark·옛 서버", () => {
 
   it("옛 서버(sources 404) = 탭 없이 v0.24.2 화면(주 버튼·카드 그대로)", async () => {
     renderWith((s) => (s.valSourcesMode = "old"));
-    await within(await screen.findByTestId("judge-stats")).findByText("변위 RMS (상대)");
+    await screen.findByTestId("judge-stats");
     expect(screen.queryByTestId("val-src-tab")).toBeNull();
-    expect(screen.getByRole("region", { name: "변위 비교 (전 노드)" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "단면 조사" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /라이브러리에 등록/ })).toBeTruthy();
   });
 });
@@ -322,15 +299,10 @@ describe("v0.24.3 Verifier — 판정 카드 머리 1줄(제목·탭·판정·�
     expect(css).toMatch(/\.card-head:has\(\.val-src-tabwrap\) > \.inline-actions\s*\{[^}]*flex-wrap:\s*nowrap/);
   });
 
-  it("출처별 반력 허용치: fint 탭 툴팁·반력 칸 = 판정에 쓴 허용치(10 %)·주의(5 %); 전 노드 탭은 문구 없음", async () => {
+  it("출처별 반력 허용치: fint 탭 툴팁 = 판정에 쓴 허용치(10 %)·주의(5 %); 전 노드 탭은 문구 없음", async () => {
     renderWith(ok);
     await tabs();
     expect(tab("fint").title).toContain("반력 허용치 ≤ 10 % · 주의 > 5 %");
     expect(tab("full").title).not.toContain("반력 허용치");
-    fireEvent.click(tab("fint"));
-    await waitFor(() => expect(tab("fint").getAttribute("aria-selected")).toBe("true"));
-    const stat = () => within(judge()).getByText("반력 (상대)").closest(".stat") as HTMLElement;
-    await waitFor(() => expect(within(stat()).getByText(/기준 ≤ 1\.00e-1 · 주의 > 5\.00e-2/)).toBeTruthy());
-    expect(stat().getAttribute("title")).toBe("반력 허용치 ≤ 10 % · 주의 > 5 %");
   });
 });

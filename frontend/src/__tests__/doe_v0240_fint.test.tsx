@@ -6,7 +6,6 @@ import { renderApp } from "../test/render";
 import { LOAD_SOURCES, NODAL_FI, nodalUnavailable, tabResult, tabState, warnTab } from "../pages/doe/doeTabs";
 import { nodalChipText } from "../pages/doe/DoeStudy";
 import { withBforce, withFint, withJig, withMetric, withSolveMetric } from "../mock/doedata";
-import { fintLineText, plasticLineText } from "../stages/Stage4";
 import { evalRegionText } from "../api/doe";
 import type { DoeResultOut } from "../api/types";
 
@@ -58,20 +57,6 @@ describe("내력 탭 순수 함수", () => {
     expect(evalRegionText(null)).toBe("대상 파트 전체");
     expect(evalRegionText({ mode: "exclude_free_edges", free_edge_mm: 10, n_nodes: 8, n_total: 10 })).toBe("자유 경계 10 mm 이내 제외(노드 8/10)");
     expect(evalRegionText({ mode: "box", boxes: [{}, {}] })).toBe("상자 2개 안");
-  });
-  it("Case ESL 화면 내력·소성 줄", () => {
-    const l = fintLineText({ grade: "fint", sum_abs: 1.3e5, sum_abs_ratio_full: 0.057, res_force_rel: 2.1e-6, res_moment_rel: 4.2e-4, unbalanced: false, balance_applied: "none", shared_status: "ok", n_shared: 12, n_rot: 4, recon: "ok", mac: 0.985, umax_err: -0.021, reaction_rel: 2.8e-3, limits: [], limit_text: [], sign: -1 });
-    expect(l.text).toContain("F = −FINT");
-    expect(l.text).toContain("잔차 힘 2.1e-6");
-    expect(l.text).toContain("공유 노드 12(회전 연결 4)");
-    expect(l.text).toContain("MAC 0.985");
-    expect(l.warn).toBe(true);
-    expect(fintLineText({ grade: "none", code: "FINT_NO_DATA", reason: "내력 출력 없음 — 낙하 Engine 에 /H3D/NODA/FINT 추가" }).text).toContain("/H3D/NODA/FINT");
-    const u = fintLineText({ grade: "fint", unbalanced: true, shared_status: "ok", n_shared: 0, recon: "ok", mac: 0.99 });
-    expect(u.text).toContain("불평형");
-    expect(u.warn).toBe(true);
-    expect(plasticLineText({ status: "ok", eps_min: 0.002, frac: 0.031, max: 0.0421, n: 214, n_total: 9874 })).toContain("면적 3.1%");
-    expect(plasticLineText({ status: "none" })).toContain("없음");
   });
 });
 

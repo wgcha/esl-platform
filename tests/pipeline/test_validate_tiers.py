@@ -128,6 +128,49 @@ def test_v0245_vt_7_sources_same_values_everywhere(golden_runs):
     assert seen == set(vs.KEYS)                                                       # 출처 6행 모두 검사
 
 
+def test_v0260_s1_umax_err_every_source(golden_runs):
+    """V-0260-S1: done 인 모든 출처의 disp.umax_err = recon_report(전 노드 변위) 값, judge·참고 행에는 안 들어감
+    (다른 키·판정 불변 = 위 V-0245-VT-6 골든)."""
+    seen, signs = set(), set()
+    for name, r in golden_runs.items():
+        vd = os.path.join(r["out"], pipeline.D_VAL)
+        for row in _j(vd, vs.SOURCES_JSON)["rows"]:
+            if row["status"] != "done":
+                continue
+            d = os.path.join(vd, row["dir"])
+            doc = _j(d, "validation.json")
+            assert not any("umax_err" in m["metric"] for m in doc["metrics"])
+            if doc["disp"] is None:                                            # 전체 풀이 안 함 — 변위 지표 자체가 없음
+                assert doc["verdict"] == vm.UNDETERMINED, name
+                continue
+            with np.load(os.path.join(d, "compare_disp.npz")) as z:
+                want = bfm.recon_report(z["d_rel"], z["d_val"], None, np.zeros((1, 3)))["umax_err"]
+            assert doc["disp"]["umax_err"] == want, (name, row["key"])
+            seen.add(row["key"])
+            signs.add(np.sign(want))
+    assert seen == set(vs.KEYS) and -1.0 in signs                              # 6출처 모두, 부호 보존
+
+
+def test_v0260_s7_report_ignores_umax_err(golden_runs, tmp_path):
+    """V-0260-S7: 새 키가 있든 없든(= 변경 전 산출물) 보고서 글자가 같다."""
+    from esl.report import case_report
+    out = golden_runs["jig"]["out"]
+    cp = os.path.join(str(tmp_path), "case")
+    shutil.copytree(out, cp)
+    rec = _j(out, pipeline.RUN_JSON)
+    kw = {k: rec["config"]["snapshot"]["report"][k] for k in ("max_points", "top_forces")}
+    new = case_report.build_case_report(cp, record=rec, **kw)[0]
+    n = 0
+    for dp, _d, fns in os.walk(os.path.join(cp, pipeline.D_VAL)):
+        if "validation.json" in fns:
+            doc = _j(dp, "validation.json")
+            del doc["disp"]["umax_err"]
+            VC._dump(os.path.join(dp, "validation.json"), doc)
+            n += 1
+    assert n == len(vs.KEYS)
+    assert case_report.build_case_report(cp, record=rec, **kw)[0] == new
+
+
 G_TIER_KEYS = tuple(cfgm.VALIDATION_TIER_DEFAULTS)
 
 

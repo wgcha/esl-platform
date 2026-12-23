@@ -52,6 +52,34 @@ export function useRecon(runId: string | null, src: string | null | undefined, e
   return st;
 }
 
+/** v0.26.0 대표 지수(esl_simple_screens.md §3): recon.json 의 mac·umax_err 만(바이너리 없음) */
+export interface ReconIndex {
+  mac: number | null;
+  umaxErr: number | null;
+  /** 값이 없는 사유(툴팁) */
+  why: string | null;
+}
+
+/** 응답(resp)이 없는 출처는 부르지 않는다. why = 그때 보일 사유 */
+export function useReconIndex(runId: string, src: string | null, enabled: boolean, why: string | null): ReconIndex {
+  const key = enabled ? `${runId}|${src ?? ""}` : "";
+  const [st, setSt] = useState<ReconIndex & { key: string }>({ key: "", mac: null, umaxErr: null, why: null });
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    api
+      .view3dRecon(runId, src ?? undefined)
+      .then((r) => alive && setSt({ key, mac: r.mac, umaxErr: r.umax_err, why: null }))
+      .catch((e) => alive && setSt({ key, mac: null, umaxErr: null, why: errorText(e) }));
+    return () => {
+      alive = false;
+    };
+  }, [key, runId, src]);
+  if (!key) return { mac: null, umaxErr: null, why };
+  if (st.key !== key) return { mac: null, umaxErr: null, why: "불러오는 중…" };
+  return { mac: st.mac, umaxErr: st.umaxErr, why: st.why };
+}
+
 export interface SourcesState {
   sources: View3dSourcesOut | null;
   /** 아직 응답을 기다리는 중(탭을 그리기 전) */

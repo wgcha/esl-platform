@@ -24,7 +24,7 @@ import numpy as np
 
 from esl.errors import EslError
 from esl.mech import kabsch
-from esl.mech.bforce import mac
+from esl.mech.bforce import mac, recon_report
 from esl.report import field as _field
 
 # 계약 esl_validate_tiers.md §1.5: 판정 = 변위 4지표 + MAC(검증), 단계 PASS·조건부 PASS·FAIL(새 결과). 옛 결과(disp_primary/1 =
@@ -112,7 +112,8 @@ def judge_criteria(row: dict[str, Any], crit: dict[str, Any]) -> tuple[Any, Any]
 def disp_metrics(X0, u_rel, u_val6, R, F, spc_idx, U, node_id, *, top_n: int, hist_bins: int) -> dict[str, Any]:
     """변위 판정 지표(§3.1): 양쪽 독립 선형 강체 제거 후 e = ‖d_val − d_rel‖, RMS·max / U, 반력 두 정의, u_rel 선형 강체
     크기, 전 노드 분석(``field.disp_analysis``). spc_idx = 지지 노드 인덱스(지지 표시). v0.24.5: MAC(검증) =
-    ``bforce.mac(d_val, d_rel)``(3N 평탄화, 응답 0 → None)."""
+    ``bforce.mac(d_val, d_rel)``(3N 평탄화, 응답 0 → None). v0.26.0: 최대 변위 오차 ``disp.umax_err`` =
+    ``bforce.recon_report`` 정의 그대로(부호 있음, 표시 전용 — 판정 행 아님)."""
     U = float(U)
     if not U > 0:
         raise EslError("INPUT_INVALID", "U = max|u_rel| 가 0 — 변위 지표를 정의할 수 없음")
@@ -130,6 +131,7 @@ def disp_metrics(X0, u_rel, u_val6, R, F, spc_idx, U, node_id, *, top_n: int, hi
     is_sup = np.zeros(np.asarray(node_id).size, dtype=bool)
     is_sup[list(spc_idx)] = True
     disp_an = _field.disp_analysis(node_id, X0, d_rel, d_val, U, is_sup, top_n, hist_bins)
+    disp_an["summary"]["umax_err"] = recon_report(d_rel, d_val, None, F)["umax_err"]
     return {"d_rel": d_rel, "d_val": d_val, "dn": dn, "disp_rms_rel": disp_rms_rel, "disp_max_rel": disp_max_rel,
             "mac": mac_v, "reaction_rel": reac_abs_rel, "reaction_sum_rel": reac_sum_rel, "lin_rigid_rel": lin_rigid_rel,
             "disp_an": disp_an, "sum_abs_f": sum_abs}

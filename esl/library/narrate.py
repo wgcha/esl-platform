@@ -28,7 +28,7 @@ SLOTS = {
     "SKIP_MEMORY": ("n", "names"),
     # v0.25.4 출처 비교(esl_library_xcompare_jig.md §6.3) — S-SRC·S-SRCMISS
     "SRC_AGREE": ("a", "b", "design"), "SRC_AGREE_SAME": ("a", "b"), "SRC_PARTIAL": ("a", "b", "design"), "SRC_DIFF": ("a", "b", "design_a", "design_b"),
-    "SRC_NA": ("a", "b"), "SRC_FALLBACK": ("src", "eff", "why"), "ADD_SRC_ROWS": ("n",),
+    "SRC_NA": ("a", "b"), "SRC_FALLBACK": ("src", "eff"), "ADD_SRC_ROWS": ("n",),
     "SRC_MISSING_LOADS": ("src", "n", "names", "full"),
     "BEST": ("design", "load", "d_c", "d_u"), "BEST_REF": ("design", "load", "d_c", "d_u"), "DESIGN_SAME": ("sig",), "WORSE": ("design", "load", "d_c", "d_u"),
     "OWN_BETTER": ("scene", "design_a", "design_b", "pct"), "OWN_WORSE": ("scene", "design_a", "design_b", "pct"),
@@ -69,7 +69,7 @@ SLOTS = {
     "WARN_JIG_GRID_LOAD_RESID": ("cell", "dF", "dM"), "WARN_JIG_GRID_AREA_RATIO": ("cell", "lo", "hi"),
     "WARN_JIG_GRID_FRAME_SHIFT": ("cell", "mm"), "WARN_JIG_GRID_OUTSIDE": ("cell", "n"),
     "WARN_JIG_AUX_REACTION": ("cell", "v"), "WARN_JIG_FIT_POOR": ("load",), "WARN_JIG_LOAD_CANCEL": ("load",),
-    "REASON_JIG_NOT_FOUND": ("src",), "REASON_JIG_OTHER": ("src", "why"),
+    "REASON_JIG_NOT_FOUND": ("src",), "REASON_JIG_OTHER": ("src",),
 }
 # 변형 비교를 뺀 까닭(PAIR_*_none 의 {why}) — 기준 설계안 칸의 skipped 코드별, 없으면 PAIR_WHY_OTHER
 PAIR_WHY_CODES = ("XC_SIZE_MISMATCH", "XC_MEMORY")
@@ -529,7 +529,7 @@ def src_result(sc: dict, dlab: dict, m: dict) -> dict | None:
     la, lb = m.get(f"SRC_{a}", str(a)), m.get(f"SRC_{b}", str(b))
     vd = sc.get("verdict")
     if vd == "fallback":
-        return {"code": "SRC_FALLBACK", "level": "warn", "slots": {"src": la, "eff": lb, "why": sc.get("why") or ""}}
+        return {"code": "SRC_FALLBACK", "level": "warn", "slots": {"src": la, "eff": lb}}
     code, lvl = SRC_VERDICT_CODES.get(vd, (None, None))
     if lvl is None:
         return None

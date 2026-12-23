@@ -25,6 +25,7 @@ from esl.mech import jig_bc
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TH = st.xcompare_thresholds({})
 MSG = xc._messages()
+RAW_CODE = re.compile(r"[A-Z]+_[A-Z_]+")
 
 
 def _thick(mesh, k=2.0):
@@ -160,6 +161,9 @@ def test_v9_missing_sources(w1, tmp_path):
     assert st_["EM0"]["status"] == "ok"
     assert [st_[k]["status"] for k in ("EM1", "EM2", "EM3")] == ["missing"] * 3
     assert st_["EM1"]["code"] == "JIG_NO_DATA" and st_["EM2"]["code"] == "JIG_NO_TIE"     # find 사유 코드 그대로
+    for x in jd["loads"] + [c["skipped"] for c in jd["cells"] if c.get("skipped")]:       # 문구에는 코드 없음(v0.26.0)
+        text = x["jig"]["reason"] if "jig" in x else x["text"]
+        assert text is None or not RAW_CODE.search(text), text
     for k in ("EM1", "EM2", "EM3"):
         c = [c for c in jd["cells"] if c["load"] == k]
         assert all(x["skipped"]["code"] == "XC_JIG_NO_SOURCE" for x in c)
@@ -179,7 +183,17 @@ def test_v10_all_missing_fallback(w1, tmp_path):
     assert MSG["REASON_JIG_NOT_FOUND"].format(src=MSG["SRC_jig_spring"]) in jd["reason"]["text"]
     idx = xc.finish_sources({"full": full, "jig_spring": jd}, ["jig_spring", "full"], "jig_spring", MSG, TH)
     assert idx["effective"] == "full" and idx["sentence"]["code"] == "SRC_FALLBACK" and idx["sentence"]["level"] == "warn"
+    assert idx["sentence"]["text"] == "지그 스프링 자료가 없어 전 노드 ESL 출처로 보여 줍니다."
+    it = next(x for x in idx["items"] if x["key"] == "jig_spring")
+    assert it["reason"]["text"] == MSG["REASON_JIG_NOT_FOUND"].format(src=MSG["SRC_jig_spring"])     # 사유 1번만
     assert "source_compare" not in full
+
+
+def test_jig_messages_have_no_raw_code():
+    """v0.26.0: 지그 사유·출처 문구 자원에 원시 코드·설정 키가 없음."""
+    for k, t in MSG.items():
+        if k.startswith(("REASON_JIG", "REASON_XC_JIG", "SRC_")):
+            assert not RAW_CODE.search(re.sub(r"\{[^}]*\}", "", t)) and "." not in t.rstrip("."), (k, t)
 
 
 def _agree_doc(src, cw, rows=None):
@@ -388,6 +402,7 @@ def test_v22_jig_stage_failure_isolated(w1, tmp_path, monkeypatch):
     assert doc["status"] == "ok" and xc.load(out)[0]["status"] == "ok"
     jd = xc.load(out, "jig_spring")[0]
     assert jd["status"] == "failed" and jd["reason"]["code"] == "XC_JIG_FAILED"
+    assert jd["reason"]["text"] == MSG["REASON_XC_JIG_FAILED"]                  # 예외 원문은 작업 로그에만
     idx = xc.load_sources(out)
     assert idx["effective"] == "full" and idx["sentence"]["code"] == "SRC_FALLBACK"
 
@@ -416,7 +431,7 @@ def test_v26_report_sources(w1, tmp_path):
 def test_v5_cross_equals_study_grid(tmp_path, monkeypatch):
     """V-0254-5 ★(합성 Case): cross 칸 = 같은 입력의 강성 스터디 ④(격자 지그 · 강제 부여) run/designs/d001/jig_grid.json 행
     C_mix·E·umax_ev 와 상대 1e-9(같은 jig_grid.run_group). "같은 입력" = 같은 배치 — 스터디 ④ 계획 배치(prep/jig_grid.json placement)를
-    비교 배치로 준다(라이브러리 기본 auto 배치는 frame 판정이라 강체 배치 잔차만큼 1e-8 수준으로 다름 — 계약 §17 메모)."""
+    비교 배치로 준다(라이브러리 기본 auto 배치는 frame 판정이라 이 합성 판에서 ≤ 3e-8, 다른 모델에서는 C 가 5e-3 까지 다름 — 계약 §17 메모)."""
     import synth_jig_grid as G
     root = str(tmp_path)
     doe, out, A = G.cmp_world(root, rank=G.rank_snap(grid=True, force=True))

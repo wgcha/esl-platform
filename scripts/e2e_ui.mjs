@@ -237,11 +237,11 @@ async function scenario(base, inp) {
       await page.screenshot({ path: f });
       log("스크린샷(2560x1440)", f);
     };
-    // 판정 카드: 4지표 + 기준
+    // 판정 카드: 대표 지수 2개(v0.26.0)
     const judge = page.getByTestId("judge-stats");
     await judge.waitFor({ timeout: 30000 });
     const judgeTxt = (await judge.textContent()) ?? "";
-    if (!/변위 RMS/.test(judgeTxt) || !/변위 최대 오차/.test(judgeTxt)) throw new Error(`판정 카드 지표 이상: ${judgeTxt}`);
+    if (!/MAC\s*\d\.\d{3}/.test(judgeTxt) || !/최대 변위 오차\s*[+−]\d/.test(judgeTxt)) throw new Error(`판정 카드 지표 이상: ${judgeTxt}`);
     // 변위 컨투어: 캔버스 실제 크기 + 서버 disp-field 응답(points 5열 + U)
     const canvas = page.getByTestId("disp-canvas");
     await canvas.waitFor();
@@ -286,12 +286,13 @@ async function scenario(base, inp) {
     const lineBox = await page.getByTestId("sec-line").first().boundingBox();
     if (Math.abs(lineBox.y + lineBox.height / 2 - cy2) > 3) throw new Error(`지도 클릭 위치와 단면선 불일치: 클릭 ${cy2} / 선 ${lineBox.y + lineBox.height / 2}`);
     log("단면 위치 변경 OK", await page.getByTestId("sec-at").textContent());
-    // 상위 노드 표: 마지막 열이 잘리지 않아야 함
-    const clipped = await page.evaluate(() => {
-      const w = document.querySelector('[data-testid="disp-top"]');
-      return { sw: w.scrollWidth, cw: w.clientWidth };
+    // 판정 + 단면 조사가 스크롤 없이 한 화면, 뺀 카드 없음
+    const fit = await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const c = document.querySelector('section.card[aria-label="단면 조사"]').getBoundingClientRect();
+      return { bottom: c.bottom, h: window.innerHeight, gone: ["strain-compare", "disp-top", "ovl-box"].filter((id) => document.querySelector(`[data-testid="${id}"]`)) };
     });
-    if (clipped.sw > clipped.cw + 1) throw new Error(`상위 노드 표 가로 잘림: ${JSON.stringify(clipped)}`);
+    if (fit.bottom > fit.h || fit.gone.length) throw new Error(`④ 한 화면 이상: ${JSON.stringify(fit)}`);
     await page.getByTestId("section-card").scrollIntoViewIfNeeded();
     await vshot("v057_2_section");
 
@@ -308,7 +309,7 @@ async function scenario(base, inp) {
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
 
-  // v0.5.8 ④ 3D 하중 보기 실서버 확인(2560×1440): 실제 view3d API 로 로드 · 화살표 100→10→합력 5 · 표↔3D 선택 · 변형 토글 · 서랍 유지
+  // v0.5.8 ④ 3D 하중 보기 실서버 확인(2560×1440): 실제 view3d API 로 로드 · 화살표 100→10→합력 5 · 3D 선택 · 변형 토글 · 서랍 유지
   async function liveStage4_3d() {
     const SHOTS3D = process.env.ESL_E2E_3D_SHOTS || path.join(SHOTS, "v058_live");
     fs.mkdirSync(SHOTS3D, { recursive: true });
@@ -336,54 +337,36 @@ async function scenario(base, inp) {
     const cb = await host.boundingBox();
     if (!cb || cb.width < 400 || cb.height < 300) throw new Error(`3D 캔버스 크기 이상: ${JSON.stringify(cb)}`);
     const stageTxt = () => page.getByTestId("v3d-stage").textContent();
-    const rowCount = () => page.locator('[data-testid="load-table"] tbody tr').count();
     const slider = page.getByLabel("화살표 단계");
-    // 2) 화살표 단계: 100 → 10 → 합력 5
+    // 2) 화살표 단계: 100 → 10 → 합력 5 (하중 표는 v0.26.0 에서 없음)
+    if (await page.getByTestId("load-table").count()) throw new Error("③ 에 하중 표가 있음");
     await slider.focus();
     await page.keyboard.press("Home");
-    const nTop = Math.min(100, man.m.top.length);
     await page.waitForFunction(() => document.querySelector('[data-testid="v3d-stage"]')?.textContent === "100 노드");
-    if ((await rowCount()) !== nTop) throw new Error(`100 노드 표 행 수 ${await rowCount()} ≠ ${nTop}`);
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(SHOTS3D, "01_stage4_3d_arrows100.png") });
     log("스크린샷(2560x1440)", "01_stage4_3d_arrows100");
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => document.querySelector('[data-testid="v3d-stage"]')?.textContent === "10 노드");
-    if ((await rowCount()) !== 10) throw new Error(`10 노드 표 행 수 ${await rowCount()}`);
-    // 3) 표 행 클릭 → 선택(aria-selected) + 정보 줄에 그 노드
-    const row3 = page.locator('[data-testid="load-table"] tbody tr').nth(2);
-    const nodeId = (await row3.locator("td").nth(1).textContent())?.trim();
-    await row3.click();
-    await page.waitForFunction(() => document.querySelector('[data-testid="load-table"] tbody tr[aria-selected="true"]'));
-    const info = (await page.getByTestId("v3d-info").textContent()) ?? "";
-    if (!info.includes(`노드 ${nodeId}`) || !/면압/.test(info)) throw new Error(`표 선택 → 3D 정보 이상: ${info}`);
-    // 3D → 표: 캔버스를 격자로 눌러 화살표를 고르면 표의 해당 행이 선택(aria-selected)으로 바뀐다
-    await row3.click(); // 선택 해제
-    await page.waitForFunction(() => !document.querySelector('[data-testid="load-table"] tbody tr[aria-selected="true"]'));
+    // 3) 3D 선택: 캔버스를 격자로 눌러 화살표를 고르면 정보 줄에 그 노드
     const box = await page.getByTestId("v3d-host").boundingBox();
-    let picked = null;
+    let picked = "";
     outer: for (let gy = 0.15; gy <= 0.9; gy += 0.05)
       for (let gx = 0.1; gx <= 0.95; gx += 0.025) {
         await page.mouse.click(box.x + box.width * gx, box.y + box.height * gy);
-        const sel = await page.locator('[data-testid="load-table"] tbody tr[aria-selected="true"]').count();
-        if (sel) {
-          picked = await page.locator('[data-testid="load-table"] tbody tr[aria-selected="true"] td').nth(1).textContent();
+        const info = page.getByTestId("v3d-info");
+        const t = (await info.count()) ? (await info.textContent()) ?? "" : "";
+        if (/^노드 \d+/.test(t) && /면압/.test(t)) {
+          picked = t;
           break outer;
         }
       }
-    if (!picked) throw new Error("3D 에서 화살표를 눌러도 표 행이 선택되지 않음");
-    const info2 = (await page.getByTestId("v3d-info").textContent()) ?? "";
-    if (!info2.includes(`노드 ${picked.trim()}`)) throw new Error(`3D 선택 → 정보 줄 불일치: ${picked} / ${info2}`);
-    log("3D→표 선택", picked.trim());
+    if (!picked) throw new Error("3D 에서 화살표를 눌러도 정보 줄이 나오지 않음");
+    log("3D 선택", picked.slice(0, 60));
     // 4) 합력 5
     await slider.focus();
     await page.keyboard.press("ArrowRight");
     await page.waitForFunction(() => document.querySelector('[data-testid="v3d-stage"]')?.textContent === "군집 5");
-    await page.waitForFunction(() => document.querySelector('[data-testid="load-table"]')?.getAttribute("data-mode") === "cluster");
-    const nCl = await rowCount();
-    if (nCl < 2 || nCl > 5) throw new Error(`군집 5 표 행 수 ${nCl}`);
-    const sumTxt = (await page.getByTestId("load-sum-line").textContent()) ?? "";
-    log("군집 5", nCl, "행", sumTxt.trim().slice(0, 100));
     // 5) 변형 형상 토글
     const defBtn = page.getByRole("button", { name: "변형 형상" });
     if (await defBtn.isDisabled()) throw new Error("변형 형상 버튼이 비활성(u_rel 없음?)");
@@ -509,8 +492,10 @@ async function scenario(base, inp) {
   await expectEnabled();
   await primary().click();
   await waitDone(3);
-  await page.getByText("강체 회전각").waitFor({ timeout: 30000 });
-  await page.getByText("F_eq 상위 노드").waitFor();
+  // 대표 지수: 지그가 없는 Case 는 전 노드가 기본이고 전 노드 응답은 ④ 검증 뒤에 생긴다 → 여기서는 `–` + 사유 툴팁
+  await page.waitForFunction(() => document.querySelector('[data-testid="key-mac"]')?.getAttribute("title") === "④ 검증을 실행하면 표시됩니다", null, { timeout: 60000 });
+  const before = (await page.getByTestId("key-mac").textContent())?.trim();
+  if (before !== "MAC –") throw new Error(`③ 검증 전 대표 지수가 – 이 아님: ${before}`);
   await shot("04_esl");
   await liveStage4_3d();
   if (process.env.ESL_E2E_STOP === "3d") {
@@ -531,6 +516,15 @@ async function scenario(base, inp) {
   log("검증 판정", verdict);
   await shot("05_validate");
   if (verdict !== "PASS") throw new Error(`검증 판정이 PASS 가 아님: ${verdict}`);
+
+  // ④ 뒤 ③ 대표 지수 = 고른 출처의 recon MAC·umax 오차(숫자)
+  await stageLink(3).click();
+  await page.getByRole("heading", { level: 2, name: "③ ESL" }).waitFor();
+  await page.waitForFunction(() => /MAC\s*\d\.\d{3}.*최대 변위 오차\s*[+−]\d/.test(document.querySelector('[data-testid="key-index"]')?.textContent ?? ""), null, { timeout: 60000 });
+  log("③ 대표 지수", await page.getByTestId("key-index").textContent());
+  await shot("05b_esl_index");
+  await stageLink(4).click();
+  await page.getByRole("heading", { level: 2, name: "④ 검증" }).waitFor();
 
   // ⑤ v0.5.7 실서버 확인(2560×1440): 판정 카드 · 변위 컨투어 · 단면 위치 변경(슬라이더·지도 클릭) · 레전드 범위 편집
   await liveDispPrimary();
@@ -697,7 +691,7 @@ async function scenario(base, inp) {
   await page.waitForURL(/\/step\/3\?run=/, { timeout: 15000 });
   await page.getByTestId("past-frame").waitFor();
   await page.getByTestId("past-badge").waitFor();
-  await page.getByText("F_eq 상위 노드").waitFor({ timeout: 30000 });
+  await page.getByTestId("key-index").waitFor({ timeout: 30000 });
   if ((await primary().count()) !== 0) throw new Error("과거 결과(③)에 실행 버튼이 있음");
   await page.getByRole("link", { name: "현재 결과로" }).waitFor();
   await shot("history_live_3_past_result");

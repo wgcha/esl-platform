@@ -1,13 +1,13 @@
-// v0.24.1 Case ③ 3D 하중 출처 탭 + 보기 + 하중 색 + 재현 줄(esl_view3d_sources.md §6.1).
-// 카드 머리 줄 오른쪽 = 출처 탭, 도구 줄 앞 = 보기 세그먼트·하중 색 선택, 끝 = 재현 한 줄 — 새 블록 줄 없음(세로 높이 불변).
+// v0.24.1 Case ③ 3D 하중 출처 탭 + 보기 + 하중 색(esl_view3d_sources.md §6.1).
+// 카드 머리 줄 오른쪽 = 출처 탭, 도구 줄 앞 = 보기 세그먼트·하중 색 선택, 끝 = 재현 자료 오류·로딩(수치는 대표 지수 — esl_simple_screens.md §3).
 // 출처·응답 가능 여부·사유는 서버 /view3d/sources 응답의 열만 읽는다(출처 이름 분기 없음).
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Range } from "../components/ColorLegend";
-import { LoadTable } from "./LoadTable";
+import { plainText } from "../lib/plainText";
 import { SourceTabs } from "./SourceTabs";
 import { View3DCard, type View3DOptions } from "./View3DCard";
-import { LOAD_COMPS, VIEW_MODES, caseTabItems, defaultCaseSource, isLegacySource, needsRecon, reconLineText, sourceRowOf, type LoadComp, type ViewMode } from "./sources";
-import { useCaseSources, useRecon } from "./useRecon";
+import { LOAD_COMPS, VIEW_MODES, caseTabItems, defaultCaseSource, isLegacySource, needsRecon, sourceRowOf, type LoadComp, type ViewMode } from "./sources";
+import { useCaseSources, useRecon, useReconIndex, type ReconIndex } from "./useRecon";
 import { useLoadView } from "./useLoadView";
 import { loadUnitOf } from "./values";
 
@@ -17,7 +17,8 @@ const MODE_LABEL: Record<Exclude<ViewMode, "load">, string> = {
   err: "오차 |u_fit − u_tgt| (mm)",
 };
 
-export function CaseView3D({ runId, enabled, note }: { runId: string; enabled: boolean; note?: ReactNode }) {
+/** head = 고른 출처의 대표 지수를 받아 3D 카드 위에 그릴 요소 */
+export function CaseView3D({ runId, enabled, note, head }: { runId: string; enabled: boolean; note?: ReactNode; head?: (index: ReconIndex) => ReactNode }) {
   const srcs = useCaseSources(runId, enabled);
   const items = useMemo(() => caseTabItems(srcs.sources), [srcs.sources]);
   const def = defaultCaseSource(srcs.sources);
@@ -44,10 +45,12 @@ export function CaseView3D({ runId, enabled, note }: { runId: string; enabled: b
   const resp = !!row?.resp;
   const reconSrc = isLegacySource(cur) ? null : cur;
   const rc = useRecon(runId, reconSrc, enabled && resp && vmode !== "load");
+  const noResp = srcs.failed ? "이 서버에서는 표시할 수 없습니다" : row?.resp_reason ?? (srcs.loading ? "불러오는 중…" : "응답 변위 없음");
+  const index = useReconIndex(runId, reconSrc, enabled && resp, noResp);
   const manifest = view?.manifest ?? null;
   const n = manifest?.n_nodes ?? 0;
   const zeros = useMemo(() => new Float32Array(n * 3), [n]);
-  if (!view) return null;
+  if (!view) return <>{head?.(index)}</>;
 
   const pa = manifest ? loadUnitOf(manifest) === "MPa" : true;
   const ready = !!rc.disp && !!rc.recon;
@@ -69,16 +72,10 @@ export function CaseView3D({ runId, enabled, note }: { runId: string; enabled: b
     rangeManual = !!man;
     onRangeChange = vmode === "err" ? setManErr : setManTF;
   }
-  const tail = vmode !== "load" && (rc.recon || rc.error || rc.loading) ? (
-    rc.recon ? (
-      <span className="small mono" data-testid="v3d-recon-line" title={reconLineText(rc.recon)} style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-        {reconLineText(rc.recon)}
-      </span>
-    ) : (
-      <span className={`small${rc.error ? " warn-text" : " muted"}`} data-testid="v3d-recon-line" title={rc.error ?? undefined} style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-        {rc.error ?? "재현 자료 만드는 중…"}
-      </span>
-    )
+  const tail = vmode !== "load" && !rc.recon && (rc.error || rc.loading) ? (
+    <span className={`small${rc.error ? " warn-text" : " muted"}`} data-testid="v3d-recon-line" title={rc.error ?? undefined} style={{ flex: "1 1 0", minWidth: 0, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
+      {rc.error ?? "재현 자료 만드는 중…"}
+    </span>
   ) : null;
 
   const effComp: LoadComp = pa ? comp : comp === "pa" ? "fn" : comp;
@@ -88,7 +85,7 @@ export function CaseView3D({ runId, enabled, note }: { runId: string; enabled: b
         {VIEW_MODES.map((m) => {
           const off = needsRecon(m.key) && !resp;
           return (
-            <button key={m.key} type="button" className={vmode === m.key ? "on" : ""} aria-pressed={vmode === m.key} aria-disabled={off} data-mode={m.key} title={off ? row?.resp_reason ?? "응답 변위 없음" : m.title} onClick={() => !off && setVmode(m.key)}>
+            <button key={m.key} type="button" className={vmode === m.key ? "on" : ""} aria-pressed={vmode === m.key} aria-disabled={off} data-mode={m.key} title={off ? plainText(row?.resp_reason ?? "응답 변위 없음") : m.title} onClick={() => !off && setVmode(m.key)}>
               {m.label}
             </button>
           );
@@ -118,9 +115,9 @@ export function CaseView3D({ runId, enabled, note }: { runId: string; enabled: b
   };
   return (
     <>
+      {head?.(index)}
       <View3DCard view={view} options={options} />
       {note}
-      <LoadTable view={view} />
     </>
   );
 }

@@ -1106,8 +1106,7 @@ def finish_sources(docs: dict, order: list, default: str, msgs: dict, th: dict) 
     agree = [narrate.agree(docs[eff], docs[b], sig) for b in others] if eff in docs else []
     full = docs.get(FULL_SOURCE) or {}
     if default != eff:
-        why = (docs.get(default) or {}).get("reason") or {}
-        sc_main = {"a": default, "b": eff, "verdict": "fallback", "why": why.get("text") or why.get("code") or ""}
+        sc_main = {"a": default, "b": eff, "verdict": "fallback"}   # 사유 = items[].reason
     else:
         sc_main = next((x for x in agree if x["b"] == main_b), None)
     sentence = narrate.src_sentence(sc_main, full.get("designs") or (docs.get(eff) or {}).get("designs"), msgs)
@@ -1189,8 +1188,8 @@ def run_source(key: str, full_doc: dict, entries, target, opts: dict | None, env
     gid = {eid: gi for gi, gr in enumerate(groups) for eid in gr["eids"]}
     if not found:                                             # 모든 하중이 지그 자료 없음 → 문서 skipped(§5)
         first = next(iter(ljig.values()), {})
-        return empty_doc("skipped", "XC_JIG_NO_SOURCE", f"{msgs['REASON_XC_JIG_NO_SOURCE']}: {first.get('reason') or ''}"
-                         .rstrip(": "), thresholds=th, entry_ids=[e.entry_id for e in entries], base_design=base,
+        return empty_doc("skipped", "XC_JIG_NO_SOURCE", first.get("reason") or msgs["REASON_XC_JIG_NO_SOURCE"],
+                         thresholds=th, entry_ids=[e.entry_id for e in entries], base_design=base,
                          source=key), None
     for L in lrecs:
         L["jig"] = ljig[L["id"]]
@@ -1319,8 +1318,7 @@ def _ev_mask_of(ctx, m):
 
 def _jig_missing(code: str, detail: str, key: str, msgs: dict) -> dict:
     src = msgs.get(f"SRC_{key}", key)
-    text = narrate.fill(msgs, "REASON_JIG_NOT_FOUND", src=src) if code.endswith("_NOT_FOUND") else \
-        narrate.fill(msgs, "REASON_JIG_OTHER", src=src, why=code)
+    text = narrate.fill(msgs, "REASON_JIG_NOT_FOUND" if code.endswith("_NOT_FOUND") else "REASON_JIG_OTHER", src=src)
     return {"status": "missing", "code": code, "reason": text, "fit_mac": None, "recon_mac": None, "umax_err": None,
             "warnings": [], "npz_sha256": None}
 

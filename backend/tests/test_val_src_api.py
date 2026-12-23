@@ -295,6 +295,46 @@ def test_sources_paths_four_kinds_and_read_only(client, engine, case):
     assert client.get(f"{API}/cases/{case['id']}/validations/sources").status_code == 401
 
 
+@pytest.mark.parametrize("cfg,jig_done,want", [(None, True, "jig_spring"), (None, False, "full"), ("full", True, "full"),
+                                               ("bforce", True, "bforce"), ("fint", True, "full")])
+def test_sources_default_follows_setting_when_available(client, app_ctx, engine, case, monkeypatch, cfg, jig_done, want):
+    """V-0260-S3: ④ default = 설정 view3d.case_src_default(기본 jig_spring)가 이 검증에서 available 이면 그것, 아니면 legacy.
+    sources.json 파일의 default(full)는 그대로."""
+    if cfg is not None:
+        st = app_ctx.settings
+        monkeypatch.setattr(app_ctx.config, "settings",
+                            st.model_copy(update={"view3d": st.view3d.model_copy(update={"case_src_default": cfg})}))
+    s = seed_run(engine, case["id"], val_extra={"scheme": "disp_primary/2"})
+    rows = rows_full_bf_fint_unavail()
+    if jig_done:
+        rows[2] = sj_row("jig_spring", verdict="CONDITIONAL", cond_reasons=["DISP_RMS"], verdict_scheme="disp_primary/2")
+    base = os.path.join(case["dir"], "05_val")
+    seed_sources(base, rows, bforce_doc=src_doc())
+    before = Path(base, "sources.json").read_bytes()
+    j = client.get(f"{API}/validations/{s['validation_id']}/sources", headers=R).json()
+    assert j["default"] == want
+    by = {r["key"]: r for r in j["rows"]}
+    assert by[want]["available"] and by["jig_spring"]["available"] is jig_done
+    assert by["jig_spring"]["status"] == ("CONDITIONAL" if jig_done else None)
+    assert Path(base, "sources.json").read_bytes() == before
+
+
+def test_umax_err_passes_through_and_old_doc_reads(client, engine, case):
+    """V-0260-S2: 출처 문서 disp.umax_err 가 API disp 로 그대로, 옛 문서(키 없음)는 오류 없이 키 없음·판정 그대로."""
+    s = seed_run(engine, case["id"], val_extra={"scheme": "disp_primary/1"})
+    base = os.path.join(case["dir"], "05_val")
+    u = f"{API}/validations/{s['validation_id']}"
+    for extra in ({}, {"umax_err": -0.057}):
+        doc = src_doc()
+        doc["disp"].update(extra)
+        seed_sources(base, rows_full_bf_fint_unavail(), bforce_doc=doc)
+        r = client.get(u, params={"src": "bforce"}, headers=R)
+        assert r.status_code == 200, r.text
+        assert r.json()["disp"] == doc["disp"] and r.json()["status"] == "FAIL"
+        assert r.json()["fail_reasons"] == ["DISP_RMS"]
+        assert client.get(f"{u}/sources", headers=R).json()["default"] == "full"
+
+
 def test_sources_corrupt_json_is_treated_as_missing(client, engine, case):
     s = seed_run(engine, case["id"], val_extra={"scheme": "disp_primary/1"})
     os.makedirs(os.path.join(case["dir"], "05_val"))

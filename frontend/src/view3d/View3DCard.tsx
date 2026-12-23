@@ -1,6 +1,6 @@
 // ④ 3D 하중 보기 카드(계약 §5~§8). 컨트롤은 한 줄: 화살표 단계 · 변형 형상 · 배율 · 실제 크기 · 원근 · 맞춤.
 // 원근 체크 해제 = 직교(기본). 선택은 브라우저별 localStorage(esl.v3d.projection.v1)에 기억.
-// three 는 loadScene() 동적 import 로만 들어온다. WebGL 이 없거나 청크 적재가 실패하면 안내 문구만 보이고 표는 그대로.
+// three 는 loadScene() 동적 import 로만 들어온다. WebGL 이 없거나 청크 적재가 실패하면 안내 문구만 보인다.
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText } from "../api/client";
 import { Card } from "../components/ui";
@@ -28,7 +28,7 @@ import { PartStage } from "./part/PartStage";
 import { buildSupportSpecs, buildTieMarks } from "./supports";
 import { markLegend } from "./supportMarks";
 import type { LoadView } from "./useLoadView";
-import { fallbackAllowed, sourceRow, type LoadComp } from "./sources";
+import { sourceRow, type LoadComp } from "./sources";
 import { colorField, decodeValues, loadFieldOf, loadRangeTop, maxNorm3, type DecodedValues } from "./values";
 import { hasWebGL } from "./webgl";
 
@@ -542,7 +542,7 @@ export function View3DCard({ view, options }: { view: LoadView; options?: View3D
     <Card title={options?.title ?? "3D 하중 보기"} right={options?.headRight}>
       {failed ? (
         <div className="small warn-text" role="alert" data-testid="v3d-error">
-          {error}{fallbackAllowed(view.src) ? " — 3D 보기를 건너뛰고 아래 표만 보입니다." : ""}
+          {error}
         </div>
       ) : !manifest ? (
         <div className="empty small">불러오는 중…</div>

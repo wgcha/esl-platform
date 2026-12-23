@@ -57,7 +57,7 @@ const last = (name: string) => {
   return c[c.length - 1];
 };
 const url = (c: string, n: number) => `/p/p-body/c/${c}/stage/${n}`;
-const rowsOf = () => within(screen.getByTestId("load-table")).getAllByRole("row").slice(1);
+const arrowCount = () => (last("setArrows")[0] as ArrowSpec[]).length;
 const ready = async () => {
   await waitFor(() => expect(screen.getByTestId("v3d-host").getAttribute("data-phase")).toBe("ready"));
   await waitFor(() => expect(last("setArrows")).toBeTruthy());
@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 
 describe("V-L3-11 ④ 3D 하중 보기", () => {
-  it("카드 순서: 결과 → 3D 하중 보기 → F_eq 상위 노드, 표 행 수 = 화살표 수(기본 100)", async () => {
+  it("카드 순서: 입력 요약 → 결과 → 3D 하중 보기, 하중 표 없음, 화살표 기본 100", async () => {
     renderApp(url("c-demo", 4));
     await ready();
     const titles = screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
@@ -80,9 +80,9 @@ describe("V-L3-11 ④ 3D 하중 보기", () => {
     expect(i("입력 요약")).toBeGreaterThanOrEqual(0);
     expect(i("입력 요약")).toBeLessThan(i("결과"));
     expect(i("결과")).toBeLessThan(i("3D 하중 보기"));
-    expect(i("3D 하중 보기")).toBeLessThan(i("F_eq 상위 노드"));
-    expect(rowsOf().length).toBe(100);
-    expect((last("setArrows")[0] as ArrowSpec[]).length).toBe(100);
+    expect(titles).not.toContain("F_eq 상위 노드");
+    expect(screen.queryByTestId("load-table")).toBeNull();
+    expect(arrowCount()).toBe(100);
     expect(screen.getByTestId("v3d-stage").textContent).toBe("100 노드");
     expect((last("setSupports")[0] as unknown[]).length).toBe(3);
     expect(last("setColors")).toBeTruthy();
@@ -94,57 +94,37 @@ describe("V-L3-11 ④ 3D 하중 보기", () => {
     expect(screen.getByTestId("v3d-note").textContent).toMatch(/화살표 최대 = .* N · 길이 ∝ \|F\| \(최소 길이 제한\)/);
   });
 
-  it("단계 슬라이더: 50/20/10 → 행·화살표 수, 군집 5 → '군집 합력' 표·ΣF 줄·자기평형 문구", async () => {
+  it("단계 슬라이더: 50/20/10 → 화살표 수, 군집 5 → 군집 화살표·자기평형 문구", async () => {
     renderApp(url("c-demo", 4));
     await ready();
     for (const [stage, n] of [[1, 50], [2, 20], [3, 10]] as const) {
       setStage(stage);
-      await waitFor(() => expect(rowsOf().length).toBe(n));
-      expect((last("setArrows")[0] as ArrowSpec[]).length).toBe(n);
+      await waitFor(() => expect(arrowCount()).toBe(n));
     }
     setStage(4);
-    await screen.findByRole("heading", { level: 3, name: "군집 합력" });
-    expect(screen.getByTestId("load-table").getAttribute("data-mode")).toBe("cluster");
-    expect(rowsOf().length).toBe(5);
-    const heads = within(screen.getByTestId("load-table")).getAllByRole("columnheader").map((x) => x.textContent);
-    expect(heads).toEqual(["군집", "노드 수", "중심 x", "중심 y", "중심 z", "Rx", "Ry", "Rz", "|R|", "Σ|F|", "상쇄율", "|M_c|"]);
-    expect(screen.getByTestId("load-sum-line").textContent).toMatch(/ΣF = .* · ΣM = .* \(자기평형, 군집 합력의 합 = ΣF\)/);
-    const arrows = last("setArrows")[0] as ArrowSpec[];
-    expect(arrows.length).toBe(5);
-    expect(arrows[0].label).toMatch(/^C1 /);
+    await waitFor(() => expect(arrowCount()).toBe(5));
+    expect((last("setArrows")[0] as ArrowSpec[])[0].label).toMatch(/^C1 /);
     expect(screen.getByTestId("v3d-note").textContent).toContain("군집 모드: ΣF ≈ 0 (자기평형)");
     setStage(7);
-    await waitFor(() => expect(rowsOf().length).toBe(2));
+    await waitFor(() => expect(arrowCount()).toBe(2));
     setStage(0);
-    await waitFor(() => expect(rowsOf().length).toBe(100));
+    await waitFor(() => expect(arrowCount()).toBe(100));
   });
 
-  it("표 행 클릭 → scene.select(화살표, 정점), 더블클릭 → focus, 3D 선택 콜백 → 행 aria-selected", async () => {
+  it("3D 화살표 선택 → scene.select(화살표, 정점)·정보 줄, 빈 곳·단계 축소 → 해제", async () => {
     renderApp(url("c-demo", 4));
     await ready();
-    const rows = rowsOf();
-    fireEvent.click(rows[2]);
-    await waitFor(() => expect(rows[2].getAttribute("aria-selected")).toBe("true"));
-    const sel = last("select");
-    expect(sel[0]).toBe(2);
-    expect(typeof sel[1]).toBe("number");
+    act(() => scene().emit({ type: "arrow", index: 2 }));
+    await waitFor(() => expect(last("select")[0]).toBe(2));
+    expect(typeof last("select")[1]).toBe("number");
     expect(screen.getByTestId("v3d-info").textContent).toMatch(/^노드 \d+ · u \([^)]*\) mm · 면압 [\d.]+ MPa · \|Fn\| .* · \([^)]*\) mm$/); // v0.24.6 §2.5: 노드 · u 성분 · 면압… · 좌표
-    fireEvent.doubleClick(rows[4]);
-    await waitFor(() => expect(last("focus")).toBeTruthy());
-    expect((last("focus")[0] as number[]).length).toBe(3);
-    // 3D 에서 화살표 7 번째 선택 → 그 행이 선택됨
-    act(() => scene().emit({ type: "arrow", index: 6 }));
-    await waitFor(() => expect(rowsOf()[6].getAttribute("aria-selected")).toBe("true"));
-    expect(rowsOf().filter((r) => r.getAttribute("aria-selected") === "true").length).toBe(1);
     act(() => scene().emit({ type: "none" }));
-    await waitFor(() => expect(rowsOf().filter((r) => r.getAttribute("aria-selected") === "true").length).toBe(0));
+    await waitFor(() => expect(last("select")[0]).toBeNull());
     // 단계를 줄여 사라진 화살표 선택은 해제
     act(() => scene().emit({ type: "arrow", index: 60 }));
-    await waitFor(() => expect(rowsOf()[60].getAttribute("aria-selected")).toBe("true"));
+    await waitFor(() => expect(last("select")[0]).toBe(60));
     setStage(3);
-    await waitFor(() => expect(rowsOf().length).toBe(10));
-    expect(rowsOf().filter((r) => r.getAttribute("aria-selected") === "true").length).toBe(0);
-    expect(last("select")[0]).toBeNull();
+    await waitFor(() => expect(last("select")[0]).toBeNull());
   });
 
   it("지지점 기호 클릭 → 정보 줄 '지지 {node} · dof ...'", async () => {
@@ -221,43 +201,42 @@ describe("V-L3-11 ④ 3D 하중 보기", () => {
 });
 
 describe("V-L3-11 대체 경로", () => {
-  it("WebGL 없음 → 안내 문구 + 표 유지(scene 생성 안 함)", async () => {
+  it("WebGL 없음 → 안내 문구(scene 생성 안 함)", async () => {
     h.webgl = false;
     renderApp(url("c-demo", 4));
     const msg = await screen.findByTestId("v3d-unavailable");
     expect(msg.textContent).toBe("이 브라우저에서 3D 보기를 쓸 수 없습니다");
-    await waitFor(() => expect(rowsOf().length).toBe(100));
     expect(h.scenes.length).toBe(0);
   });
 
-  it("three 청크 적재 실패 → 같은 안내 + 표 유지", async () => {
+  it("three 청크 적재 실패 → 같은 안내", async () => {
     h.loadFails = true;
     renderApp(url("c-demo", 4));
     const msg = await screen.findByTestId("v3d-unavailable");
     expect(msg.textContent).toBe("이 브라우저에서 3D 보기를 쓸 수 없습니다");
-    await waitFor(() => expect(rowsOf().length).toBe(100));
   });
 
-  it("manifest 413 → 사유 한 줄 + /forces?top=100 폴백 표", async () => {
+  it("manifest 413 → 사유 한 줄(폴백 표 없음)", async () => {
     renderApp(url("c-demo", 4), "power", (srv) => (srv.view3dMode = "too_large"));
     await waitFor(() => expect(screen.queryByTestId("v3d-error")).toBeTruthy(), { timeout: 4000 });
     expect(screen.getByTestId("v3d-error").textContent).toMatch(/너무 커서 3D 보기를 만들 수 없습니다/);
-    await waitFor(() => expect(rowsOf().length).toBe(50)); // 목 /forces 는 최대 50행
+    expect(screen.getByTestId("v3d-error").textContent).not.toContain("표만");
+    expect(screen.queryByTestId("load-table")).toBeNull();
     expect(h.scenes.length).toBeLessThanOrEqual(1);
   });
 
-  it("?run= 읽기 전용(과거 실행)도 같은 배치: 3D → 표", async () => {
+  it("?run= 읽기 전용(과거 실행)도 같은 배치: 결과 → 3D", async () => {
     const { container } = renderApp("/p/p-body/jobs/h-esl-old");
     await waitFor(() => expect(container.querySelectorAll("button.primary, .btn.primary").length).toBeGreaterThan(0));
     fireEvent.click(container.querySelector("button.primary, .btn.primary") as HTMLElement);
     expect(await screen.findByTestId("past-badge")).toBeTruthy();
     const titles = await waitFor(() => {
       const t = screen.getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
-      expect(t).toContain("F_eq 상위 노드");
+      expect(t).toContain("3D 하중 보기");
       return t;
     });
-    expect(titles.indexOf("3D 하중 보기")).toBeGreaterThanOrEqual(0);
-    expect(titles.indexOf("3D 하중 보기")).toBeLessThan(titles.indexOf("F_eq 상위 노드"));
+    expect(titles.indexOf("결과")).toBeGreaterThanOrEqual(0);
+    expect(titles.indexOf("결과")).toBeLessThan(titles.indexOf("3D 하중 보기"));
   });
 });
 

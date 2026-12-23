@@ -93,7 +93,7 @@ export function FigLegend({ kind, range, unit }: { kind: FigKind; range: number;
   const role = kind === "load" ? "div" : "seq";
   const u = unit ? ` ${unit}` : "";
   return (
-    <div className="xc-legend small" data-testid={`xc-legend-${kind}`} data-role={role} data-range={String(range)}>
+    <div className="xc-legend small" data-testid={`xc-legend-${kind}`} data-role={role} data-range={String(range)} title={kind === "disp" ? "그림은 칸 평균이라 요약의 최대 변위보다 작을 수 있습니다" : undefined}>
       <span className="xc-legend-name">{kind === "load" ? "하중 F_n" : "변형 ‖u‖"}</span>
       <span className="mono">{kind === "load" ? `−${f3(range)}${u}` : `0${u}`}</span>
       <span className="ramp" data-testid={`xc-ramp-${kind}`} style={{ background: cssGradient(mapFor(role)) }} />

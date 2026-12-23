@@ -1796,7 +1796,7 @@ class View3dCfg(_M):
     cluster_k_max: int = Field(default=5, ge=2, le=8)
     kmeans_max_iter: int = Field(default=50, ge=1, le=1000)
     build_wait_s: float = Field(default=60.0, ge=0.0)                # 생성 세마포어 대기, 초과 시 503 VIEW3D_BUSY
-    case_src_default: str = "full"     # v0.24.1 Case ③ 3D 기본 출처 탭(esl_view3d_sources.md §7) — 출처 표 KEYS 중 하중 보기가 있는 행
+    case_src_default: str = "jig_spring"   # ③ 3D·④ 검증 공통 기본 출처(esl_simple_screens.md §2) — 출처 표 KEYS 중 하중 보기가 있는 행
 
     @field_validator("case_src_default")
     @classmethod

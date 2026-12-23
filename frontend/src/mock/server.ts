@@ -577,11 +577,12 @@ export class MockServer {
   /** ?src= 검증: 모르는 출처 404 · 결과 없음 409 VAL_SOURCE_UNAVAILABLE(옛 서버는 src 를 무시하므로 old 모드는 통과) */
   /** v0.24.1 출처 행 응답(jigRows 면 지그 3행: 고정·변위 가능, 스프링 = JIG_NOT_RUN) */
   private v3dSourcesOut(): View3dSourcesOut {
+    // v0.26.0 default 규칙(백엔드): 지그 스프링이 가능하면 jig_spring, 아니면 설정 default
     if (!this.jigRows) return this.v3dSources;
     const na = (key: string, code: string, reason: string): View3dSourceRow => ({ key, available: false, code, reason, resp: false, resp_code: code, resp_reason: reason, rigid: null });
     const ok = (key: string): View3dSourceRow => ({ key, available: true, code: null, reason: null, resp: true, resp_code: null, resp_reason: null, rigid: "kabsch" });
     const rest = this.v3dSources.rows.filter((r) => r.key !== "jig");
-    return { ...this.v3dSources, rows: [ok("jig"), ok("jig_disp"), (this.jigSpringOk ? ok("jig_spring") : na("jig_spring", "JIG_NOT_RUN", "이 ESL 결과에는 지그 스프링 계산이 없습니다(v0.24.4 이전 계산) — ESL 을 다시 계산하면 생깁니다")), ...rest] };
+    return { ...this.v3dSources, default: this.jigSpringOk ? "jig_spring" : this.v3dSources.default, rows: [ok("jig"), ok("jig_disp"), (this.jigSpringOk ? ok("jig_spring") : na("jig_spring", "JIG_NOT_RUN", "이 ESL 결과에는 지그 스프링 계산이 없습니다(v0.24.4 이전 계산) — ESL 을 다시 계산하면 생깁니다")), ...rest] };
   }
 
   private valSrcError(v: ValidationOut, src: string | null): MockResponse | null {
@@ -858,7 +859,8 @@ export class MockServer {
       const vv = this.validations.find((x) => x.id === r![1]);
       if (!vv) return err(404, "VALIDATION_NOT_FOUND", "검증 결과를 찾을 수 없습니다.");
       if (this.valSourcesMode === "old") return err(404, "NOT_FOUND", "Not Found");
-      return { status: 200, body: { validation_id: vv.id, default: "full", rows: valSourceRows(this.validationOut(vv), this.valSourcesMode, this.isLatestValidation(vv), this.jigRows) } };
+      const vrows = valSourceRows(this.validationOut(vv), this.valSourcesMode, this.isLatestValidation(vv), this.jigRows);
+      return { status: 200, body: { validation_id: vv.id, default: vrows.some((x) => x.key === "jig_spring" && x.available) ? "jig_spring" : "full", rows: vrows } };
     }
     if ((r = m(/^\/validations\/([^/]+)\/(field|section|disp-field)$/)) && method === "GET") {
       const vv = this.validations.find((x) => x.id === r![1]);

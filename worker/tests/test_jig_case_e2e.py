@@ -109,10 +109,13 @@ def test_fake_paicad_esl_to_validation_to_api(client, synth_inputs, worker_facto
     for k in JIG:
         assert rowsv[k]["available"] is True and rowsv[k]["reaction_role"] == "info", (k, rowsv[k])
         assert rowsv[k]["status"] in ("PASS", "FAIL", "UNDETERMINED", "CAUTION"), rowsv[k]["status"]
+    assert s3.json()["default"] == sv["default"] == "jig_spring"              # V-0260-S3: ③·④ 같은 설정 한 값
     out["val_sources"] = sv
     for k in JIG:
         v = client.get(f"{API}/validations/{vid}", params={"src": k}, headers=R)
         assert v.status_code == 200, (k, v.text)
+        vj = json.loads((cd / "05_val" / k / "validation.json").read_text(encoding="utf-8"))
+        assert v.json()["disp"] == vj["disp"] and isinstance(vj["disp"]["umax_err"], float), k     # V-0260-S1: 파일 → API
         out[f"validation_{k}"] = v.json()
     hist = client.get(f"{API}/cases/{cid}/validations/sources", headers=R).json()
     assert hist["items"][0]["rows"] == sv["rows"]
@@ -141,6 +144,7 @@ def test_no_paicad_env_esl_unchanged_with_skipped_record(client, synth_inputs, w
     for k in JIG:
         assert sv[k]["available"] is False and sv[k]["code"] == "JIG_FIXED_SKIPPED", sv[k]
     assert sv["full"]["available"] is True
+    assert client.get(f"{API}/validations/{vid}/sources", headers=R).json()["default"] == "full"   # V-0260-S3: 지그 없음
     log = client.get(f"{API}/jobs/{jesl['id']}/log", params={"step": next(s for s in jesl["steps"] if s["step_key"] == "ESL")["step_no"]},
                      headers=R).json()["lines"]
     assert sum(ln.startswith("[esl-worker] 지그 tie") for ln in log) == 1, [ln for ln in log if "지그" in ln]

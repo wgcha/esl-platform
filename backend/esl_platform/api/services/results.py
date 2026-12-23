@@ -299,7 +299,8 @@ def _fill(base: dict[str, Any], r: dict[str, Any], *, with_verdict: bool) -> Non
 
 
 def val_sources(ctx: AppContext, vid: str) -> dict[str, Any]:
-    """GET /validations/{vid}/sources — 출처별 판정·조건·한계 행(KEYS 순서)."""
+    """GET /validations/{vid}/sources — 출처별 판정·조건·한계 행(KEYS 순서). default = 설정 view3d.case_src_default 가 이 검증에서
+    available 이면 그것, 아니면 legacy(전 노드)."""
     with ctx.engine.connect() as conn:
         val = cases_repo.get_validation(conn, vid)
         if val is None:
@@ -307,7 +308,9 @@ def val_sources(ctx: AppContext, vid: str) -> dict[str, Any]:
         case = load_case(conn, val["case_id"])
         latest = cases_repo.list_validations(conn, case_id=case["id"])
     rows = _source_rows(ctx, case, val, latest[0]["id"] if latest else None)
-    return {"validation_id": vid, "default": _val_plan()["legacy"], "rows": rows}
+    want = ctx.settings.view3d.case_src_default
+    default = want if any(r["key"] == want and r["available"] for r in rows) else _val_plan()["legacy"]
+    return {"validation_id": vid, "default": default, "rows": rows}
 
 
 def case_val_sources(ctx: AppContext, case_id: str) -> dict[str, Any]:

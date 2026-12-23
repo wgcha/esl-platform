@@ -569,7 +569,7 @@ $env:PGPASSWORD = $null
 | `worker.heartbeat_interval_s` / `lease_ttl_s` | 하트비트 / 리스(취소·중단 감지) | `10` / `60` |
 | `worker.max_logical_cores` / `max_memory_gb` / `priority` / `limiter` | 자원 제한(Windows: Job Object — 메모리(커밋 합계)·CPU 비율·우선순위·워커 종료 시 자식 종료 / POSIX: nice·RLIMIT_AS·affinity). `limiter`: auto|windows_job|posix|none. `max_memory_gb` 근거: 서버 RAM 512 GB, 30만 요소 직접법 RSS 약 13 GB·100만 요소 추정 45 GB(×1.5 ≈ 68 GB) 수용 + 대시보드·physicsai 공유 여유 — 서버 RAM 이 다르면 약 1/4 | `16` / `128` / `below_normal` / `auto` |
 | `worker.vm_headroom` | POSIX 전용: RLIMIT_AS(가상 주소 공간) = `max_memory_gb` × 이 값(가상 크기 VmPeak 가 실사용 RSS 보다 큼). Windows Job 메모리는 커밋 기준이라 곱하지 않음. 없으면 1.5 | `1.5` |
-| `ui.max_preview_points` | ⑤ 겹쳐보기·2D 산점 최대 점 수 | `20000` |
+| `ui.max_preview_points` | 2D 지도·산점 최대 점 수 | `20000` |
 | `core.config_path` | 코어 설정(`esl.yaml` — t*·솔버·판정 기준 `validation`·`compare`) | `esl.yaml` |
 | `report.auto` | VALIDATE 성공 시 Case 보고서 자동 | `true` |
 | `history.backup_scan_max` | 실행 이력: 이전 검증 파일을 `_backup` 에서 표식으로 찾을 때 열어 보는 폴더 최대 수(최신 순, 넘으면 "파일 보존 안 됨" 으로 기록된 값만 표시) | `100` |

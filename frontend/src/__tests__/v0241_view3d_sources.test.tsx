@@ -1,4 +1,4 @@
-// V-0241-V3D-15~18·21(프런트): Case ③ 3D 하중 출처 탭·보기·하중 색·재현 줄 (esl_view3d_sources.md §9).
+// V-0241-V3D-15~18·21(프런트): Case ③ 3D 하중 출처 탭·보기·하중 색·대표 지수 (esl_view3d_sources.md §9).
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PROJ_KEY } from "../view3d/projection";
@@ -56,7 +56,7 @@ import { renderApp } from "../test/render";
 import { resolveFileUrl } from "../view3d/fetchFiles";
 import { useLoadView } from "../view3d/useLoadView";
 import { LOAD_SOURCES } from "../pages/doe/doeTabs";
-import { SOURCE_KEYS, SOURCE_ROWS, caseTabItems, defaultCaseSource, fallbackAllowed, reconLineText, unavailText } from "../view3d/sources";
+import { SOURCE_KEYS, SOURCE_ROWS, caseTabItems, defaultCaseSource, reconLineText, unavailText } from "../view3d/sources";
 import { decodeDisp } from "../view3d/values";
 import { mockView3d } from "../mock/view3dmock";
 
@@ -85,7 +85,7 @@ beforeEach(() => {
 
 const ROWS: View3dSourcesOut["rows"] = [
   { key: "jig", available: false, code: "V3D_STUDY_ONLY", reason: "강성 평가 스터디에서만 계산됩니다(Case 산출물 없음)", resp: false, resp_code: null, resp_reason: null, rigid: null },
-  { key: "full", available: true, code: null, reason: null, resp: false, resp_code: "V3D_RESP_NEED_VAL", resp_reason: "응답 변위 없음 — ⑤ 검증에서 전체 풀이를 하면 보입니다", rigid: "linear" },
+  { key: "full", available: true, code: null, reason: null, resp: false, resp_code: "V3D_RESP_NEED_VAL", resp_reason: "④ 검증을 실행하면 표시됩니다", rigid: "linear" },
   { key: "bforce", available: true, code: null, reason: null, resp: true, resp_code: null, resp_reason: null, rigid: "kabsch" },
   { key: "fint", available: false, code: "V3D_SRC_NOT_RUN", reason: "이 ESL 결과에는 없습니다", resp: false, resp_code: null, resp_reason: null, rigid: null },
 ];
@@ -96,7 +96,6 @@ describe("V-0241-V3D-15 출처 표 · 탭 상태", () => {
     expect(LOAD_SOURCES.map((s) => s.key)).toEqual(SOURCE_KEYS as string[]);
     expect(LOAD_SOURCES.map((s) => [s.label, s.title])).toEqual(SOURCE_ROWS.map((s) => [s.label, s.title]));
     expect(SOURCE_ROWS.filter((r) => r.legacy).map((r) => r.key)).toEqual(["full"]);
-    expect(SOURCE_ROWS.filter((r) => r.fallback).every((r) => r.legacy)).toBe(true);
   });
   it("unavailText 형식 `<이름> 불가 — <사유>`", () => {
     expect(unavailText("경계력 ESL", "이 ESL 결과에는 없습니다")).toBe("경계력 ESL 불가 — 이 ESL 결과에는 없습니다");
@@ -139,22 +138,18 @@ describe("V-0241-V3D-16 resolveFileUrl", () => {
 
 describe("V-0241-V3D-17 useLoadView 출처", () => {
   const fail = () => Promise.reject(new ApiError(409, { code: "V3D_SOURCE_UNAVAILABLE", message: "출처 없음" }));
-  it("/forces 폴백은 legacy 행만, src 별 요청 인자·rangeKey", async () => {
-    expect([null, "full", "bforce", "fint", "jig"].map((k) => fallbackAllowed(k))).toEqual([true, true, false, false, false]);
+  it("src 별 요청 인자·rangeKey, 실패해도 /forces 는 부르지 않는다", async () => {
     const v3 = vi.spyOn(api, "view3d").mockImplementation(fail);
-    const forces = vi.spyOn(api, "forces").mockResolvedValue({ esl_run_id: "r", n_nodes: 1, rows: [] } as never);
+    const forces = vi.spyOn(api, "forces");
     const a = renderHook(() => useLoadView("r1", true, "bforce"));
     await waitFor(() => expect(a.result.current?.error).toBeTruthy());
     expect(v3).toHaveBeenLastCalledWith("r1", "bforce");
-    expect(forces).not.toHaveBeenCalled();
     expect(a.result.current?.rangeKey).toBe("r1");
     const b = renderHook(() => useLoadView("r1", true, "full"));
-    await waitFor(() => expect(forces).toHaveBeenCalledWith("r1", 100));
+    await waitFor(() => expect(b.result.current?.error).toBeTruthy());
     expect(v3).toHaveBeenLastCalledWith("r1", undefined);
     expect(b.result.current?.rangeKey).toBe("r1");
-    const c = renderHook(() => useLoadView("r1", true));
-    await waitFor(() => expect(c.result.current?.fallback).toBeTruthy());
-    expect(c.result.current?.rangeKey).toBe("r1");
+    expect(forces).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
   it("src 를 바꾸면 manifest·선택·단계가 초기화되고 새 src 로 다시 받는다", async () => {
@@ -173,7 +168,7 @@ describe("V-0241-V3D-17 useLoadView 출처", () => {
   });
 });
 
-describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·재현 줄", () => {
+describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·대표 지수", () => {
   it("탭 = 카드 머리 안, 보기·하중 색 = v3d-tools 안(새 블록 줄 없음), 기본 탭 = default, 불가 탭 사유", async () => {
     renderApp(url("c-demo", 4));
     await ready();
@@ -198,7 +193,7 @@ describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·재현 
     expect(tab("full").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("출처 탭 전환: ?src= 로 새 manifest, 보기·하중 색 초기화, 표·legacy 범위 키 유지", async () => {
+  it("출처 탭 전환: ?src= 로 새 manifest, 보기·하중 색 초기화, legacy 범위 키 유지", async () => {
     renderApp(url("c-demo", 4));
     await ready();
     const reqs: string[] = [];
@@ -209,7 +204,6 @@ describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·재현 
     await waitFor(() => expect(reqs.some((r) => /view3d\?src=bforce$/.test(r))).toBe(true));
     await waitFor(() => expect(reqs.some((r) => /part\.glb\?src=bforce&key=/.test(r))).toBe(true));
     await ready();
-    expect(screen.getAllByRole("row").length).toBeGreaterThan(50);
     globalThis.fetch = f0;
   });
 
@@ -229,14 +223,14 @@ describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·재현 
     expect(rangeMax()).toBeCloseTo(man.ranges.fmag_max, 6);
   });
 
-  it("목표·응답 같은 범위, 오차 자기 범위, 재현 줄, 응답 불가 사유(검증 없음)", async () => {
+  it("목표·응답 같은 범위, 오차 자기 범위, 대표 지수, 응답 불가 사유(검증 없음)", async () => {
     renderApp(url("c-demo", 4), "power", (s) => {
-      s.v3dSources = { ...s.v3dSources, rows: s.v3dSources.rows.map((r) => (r.key === "full" ? { ...r, resp: false, resp_code: "V3D_RESP_NEED_VAL", resp_reason: "응답 변위 없음 — ⑤ 검증에서 전체 풀이를 하면 보입니다" } : r)) };
+      s.v3dSources = { ...s.v3dSources, rows: s.v3dSources.rows.map((r) => (r.key === "full" ? { ...r, resp: false, resp_code: "V3D_RESP_NEED_VAL", resp_reason: "④ 검증을 실행하면 표시됩니다" } : r)) };
     });
     await ready();
     // full: 응답·오차 비활성 + 사유, 목표는 가능(values.bin u)
     expect(mode("fit").getAttribute("aria-disabled")).toBe("true");
-    expect(mode("fit").title).toContain("⑤ 검증에서 전체 풀이");
+    expect(mode("fit").title).toContain("④ 검증을 실행하면");
     expect(mode("err").getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(mode("fit"));
     expect(mode("load").getAttribute("aria-pressed")).toBe("true");
@@ -249,8 +243,9 @@ describe("V-0241-V3D-18·21 Case ③ 카드 — 탭·보기·하중 색·재현 
     expect(mode("load").getAttribute("aria-pressed")).toBe("true"); // 출처 전환 = 하중 보기로 초기화
     const rc = mockView3d().recon("x", "bforce");
     fireEvent.click(mode("fit"));
-    await waitFor(() => expect(screen.getByTestId("v3d-recon-line").textContent).toContain("재현 MAC 0.934"));
-    expect(screen.getByTestId("v3d-recon-line").textContent).toContain("강체 제거 Kabsch(S4)");
+    // v0.26.0: 수치는 결과 카드의 대표 지수, 도구 줄에는 오류·로딩만
+    await waitFor(() => expect(screen.getByTestId("key-mac").textContent).toBe("MAC 0.934"));
+    await waitFor(() => expect(screen.queryByTestId("v3d-recon-line")).toBeNull());
     await waitFor(() => expect(rangeMax()).toBeCloseTo(Math.max(rc.ranges.tgt_max, rc.ranges.fit_max), 6));
     expect(screen.getByTestId("v3d-legend").textContent).toContain("응답 변위 |u_fit| (mm)");
     fireEvent.click(mode("tgt"));

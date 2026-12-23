@@ -218,11 +218,11 @@ describe("과거 결과 읽기 전용", () => {
     expect(primaries(container).length).toBe(0);
     expect(screen.queryByRole("button", { name: "ESL 계산" })).toBeNull();
     expect(screen.queryByText("입력 요약")).toBeNull();
-    expect(await screen.findByText("F_eq 상위 노드")).toBeTruthy();
+    expect(await screen.findByTestId("key-index")).toBeTruthy();
     expect(screen.getByRole("link", { name: "현재 결과로" }).getAttribute("href")).toBe("/p/p-body/c/c-demo/step/3");
   });
 
-  it("⑤ ?val= : 읽기 전용, 이전 판정 체계(당시 FAIL), 실행·등록 버튼 없음, 겹쳐보기 있음", async () => {
+  it("⑤ ?val= : 읽기 전용, 이전 판정 체계(당시 FAIL), 실행·등록 버튼 없음, 단면 조사 있음", async () => {
     const { container } = renderApp("/p/p-body/c/c-demo/stage/5?val=val-old");
     expect(await screen.findByTestId("past-badge")).toBeTruthy();
     expect((await screen.findAllByText("이전 판정 체계")).length).toBeGreaterThan(0);
@@ -230,8 +230,8 @@ describe("과거 결과 읽기 전용", () => {
     expect(primaries(container).length).toBe(0);
     expect(screen.queryByRole("button", { name: "검증 실행" })).toBeNull();
     expect(screen.queryByRole("button", { name: /라이브러리 등록/ })).toBeNull();
-    expect(screen.queryByText("검증 이력")).toBeNull();
-    expect(await screen.findByText("겹쳐보기 — 요소 변형률 (PCA 평면)")).toBeTruthy();
+    expect(screen.queryByText(/검증 이력/)).toBeNull();
+    expect(await screen.findByRole("region", { name: "단면 조사" })).toBeTruthy();
     expect(screen.getByTestId("diff-table")).toBeTruthy();
     expect(screen.getByRole("link", { name: "현재 결과로" }).getAttribute("href")).toBe("/p/p-body/c/c-demo/step/4");
   });
@@ -240,8 +240,9 @@ describe("과거 결과 읽기 전용", () => {
     renderApp("/p/p-body/c/c-demo/stage/5?val=val-old2");
     expect(await screen.findByTestId("files-gone")).toBeTruthy();
     expect(screen.getByTestId("files-gone").textContent).toBe("파일 보존 안 됨 — 기록된 값만 표시");
-    expect(screen.queryByText("겹쳐보기 — 요소 변형률 (PCA 평면)")).toBeNull();
-    expect(screen.getByText("hotspot ε_eq 오차")).toBeTruthy();
+    const sec = await screen.findByRole("region", { name: "단면 조사" });
+    expect(sec.textContent).toContain("보존 파일이 없어 단면을 표시할 수 없습니다");
+    expect(screen.queryByTestId("section-card")).toBeNull();
   });
 
   it("?run=·?val= 없으면 기존 화면(주 버튼 1개)", async () => {

@@ -97,6 +97,7 @@ def test_dp_pass_case_register_status_fields_section(client, synth_inputs, worke
     assert v["disp_noise_rel"] == pytest.approx(m["disp_noise_rel"]["value"]) and 0 < v["disp_noise_rel"] < 1e-3
     assert v["reaction_rel"] == pytest.approx(m["reaction_rel"]["value"])
     assert v["disp"]["n_nodes"] == vj["disp"]["n_nodes"] == len(synth_inputs["node_id"]) and v["disp"]["hist"]["n"] > 0
+    assert v["disp"] == vj["disp"] and isinstance(v["disp"]["umax_err"], float)          # DB → API 그대로(v0.26.0)
     assert v["disp"]["top"][0]["node_id"] == v["disp"]["max_node_id"]
     sr = v["strain_ref"]
     assert sr["n_elems"] == len(synth_inputs["elem_id"]) and sr["n_exceed"] == vj["strain_ref"]["n_exceed"]

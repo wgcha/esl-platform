@@ -230,6 +230,8 @@ export function enrichValidation(v: ValidationOut): ValidationOut {
       out.disp_max_rel = DISP_MAX;
     }
   }
+  // v0.26.0 umax 오차: 새 체계(disp_primary/2) 검증만(옛 검증 산출물에는 없는 키)
+  if (v.scheme === "disp_primary/2" && out.disp) out.disp = { ...out.disp, umax_err: -0.057 };
   return out;
 }
 

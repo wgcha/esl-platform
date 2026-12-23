@@ -211,7 +211,7 @@ stages 에 남는 것: `Ctx` 읽기·`prep/jig_grid.json`·`g<k>.npz` 쓰기 · 
 | 지그 풀이 실패(`JIG_SUPPORT_DEGENERATE` · tie 못 붙임 비율 > `tie_miss_frac_max` 등) | 그 칸 `XC_JIG_FAILED`(detail = 코드) | 그대로 | 빈 칸 사유 툴팁 + `S-TRUST` 아님(값이 없으므로) |
 | 지그 단계 전체 예외 | `status: "failed"` + 사유 | **영향 없음**(먼저 저장) | 전 노드로 내려감 + `SRC_FALLBACK` |
 
-사유 코드(자원 `REASON_*`): `XC_JIG_NO_SOURCE`(자식 사유 `JIG_NOT_FOUND` = Case 에 결과 없음 / `JIG_NO_DATA`·그 밖 = Case 진단 문서의 code) · `XC_JIG_FAILED` · `XC_JIG_BUDGET`(§9.3). 문구 예: "이 하중의 Case 에 지그 스프링 결과가 없습니다 — Case ③ ESL 을 다시 계산하면 생깁니다."
+사유 코드(자원 `REASON_*`): `XC_JIG_NO_SOURCE`(자식 사유 `JIG_NOT_FOUND` = Case 에 결과 없음 / `JIG_NO_DATA`·그 밖 = Case 진단 문서의 code) · `XC_JIG_FAILED` · `XC_JIG_BUDGET`(§9.3). 문구 예: "이 하중의 Case 에 지그 스프링 결과가 없습니다 — Case ③ ESL 을 다시 계산하면 생깁니다." 문구에는 코드를 넣지 않는다(코드 = `loads[].jig.code`·`skipped.detail` — v0.26.0).
 
 원칙: **지그 출처가 어떻게 되든 전 노드 `xcompare.json` 은 먼저 쓰이고 바뀌지 않는다**(V-0254-21·22).
 
@@ -267,7 +267,7 @@ xcompare_sources.json
 
 - 문구 원본 = `resources/lib_summary_messages.json`(코드에 한국어 문장 없음). 출처 이름 = 자원 낱말 `SRC_<키>`(값 = `val_src.LABEL` 과 같은 글자 — 시험 대조). 문장당 숫자 ≤ 2 · 조사 꼴 규칙 그대로.
 - **한 곳에서 만든 글자**: S-SRC 문장 = `xcompare_sources.json sentence`. `effective` 출처 문서(전 노드가 아니면)의 `summary.sentences` 에 같은 객체가 들어가 상한 8 안에 센다. 전 노드 문서는 건드리지 않으므로, 화면·보고서가 **S-SRC 가 없는 출처를 보여 줄 때는** 색인 문장을 문장 목록 위 꼬리표 1줄로 붙인다(목록 밖 — S-LIMIT 과 같은 취급, 목록은 그 문서의 ≤ 8 그대로).
-- `SRC_FALLBACK`(warn): `default != effective` — "지그 스프링 자료가 없어 전 노드 출처로 보여 줍니다({why})."
+- `SRC_FALLBACK`(warn): `default != effective` — "지그 스프링 자료가 없어 전 노드 ESL 출처로 보여 줍니다."(사유는 색인 `items[].reason` — v0.26.0)
 - `narrate.build` 는 순수 그대로: `doc.source_compare`·`doc.source` 만 읽는다. 전 노드 문서에는 두 키가 지금과 같아(`source_compare` 없음) 새 규칙이 문장을 내지 않는다 → 전 노드 문장 불변.
 
 ### 6.4 한계 문구 (뜻 고정 — 확정 문구 = 자원)
@@ -596,7 +596,7 @@ xcompare_sources.json
 - **V-0254-4**(topo 칸 = 스터디 같은 메시 지그): 스터디는 자기 d000 맞춤 하중을 쓰므로(Case 지그 하중 아님) 값이 같을 수 없다 → 같은 호출
   (`jig_bc.factorize(sm_d, BC 노드 ID 이동)`·`respond`) 구조로만 확인. V-0254-1 이 그 함수 = Case 재현임을 실제 파이프라인으로 확인.
 - **V-0254-5**(cross 칸 = 스터디 ④): 같은 배치를 주면 상대차 0.0. 라이브러리 기본 auto 배치(frame 판정)는 스터디 ④ 계획 배치(global)와
-  달라 1e-8 수준 차 → 시험은 스터디 배치를 비교 배치로 준다.
+  달라 값이 다르다(PR #100 독립 검증에서 C 상대차 약 5e-3, 이 시험의 합성 판에서는 ≤ 3e-8) → 시험은 스터디 배치를 비교 배치로 준다.
 - **V-0254-35**(★): 워커 자식 프로세스(`esl_worker.child.run_core` → `run_library_stage` → `cli.xcompare_stage`)로 make_fixture 세계를
   실제 항목 폴더에서 돌린 결과 = 코어 fixture = 프런트 목 바이트(`make_fixture.py --full --mock`). 차이는 `created_at`·`stats.seconds`·
   `inputs.cfg_sha256` 뿐(해시 = env 전체 — 워커 env 는 코어 기본 위에 params 를 덮으므로 스터디 키가 더 들어감, 값은 같은 기본).

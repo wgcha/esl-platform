@@ -436,9 +436,8 @@ def xcompare_sources_stage(out_dir: str, writer: U.Writer, entries, target, anal
                                                    "grid": (analysis_res or {}).get("grid"), "jig": sc["jig"]},
                                                   {**env, "progress": _src_progress(progress, i + 2, len(sc["sources"]))})
         except Exception as exc:  # noqa: BLE001 — 지그 출처 실패는 분석도 전 노드 비교도 막지 않는다(§5·D-0.25.4-18)
-            text = f"{msgs.get('REASON_XC_JIG_FAILED', 'XC_JIG_FAILED')}: " + (
-                f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}")
-            docs[key] = xcm.empty_doc("failed", "XC_JIG_FAILED", text, thresholds=th,
+            text = f"{exc.code}: {exc.message}" if isinstance(exc, EslError) else f"{type(exc).__name__}: {exc}"
+            docs[key] = xcm.empty_doc("failed", "XC_JIG_FAILED", msgs.get("REASON_XC_JIG_FAILED"), thresholds=th,   # 원문은 로그
                                       entry_ids=[e.entry_id for e in entries], source=key)
             arrs[key] = None
             echo(f"[xcompare] 출처 {key} 실패(분석·전 노드 비교는 그대로) — {text}")

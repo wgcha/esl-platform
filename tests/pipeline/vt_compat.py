@@ -51,6 +51,8 @@ def back_validation(doc: dict) -> dict:
                 m["pass"] = bool(m["value"] <= c)
         mets.append(m)
     d["metrics"] = mets
+    if isinstance(d.get("disp"), dict):               # v0.26.0 새 키 1개(esl_simple_screens.md §2)
+        d["disp"] = {k: v for k, v in d["disp"].items() if k != "umax_err"}
     if d["verdict"] != vm.UNDETERMINED:
         judge = [m for m in mets if m["role"] == "judge"]
         d["verdict"] = vm.PASS if all(m["pass"] is True for m in judge) else vm.FAIL
