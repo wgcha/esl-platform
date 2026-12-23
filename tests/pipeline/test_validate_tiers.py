@@ -23,6 +23,7 @@ from esl import val_src as vs
 from esl.errors import EslError
 from esl.mech import bforce as bfm
 from esl.mech import kabsch
+from esl.report import html as H
 
 
 @pytest.fixture(scope="module")
@@ -83,7 +84,10 @@ def test_v0245_vt_6_golden_v0244_plus_intended_only(golden_runs):
         assert G.norm_summary(VC.back_summary(rj["stages"]["validate"]["summary"],
                                               os.path.join(r["out"], pipeline.D_VAL))) == g["summary"], name
         rep = os.path.join(r["out"], pipeline.D_REPORT, "report.html")
-        seg = G.report_segments(VC.back_color_v0250(VC.back_cfg_sha_text(G._read(rep), r["out"])), r["root"])  # §12 설정 sha·v0.25.1 색
+        html = G._read(rep)
+        if name == "jig":                                    # v0.26.0: 지그 두 출처가 조건부면 붙는 배지 CSS(의도) — head 비교에서 뺌
+            html = html.replace(H.CSS_COND, "")
+        seg = G.report_segments(VC.back_color_v0250(VC.back_cfg_sha_text(html, r["out"])), r["root"])  # §12 설정 sha·v0.25.1 색
         changed = sorted(k for k in g["report"] if seg.get(k) != g["report"][k])
         assert set(seg) == set(g["report"]), name
         assert set(changed) <= {"validation.judge", "validation.val_src"}, (name, changed)
@@ -119,7 +123,8 @@ def test_v0245_vt_7_sources_same_values_everywhere(golden_runs):
             assert row["cond_reasons"] == v["cond_reasons"] == ss["cond_reasons"]
             assert row["fail_reasons"] == v["fail_reasons"] == ss["fail_reasons"]
             judge = [m for m in v["metrics"] if m["role"] == "judge"]
-            assert [m["metric"] for m in judge][:3] == ["disp_rms_rel", "disp_max_rel", "mac"]
+            want = {"full": ["disp_rms_rel", "disp_max_rel", "mac"], "index": ["mac", "umax_err"]}    # v0.26.0 §6 판정 묶음
+            assert [m["metric"] for m in judge][:3] == want[vs.plan(row["key"])["judge"]]
             assert all(set(vm.FAIL_REASON) >= {m["metric"]} and "grade" in m for m in judge)
             assert (v["verdict"], v["fail_reasons"], v["cond_reasons"]) == vm.verdict_of(v["metrics"],
                                                                                           v["undetermined_reason"])
@@ -128,19 +133,66 @@ def test_v0245_vt_7_sources_same_values_everywhere(golden_runs):
     assert seen == set(vs.KEYS)                                                       # 출처 6행 모두 검사
 
 
+def test_v0260_s1_umax_err_every_source(golden_runs):
+    """V-0260-S1: done 인 모든 출처의 disp.umax_err = recon_report(전 노드 변위) 값. metrics 행은 대표 지수 판정(계획 열 judge = index,
+    §6) 출처에만 있고 같은 값(다른 키·판정 불변 = 위 V-0245-VT-6 골든)."""
+    seen, signs = set(), set()
+    for name, r in golden_runs.items():
+        vd = os.path.join(r["out"], pipeline.D_VAL)
+        for row in _j(vd, vs.SOURCES_JSON)["rows"]:
+            if row["status"] != "done":
+                continue
+            d = os.path.join(vd, row["dir"])
+            doc = _j(d, "validation.json")
+            got = [m["value"] for m in doc["metrics"] if "umax_err" in m["metric"]]
+            is_index = vs.plan(row["key"])["judge"] == "index"
+            assert got == ([(doc["disp"] or {}).get("umax_err")] if is_index else []), (name, row["key"])
+            if doc["disp"] is None:                                            # 전체 풀이 안 함 — 변위 지표 자체가 없음
+                assert doc["verdict"] == vm.UNDETERMINED, name
+                continue
+            with np.load(os.path.join(d, "compare_disp.npz")) as z:
+                want = bfm.recon_report(z["d_rel"], z["d_val"], None, np.zeros((1, 3)))["umax_err"]
+            assert doc["disp"]["umax_err"] == want, (name, row["key"])
+            seen.add(row["key"])
+            signs.add(np.sign(want))
+    assert seen == set(vs.KEYS) and -1.0 in signs                              # 6출처 모두, 부호 보존
+
+
+def test_v0260_s7_report_ignores_umax_err(golden_runs, tmp_path):
+    """V-0260-S7: 새 키가 있든 없든(= 변경 전 산출물) 보고서 글자가 같다."""
+    from esl.report import case_report
+    out = golden_runs["jig"]["out"]
+    cp = os.path.join(str(tmp_path), "case")
+    shutil.copytree(out, cp)
+    rec = _j(out, pipeline.RUN_JSON)
+    kw = {k: rec["config"]["snapshot"]["report"][k] for k in ("max_points", "top_forces")}
+    new = case_report.build_case_report(cp, record=rec, **kw)[0]
+    n = 0
+    for dp, _d, fns in os.walk(os.path.join(cp, pipeline.D_VAL)):
+        if "validation.json" in fns:
+            doc = _j(dp, "validation.json")
+            del doc["disp"]["umax_err"]
+            VC._dump(os.path.join(dp, "validation.json"), doc)
+            n += 1
+    assert n == len(vs.KEYS)
+    assert case_report.build_case_report(cp, record=rec, **kw)[0] == new
+
+
 G_TIER_KEYS = tuple(cfgm.VALIDATION_TIER_DEFAULTS)
 
 
 def test_v0245_vt_6_jig_values_and_old_key_explicit(golden_runs):
     """골든 설정(disp_rms_rel_max 0.01 명시 — Q-VT-1 명시값 존중): PASS ≤ 1 %·조건부 ≤ 10 % — 지그 변위·스프링 RMS ≈ 1.1 % 는
-    DISP_RMS 조건부(옛 FAIL), DISP_MAX 는 단일 기준 FAIL 그대로. 지그 고정 MAC(검증) ≈ 0.61 → FAIL(MAC)."""
+    DISP_RMS 조건부(옛 FAIL), DISP_MAX 는 단일 기준 FAIL 그대로였고, v0.26.0(esl_simple_screens.md §6)부터 두 출처는 MAC·최대 변위
+    오차로만 판정. 지그 고정 MAC(검증) ≈ 0.61 → FAIL(MAC)."""
     out = golden_runs["jig"]["out"]
     rows = {x["key"]: x for x in _j(out, pipeline.D_VAL, vs.SOURCES_JSON)["rows"]}
     for k in ("jig_disp", "jig_spring"):
         r = rows[k]
         assert 0.01 < r["metrics"]["disp_rms_rel"] <= 0.10
-        assert r["verdict"] == "FAIL" and r["fail_reasons"] == ["DISP_MAX"] and r["cond_reasons"] == ["DISP_RMS"]
-        assert r["metrics"]["mac"] >= 0.95
+        assert r["metrics"]["disp_max_rel"] > 0.05                                    # 옛 기준이면 FAIL(DISP_MAX)
+        assert r["metrics"]["mac"] >= 0.95 and -0.20 <= r["metrics"]["umax_err"] < -0.10       # 합성 Case ≈ −12 %
+        assert (r["verdict"], r["fail_reasons"], r["cond_reasons"]) == ("CONDITIONAL", [], ["UMAX_ERR"])
     assert rows["jig"]["metrics"]["mac"] < 0.90 and "MAC" in rows["jig"]["fail_reasons"]
     v = _j(out, pipeline.D_VAL, "validation.json")
     c = v["criteria"]
@@ -403,13 +455,15 @@ def test_v0245_vt_12_report_new_rows_and_old_render(golden_runs):
     blk = html[html.index("<!--val-src-->"):html.index("<!--/val-src-->")]
     th = '<th class="num">MAC(검증)</th>'
     assert th in blk and blk.index("변위 최대/U</th>") < blk.index(th) < blk.index("반력 Σ‖R‖/Σ‖F‖</th>")
-    assert "조건부 DISP_RMS" in blk                                                      # 지그 변위·스프링 cond 사유
+    assert "지그 변위·지그 스프링: 판정 = MAC(검증) (PASS ≥0.95 · 조건부 ≥0.9) + |최대 변위 오차| (%, PASS ≤10 · 조건부 ≤20)" in blk
+    assert blk.count('<span class="small muted">최대 변위 오차 ') == 2                   # v0.26.0 §6: 지그 두 출처만
     sec = html[html.index('<section id="validation">'):]
     sec = sec[:sec.index("</section>")]
     assert "판정 = 변위 지표 4 + MAC(검증), 단계 PASS·조건부 PASS·FAIL" in sec
     assert "<td>mac</td>" in sec and "≤ 0.01 / 조건부 ≤ 0.1" in sec and "≥ 0.95 / 조건부 ≥ 0.9" in sec
     assert '<td><span class="badge pass">PASS</span></td>' in sec                       # 등급 배지(통과/초과 아님)
-    assert ".cond{" not in html                                                         # 조건부 배지 없음 → CSS 그대로
+    assert ".cond{" in html and "조건부 UMAX_ERR" in blk                                  # v0.26.0: 지그 두 출처 조건부 → 배지 CSS
+    assert ".cond{" not in G._read(os.path.join(golden_runs["bf"]["out"], pipeline.D_REPORT, "report.html"))  # 조건부 없음 → 그대로
     # 옛 sources.json(mac 없음) → 출처 표 MAC "—", 옛 문서 → 옛 판정 머리 그대로(되돌림 재생성 = 골든 — V-6)
     old = VC.render_back(out)
     ob = old[old.index("<!--val-src-->"):old.index("<!--/val-src-->")]
@@ -499,7 +553,8 @@ def test_v0245_vt_copy_semantics_unchanged():
     """judge 행 기준 해석 표(JUDGE_ROWS)가 FAIL_REASON 코드와 1:1, 모든 행에 모든 열."""
     cols = {"metric", "sense", "pass", "cond", "warn"}
     assert all(set(r) == cols for r in vm.JUDGE_ROWS)
-    assert [r["metric"] for r in vm.JUDGE_ROWS] == list(vm.FAIL_REASON)
+    assert [r["metric"] for r in vm.JUDGE_ROWS] == [k for k in vm.FAIL_REASON if k != "umax_err"]    # v0.26.0 §6: 나머지 1개는 index 묶음
+    assert [r["metric"] for r in vm.INDEX_ROWS] == ["mac", "umax_err"] and set(vm.INDEX_ROWS[1]) == cols | {"abs"}
     assert all(r["sense"] in vm.SENSES for r in vm.JUDGE_ROWS)
     assert copy.deepcopy(vs.ROW_METRICS)[-1] == "mac"
 

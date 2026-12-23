@@ -73,6 +73,8 @@ validation:                          # 판정(PASS·조건부 PASS·FAIL) = 변�
   # disp_rms_rel_cond_max: 0.10      # (선택, v0.24.5) 변위 RMS 조건부 PASS 상한(없으면 max(0.10, disp_rms_rel_max))
   # mac_min: 0.95                    # (선택, v0.24.5) [판정 MAC] MAC(검증) = 변형 형상 일치(양쪽 선형 강체 제거) PASS 하한 (0, 1]
   # mac_cond_min: 0.90               # (선택, v0.24.5) MAC(검증) 조건부 PASS 하한(없으면 min(0.90, mac_min)). 역전(조건부 > PASS) = 설정 오류
+  # umax_err_max: 0.10               # (선택, v0.26.0) [판정 UMAX_ERR — 지그 변위·지그 스프링만] |최대 변위 오차| PASS 상한(임시값). 두 출처는 MAC + 이 값으로만 판정
+  # umax_err_cond_max: 0.20          # (선택, v0.26.0) |최대 변위 오차| 조건부 PASS 상한(없으면 max(0.20, umax_err_max)). 역전(조건부 < PASS) = 설정 오류
   disp_max_rel_max: 0.05             # [판정 DISP_MAX] max|u_val−u_rel|/max|u_rel| (전 노드)
   reaction_rel_max: 1.0e-6           # [판정 REACTION] Σ|R_321|/Σ|F_eq| (자기평형이면 ≈0)
   disp_noise_rel_max: 1.0e-3         # [판정 DISP_NOISE] 변위 저장 정밀도 잡음 δ/max|u_rel| (추가 해석 없음)

@@ -6,7 +6,6 @@ import { api } from "../api/endpoints";
 import { errorText } from "../api/client";
 import type { SectionAxis, SectionOut, SectionSuggestKey } from "../api/types";
 import { f3 } from "../lib/colormap";
-import { sci } from "../lib/format";
 import { NumInput } from "./ColorLegend";
 import { ticks, useWidth } from "./MaxHoldChart";
 import type { SectionMap } from "./mapshared";
@@ -200,7 +199,8 @@ export function SectionChart({ ctl }: { ctl: SectionCtl }) {
   let plot = null;
   let axes: { x: Rng; y: Rng; mx: boolean; my: boolean } | null = null;
   if (d && d.s.length) {
-    const H = Math.round(Math.max(220, Math.min(W * 0.5, 340)));
+    // 넓은 화면은 변위 그림(mapshared geometry 상한)과 같은 높이까지
+    const H = Math.round(Math.max(220, Math.min(W * 0.5, Math.max(340, window.innerHeight * 0.45))));
     const all: Record<SeriesKey, number[]> = {
       init: d.w0,
       rad: d.w0.map((v, i) => v + k * d.w_rad[i]),
@@ -333,7 +333,7 @@ export function SectionChart({ ctl }: { ctl: SectionCtl }) {
       {error ? <div className="error-text">{error}</div> : !d ? <Empty>불러오는 중…</Empty> : plot ?? <Empty>단면 요소 없음</Empty>}
       {d && st && hasVal && nz(st.dw_max_abs) && (
         <div className="small sec-stats" data-testid="sec-stats">
-          Δw 최대 {f3(st.dw_max_abs)} {units} (U 대비 {sci(st.dw_max_rel)}) · RMS {f3(st.dw_rms)} {units} (U 대비 {sci(st.dw_rms_rel)}) · 요소 {d.n_elems.toLocaleString()}개
+          Δw 최대 {f3(st.dw_max_abs)} {units}
         </div>
       )}
       <div className="legend small" data-testid="sec-legend">

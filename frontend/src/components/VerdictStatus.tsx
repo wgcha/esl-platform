@@ -44,17 +44,14 @@ export function StatusBadge({ v }: { v: StatusLike }) {
   );
 }
 
-export const critText = (x: unknown) => (typeof x === "number" ? String(x) : Array.isArray(x) ? x.join(",") : x == null ? "–" : String(x));
-
-/** 판정 불가 사유 한 줄 */
-export function undeterminedText(v: Pick<ValidationOut, "undetermined_reason" | "criteria">): string {
-  const fs = v.criteria?.full_solve;
+/** 판정 불가 사유 한 줄(내부 코드·설정 키 없음) */
+export function undeterminedText(v: Pick<ValidationOut, "undetermined_reason">): string {
   switch (v.undetermined_reason) {
     case "NO_FULL_SOLVE":
-      return `전체 재해석 생략(full_solve=${critText(fs)}) — 변위 비교가 없어 판정하지 않음`;
+      return "전체 재해석을 생략해 변위 비교가 없어 판정하지 않음";
     case "ZERO_DISP":
-      return "변형이 없어(U = 0) 상대 변위 오차를 정의할 수 없어 판정하지 않음";
+      return "변형이 없어 상대 변위 오차를 정의할 수 없어 판정하지 않음";
     default:
-      return `판정 불가${v.undetermined_reason ? ` — ${v.undetermined_reason}` : ""}`;
+      return "판정 불가";
   }
 }

@@ -4,16 +4,15 @@ import path from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { dispColor } from "../components/DispOverlay";
-import { cellColor } from "../components/FieldOverlay";
 import { HeightLegend } from "../components/BeadSelectCard";
 import { DoeThumbGrid } from "../components/DoeThumbGrid";
-import { css, cssGradient, mapFor, specialCss } from "../lib/colormap";
+import { css, cssGradient, mapFor } from "../lib/colormap";
 import { selThumbSvg } from "../mock/selectmock";
 import type { DoePreviewOut } from "../api/types";
 
 const src = path.resolve(__dirname, "..");
 const read = (p: string) => readFileSync(path.join(src, p), "utf8");
-const F1C_FILES = ["components/DispOverlay.tsx", "components/FieldOverlay.tsx", "components/BeadSelectCard.tsx", "components/DoeThumbGrid.tsx", "pages/library/common.tsx", "mock/selectmock.ts"];
+const F1C_FILES = ["components/DispOverlay.tsx", "components/BeadSelectCard.tsx", "components/DoeThumbGrid.tsx", "pages/library/common.tsx", "mock/selectmock.ts"];
 
 describe("V-0251-37 F1c 몫 — TS 정적", () => {
   it("F1c 파일에 정점 리터럴·옛 상수 없음", () => {
@@ -27,22 +26,12 @@ describe("V-0251-37 F1c 몫 — TS 정적", () => {
 
 describe("V-0251-41 2D 색", () => {
   const range = { min: 2, max: 10 };
-  it("변위·ε: 최소 = seq t0(파랑), 최대 = seq t1(빨강)", () => {
+  it("변위: 최소 = seq t0(파랑), 최대 = seq t1(빨강)", () => {
     expect(dispColor(2, range)).toBe(css(mapFor("seq"), 0));
     expect(dispColor(10, range)).toBe(css(mapFor("seq"), 1));
-    expect(cellColor("esl", 2, "OK", range)).toBe(css(mapFor("seq"), 0));
-    expect(cellColor("esl", 10, "OK", range)).toBe(css(mapFor("seq"), 1));
     const rgb = (s: string) => s.match(/\d+/g)!.map(Number);
     expect(rgb(css(mapFor("seq"), 0))[2]).toBeGreaterThan(rgb(css(mapFor("seq"), 0))[0]);
     expect(rgb(css(mapFor("seq"), 1))[0]).toBeGreaterThan(rgb(css(mapFor("seq"), 1))[2]);
-  });
-  it("오차 %: −R 파랑 · 0 중립 · +R 빨강, 회색 = null", () => {
-    const e = { min: -5, max: 5 };
-    expect(cellColor("err", -5, "OK", e)).toBe(css(mapFor("div"), 0));
-    expect(cellColor("err", 0, "OK", e)).toBe(css(mapFor("div"), 0.5));
-    expect(cellColor("err", 5, "OK", e)).toBe(css(mapFor("div"), 1));
-    expect(cellColor("err", 1, "NO_REF", e)).toBeNull();
-    expect(specialCss("nan")).toMatch(/^rgb\(/);
   });
 });
 

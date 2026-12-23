@@ -1110,21 +1110,6 @@ details.card > .table-wrap {
 .ovl-box canvas {
   display: block;
 }
-.ovl-box .ovl-top {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-.overlay .mk-hot circle {
-  fill: rgba(255, 255, 255, 0.92);
-  stroke: var(--text);
-  stroke-width: 1.6;
-}
-.overlay .mk-hot text {
-  font-size: 11px;
-  font-weight: 700;
-  fill: var(--text);
-}
 .overlay .mk-max circle,
 .overlay .mk-max path {
   fill: none;
@@ -1141,17 +1126,6 @@ details.card > .table-wrap {
   color: #fff;
   font-size: 0.8rem;
   pointer-events: none;
-}
-.ovl-tip.grey {
-  border-left: 3px solid var(--na);
-}
-.lg.na {
-  background: var(--na);
-}
-.lg.hot {
-  border-radius: 50%;
-  border: 1.5px solid var(--text);
-  background: #fff;
 }
 .lg.max {
   border-radius: 50%;
@@ -1189,13 +1163,6 @@ details.card > .table-wrap {
   stroke: var(--series-esl);
   stroke-width: 1.6;
 }
-.hist-bar {
-  fill: var(--series-rad);
-}
-.hist-bar.zero {
-  fill: #0f9d8a;
-}
-
 /* 대화상자 */
 .modal-backdrop {
   position: fixed;
@@ -1951,34 +1918,12 @@ details.alt-input > .dropzone {
 .inline-actions .small.muted {
   white-space: nowrap;
 }
-/* 변위 카드·변형률 카드 안 소제목 블록 */
-.subblock {
-  display: grid;
-  gap: 0.4rem;
-  min-width: 0;
-}
 .sub-title {
   margin: 0;
   font-size: 0.9rem;
   font-weight: 650;
   color: var(--text-2);
 }
-.disp-grid {
-  align-items: start;
-}
-.card .disp-grid {
-  display: grid;
-}
-@media (max-width: 1500px) {
-  .disp-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* 참고 지표 초과 행(판정 아님): 빨강 대신 옅은 강조 */
-tr.ref-row td {
-  background: var(--wait-weak);
-}
-
 /* 컨투어 레전드: 색 띠 양 끝 입력 칸 + "자동" */
 .lg-range {
   display: inline-flex;
@@ -2083,25 +2028,6 @@ tr.ref-row td {
 }
 .sec-stats {
   color: var(--text-2);
-}
-
-[data-testid="disp-top"] td,
-[data-testid="disp-top"] th {
-  white-space: nowrap;
-}
-/* 상위 노드 표: 좁은 칸(2560 폭의 2열 배치)에서도 마지막 열(지지)까지 보이도록 셀 여백을 줄이고 마지막 열은 내용 폭만 */
-[data-testid="disp-top"] .table {
-  width: 100%;
-  font-size: 0.82rem;
-}
-[data-testid="disp-top"] .table.compact td,
-[data-testid="disp-top"] .table th {
-  padding-left: 0.3rem;
-  padding-right: 0.3rem;
-}
-[data-testid="disp-top"] th:last-child,
-[data-testid="disp-top"] td:last-child {
-  width: 1%;
 }
 
 /* ---------------------------------------------------------------- v0.5.8 상태 칩 + 오른쪽 서랍 (계약 esl_3d_load.md §9) */
@@ -4652,4 +4578,52 @@ details.card.fold > .fold-body {
   padding-top: 0;
   padding-bottom: 0;
   vertical-align: baseline;
+}
+
+/* v0.26.0 ③·④ 간소화(esl_simple_screens.md §3): 대표 지수 줄 · ④ 세로 쌓기 · 단면 조사 2열 */
+.key-index {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 2.5rem;
+  align-items: baseline;
+}
+.key-label {
+  font-weight: 600;
+  color: var(--muted);
+}
+.key-value {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.key-item.bad .key-value {
+  color: var(--bad);
+}
+.key-item.warn .key-value {
+  color: var(--wait);
+}
+.val-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+}
+.val-section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+@media (max-width: 1500px) {
+  .val-section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.val-basis {
+  white-space: nowrap;
+}
+.grid2.esl-top {
+  align-items: stretch;
+}
+/* ③: 뺀 표 자리만큼 3D 칸을 키운다(한 화면) */
+.esl-view .v3d-host {
+  height: clamp(320px, 58vh, 860px);
 }

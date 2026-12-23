@@ -1,13 +1,13 @@
-// ④ 3D 하중 보기·상위 표가 공유하는 상태(manifest · 화살표 단계 · 선택 · 카메라 이동 요청).
-// manifest 가 413/409/503 등으로 실패하면 사유 한 줄 + /forces?top=100 폴백 표(계약 §5).
+// ④ 3D 하중 보기 상태(manifest · 화살표 단계 · 선택 · 카메라 이동 요청).
+// manifest 가 413/409/503 등으로 실패하면 사유 한 줄.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/endpoints";
 import { errorText } from "../api/client";
-import type { ForcesOut, View3dOut } from "../api/types";
+import type { View3dOut } from "../api/types";
 import { nearestEnabledStage, stageEnabled, stageMode, type ArrowMode } from "./arrows";
 import type { V3 } from "./pick";
 import { reconcile, visibleKeys, type Selection } from "./selection";
-import { fallbackAllowed, isLegacySource } from "./sources";
+import { isLegacySource } from "./sources";
 
 export interface LoadView {
   runId: string;
@@ -18,7 +18,6 @@ export interface LoadView {
   manifest: View3dOut | null;
   /** manifest 실패 사유(한국어 한 줄) */
   error: string | null;
-  fallback: ForcesOut | null;
   loading: boolean;
   stage: number;
   setStage: (i: number) => void;
@@ -36,10 +35,8 @@ export interface LoadView {
 export function useLoadView(runId: string | null, enabled: boolean, src?: string | null): LoadView | null {
   const legacy = isLegacySource(src);
   const srcKey = legacy ? null : src ?? null;
-  const allowFallback = fallbackAllowed(src);
   const [manifest, setManifest] = useState<View3dOut | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [fallback, setFallback] = useState<ForcesOut | null>(null);
   const [loading, setLoading] = useState(false);
   const [stage, setStageRaw] = useState(0);
   const [selection, setSelectionRaw] = useState<Selection>(null);
@@ -49,7 +46,6 @@ export function useLoadView(runId: string | null, enabled: boolean, src?: string
   useEffect(() => {
     setManifest(null);
     setError(null);
-    setFallback(null);
     setSelectionRaw(null);
     setStageRaw(0);
     if (!runId || !enabled) return;
@@ -57,29 +53,20 @@ export function useLoadView(runId: string | null, enabled: boolean, src?: string
     setLoading(true);
     api
       .view3d(runId, srcKey ?? undefined)
-      .then(async (m) => {
+      .then((m) => {
         if (!alive) return;
         setManifest(m);
         const s = nearestEnabledStage(m, 0);
         setStageRaw(s < 0 ? 0 : s);
       })
-      .catch(async (e) => {
-        if (!alive) return;
-        setError(errorText(e));
-        // /forces 는 전 노드 ESL 전용 표 — 다른 출처에 붙이면 틀린 표라 legacy 행만(C4)
-        if (!allowFallback) return;
-        try {
-          const f = await api.forces(runId, 100);
-          if (alive) setFallback(f);
-        } catch {
-          /* 폴백도 실패하면 표는 비어 있고 사유만 보인다 */
-        }
+      .catch((e) => {
+        if (alive) setError(errorText(e));
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [runId, enabled, nonce, srcKey, allowFallback]);
+  }, [runId, enabled, nonce, srcKey]);
 
   const mode = useMemo(() => stageMode(stage), [stage]);
   const setStage = useCallback(
@@ -97,7 +84,7 @@ export function useLoadView(runId: string | null, enabled: boolean, src?: string
   const requestFocus = useCallback((p: V3) => setFocusReq((r) => ({ point: p, seq: (r?.seq ?? 0) + 1 })), []);
 
   return useMemo(
-    () => (runId ? { runId, src: srcKey, rangeKey: runId, manifest, error, fallback, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload } : null),
-    [runId, srcKey, manifest, error, fallback, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload],
+    () => (runId ? { runId, src: srcKey, rangeKey: runId, manifest, error, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload } : null),
+    [runId, srcKey, manifest, error, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload],
   );
 }

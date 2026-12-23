@@ -1,4 +1,4 @@
-// P2 UI(계약 esl_p2_library.md §7.3·§11): ⑤ 겹쳐보기·단면선·최대변형률 비교·라이브러리 등록, 라이브러리 목록·분석 생성·상세.
+// P2 UI(계약 esl_p2_library.md §7.3·§11): ④ 단면선·라이브러리 등록, 라이브러리 목록·분석 생성·상세.
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { App } from "../app/App";
@@ -7,8 +7,6 @@ import { REPORT_MISSING } from "../components/ReportLink";
 import { describe, expect, it } from "vitest";
 import { renderApp } from "../test/render";
 import { NO_PERMISSION } from "../app/AppContext";
-import { css, mapFor } from "../lib/colormap";
-import { cellColor, isGrey } from "../components/FieldOverlay";
 import { DEFAULT_FORM, validateForm } from "../pages/library/AnalysisNew";
 import { resolveForm } from "../pages/library/ComparisonNew";
 import { pairEntries, prevVersion, sortVersions } from "../pages/library/common";
@@ -55,37 +53,12 @@ async function expectInlineReport(container: HTMLElement, title: string, url: st
 }
 const STAGE5 = "/p/p-body/c/c-demo/step/4"; // v0.10.0: ④ 검증
 
-describe("⑤ 겹쳐보기 색·회색 규칙", () => {
-  const rng = { min: 0, max: 0.2 };
-  it("rad·esl: HOLD·EXCLUDED·NO_PREV·null 은 회색, LOW 는 색", () => {
-    expect(isGrey("rad", 0.1, "HOLD")).toBe(true);
-    expect(isGrey("esl", 0.1, "NO_PREV")).toBe(true);
-    expect(isGrey("rad", null, "OK")).toBe(true);
-    expect(isGrey("rad", 0.01, "LOW")).toBe(false);
-    expect(cellColor("rad", 0.1, "OK", rng)).toMatch(/^rgb\(/);
-    expect(cellColor("rad", 0.1, "HOLD", rng)).toBeNull();
-  });
-  it("err: OK 외(LOW 포함) 전부 회색, 0% 는 발산 색 중앙(흰)", () => {
-    expect(isGrey("err", 5, "LOW")).toBe(true);
-    expect(cellColor("err", 0, "OK", { min: -20, max: 20 })).toBe(css(mapFor("div"), 0.5));
-    // 범위 밖은 끝 색
-    expect(cellColor("err", 99, "OK", { min: -20, max: 20 })).toBe(css(mapFor("div"), 1));
-    // 공통 범위: 같은 값이면 같은 색
-    expect(cellColor("rad", 0.15, "OK", rng)).toBe(cellColor("esl", 0.15, "OK", rng));
-  });
-});
-
 describe("⑤ 검증 화면 P2", () => {
-  it("최대변형률 비교 수치·분위수·히스토그램·FIELD 사유·보고서 링크, 주 버튼 1개 유지", async () => {
+  it("판정 사유에 변형률 코드 없음·보고서 링크, 주 버튼 1개 유지", async () => {
     const { container } = renderApp(STAGE5);
-    const sc = await screen.findByTestId("strain-compare");
-    expect(within(sc).getByText("최대 ε (Radioss)")).toBeTruthy();
-    expect(within(sc).getByText("참고 기준 ≤ 10%")).toBeTruthy();
-    expect(within(sc).getByText("참고 기준 ≤ 20%")).toBeTruthy();
-    expect(screen.queryByText(/FIELD_MAX_ERR/)).toBeNull(); // 변형률은 판정이 아니다
-    expect(screen.getByRole("table", { name: "오차 분위수" })).toBeTruthy();
-    expect(screen.getByRole("img", { name: "오차 히스토그램" })).toBeTruthy();
-    const rep = screen.getByRole("link", { name: "보고서 보기" });
+    await screen.findByTestId("section-card");
+    expect(screen.queryByText(/FIELD_MAX_ERR/)).toBeNull();
+    const rep = await screen.findByRole("link", { name: "보고서 보기" });
     expect(rep.getAttribute("href")).toBe("/esl/api/cases/c-demo/report");
     expect(rep.getAttribute("target")).toBe("_blank");
     await waitFor(() => expect(primaries(container).length).toBe(1));
@@ -93,42 +66,7 @@ describe("⑤ 검증 화면 P2", () => {
     await waitFor(() => expect(primaries(container)[0].textContent).toBe("라이브러리에 등록"));
   });
 
-  it("겹쳐보기: 레이어 전환·불투명도 슬라이더·회색 수·hotspot 표식", async () => {
-    renderApp(STAGE5);
-    const layer = await screen.findByRole("group", { name: "레이어" });
-    await screen.findByTestId("ovl-box");
-    const btn = (n: string) => within(layer).getByRole("button", { name: n });
-    const slider = screen.getByRole("slider", { name: "ESL 불투명도" }) as HTMLInputElement;
-    const esl = screen.getByTestId("ovl-esl") as HTMLCanvasElement;
-    // 기본: Radioss, ESL 캔버스 숨김
-    expect(btn("Radioss ε").getAttribute("aria-pressed")).toBe("true");
-    expect(esl.style.visibility).toBe("hidden");
-    const greyEps = Number(screen.getByTestId("grey-count").textContent!.replace(/,/g, ""));
-    expect(greyEps).toBeGreaterThan(0);
-    // 슬라이더 40% → 두 레이어 겹침(어느 레이어 버튼도 눌리지 않음)
-    fireEvent.change(slider, { target: { value: "40" } });
-    expect(esl.style.opacity).toBe("0.4");
-    expect(esl.style.visibility).toBe("visible");
-    expect(screen.getByTestId("ovl-op").textContent).toBe("40%");
-    expect(btn("Radioss ε").getAttribute("aria-pressed")).toBe("false");
-    expect(btn("ESL ε").getAttribute("aria-pressed")).toBe("false");
-    // ESL 버튼 → 100%
-    fireEvent.click(btn("ESL ε"));
-    expect(slider.value).toBe("100");
-    expect(esl.style.opacity).toBe("1");
-    // 오차 레이어: 슬라이더 비활성, ESL 캔버스 숨김, 회색 증가(LOW 도 회색), 발산 범례
-    fireEvent.click(btn("오차 %"));
-    expect(slider.disabled).toBe(true);
-    expect(esl.style.visibility).toBe("hidden");
-    const greyErr = Number(screen.getByTestId("grey-count").textContent!.replace(/,/g, ""));
-    expect(greyErr).toBeGreaterThan(greyEps);
-    expect(screen.getByTestId("ovl-legend").textContent).toContain("오차 %");
-    // 표식: hotspot 3개 + 최대변형률 요소
-    expect(screen.getAllByTestId("hotspot-marker")).toHaveLength(3);
-    expect(screen.getByTestId("max-marker")).toBeTruthy();
-  });
-
-  it("단면선(변위 카드 안): 길이/폭 방향 전환, 초기·Radioss·ESL 선, 배율 슬라이더", async () => {
+  it("단면선(단면 조사 카드): 길이/폭 방향 전환, 초기·Radioss·ESL 선, 배율 슬라이더", async () => {
     renderApp(STAGE5);
     const seg = await screen.findByRole("group", { name: "단면 방향" });
     await screen.findByTestId("sec-rad");
@@ -173,7 +111,7 @@ describe("⑤ 검증 화면 P2", () => {
         <App />
       </MemoryRouter>,
     );
-    await screen.findByTestId("strain-compare");
+    await screen.findByTestId("judge-stats");
     const b = (await screen.findByRole("button", { name: "보고서 보기" })) as HTMLButtonElement;
     expect(b.disabled).toBe(true);
     expect(b.parentElement!.getAttribute("title")).toBe(REPORT_MISSING);

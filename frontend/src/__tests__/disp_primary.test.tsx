@@ -41,52 +41,37 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const dispCard = () => screen.getByRole("region", { name: "변위 비교 (전 노드)" });
+const dispCard = () => screen.getByRole("region", { name: "단면 조사" });
 
 describe("V-DP-13 ⑤ 화면 구성", () => {
-  it("PASS: 판정 Stat 4개·배지, 변위 카드 안에 단면 차트, 변형률 카드는 참고(배지만, 경고 문구 없음)", async () => {
+  it("PASS: 판정 카드(배지·대표 지수) + 단면 조사(변위 그림·단면 차트)", async () => {
     renderApp(STAGE5);
-    const judge = await screen.findByTestId("judge-stats");
-    for (const l of ["변위 RMS (상대)", "변위 최대 오차 (상대)", "반력 (상대)", "변위 잡음 바닥"]) expect(within(judge).getByText(l)).toBeTruthy();
-    expect(within(judge).getByText("기준 ≤ 5.00e-2")).toBeTruthy();
-    expect(within(judge).getByText("기준 ≤ 1.00e-3")).toBeTruthy();
+    await screen.findByTestId("judge-stats");
     expect(screen.getByText("PASS")).toBeTruthy();
-    // 단면 차트·히스토그램·상위 노드는 변위 카드 안
     const dc = dispCard();
     expect(await within(dc).findByTestId("section-card")).toBeTruthy();
-    expect(within(dc).getByRole("img", { name: "변위 오차 히스토그램" })).toBeTruthy();
-    expect(within(dc).getByRole("table", { name: "변위 오차 상위 노드" })).toBeTruthy();
     expect(await within(dc).findByTestId("disp-canvas")).toBeTruthy();
     // 축·배율 문구
     expect(within(dc).getByRole("button", { name: "길이 방향 단면" })).toBeTruthy();
     expect(within(dc).getByRole("button", { name: "폭 방향 단면" })).toBeTruthy();
     await waitFor(() => expect(within(dc).getByTestId("sec-scale-label").textContent).toMatch(/변형 확대 배율 ×[\d.]+ \(실제 최대 면외 변위 [\d.]+ mm\)/));
     expect(within(dc).queryByText(/PCA|ξ|η =/)).toBeNull();
-    // 변형률 카드: 참고 초과 배지만
-    const sc = screen.getByRole("region", { name: "변형률 (참고 — 판정 아님)" });
-    expect(within(sc).getByText("참고 초과")).toBeTruthy();
-    expect(within(sc).queryByText(/경고|비율이 높|초과 비율/)).toBeNull();
-    expect(within(sc).queryByTestId("section-card")).toBeNull();
-    expect(within(sc).getByText("기준 초과 요소")).toBeTruthy();
-    expect(within(sc).getByText("소성 영역 요소")).toBeTruthy();
-    expect(within(sc).getByRole("checkbox", { name: /기준 초과 요소/ })).toBeTruthy();
-    expect(within(sc).getByRole("checkbox", { name: /소성 영역/ })).toBeTruthy();
   });
 
-  it("FAIL: 배지·DISP_RMS 사유", async () => {
+  it("FAIL: 배지·사유 문장(코드 없음)", async () => {
     renderWith("FAIL");
     expect(await screen.findByText("FAIL")).toBeTruthy();
-    expect(screen.getByText(/DISP_RMS — 변위 RMS 오차가 기준 초과/)).toBeTruthy();
+    expect(screen.getByTestId("fail-reasons").textContent).toBe("변위 RMS 오차 1.4 % — 기준 1 % 초과");
+    expect(document.body.textContent).not.toContain("DISP_RMS");
   });
 
-  it("UNDETERMINED: '판정 불가' 배지·사유 한 줄·변위 컨투어 없음·변형률 참고는 표시", async () => {
+  it("UNDETERMINED: '판정 불가' 배지·사유 한 줄·변위 컨투어 없음·단면은 Radioss", async () => {
     renderWith("UNDETERMINED");
     expect(await screen.findByText("판정 불가")).toBeTruthy();
-    expect((await screen.findByTestId("undetermined-reason")).textContent).toBe("전체 재해석 생략(full_solve=never) — 변위 비교가 없어 판정하지 않음");
+    expect((await screen.findByTestId("undetermined-reason")).textContent).toBe("전체 재해석을 생략해 변위 비교가 없어 판정하지 않음");
     expect(screen.queryByTestId("disp-canvas")).toBeNull();
-    expect(screen.getAllByText("생략").length).toBe(3);
+    expect(screen.getByTestId("key-mac").textContent).toBe("MAC –");
     expect(screen.getByTestId("disp-note").textContent).toMatch(/변위 비교를 표시할 수 없습니다/);
-    expect(screen.getByRole("region", { name: "변형률 (참고 — 판정 아님)" })).toBeTruthy();
     // 단면은 Radioss·초기만(ESL·Δw 숨김), 최대 변위 오차 추천은 비활성
     await screen.findByTestId("sec-rad");
     expect(screen.queryByTestId("sec-esl")).toBeNull();
@@ -97,12 +82,11 @@ describe("V-DP-13 ⑤ 화면 구성", () => {
     expect((screen.getByRole("option", { name: /hotspot 1위/ }) as HTMLOptionElement).disabled).toBe(false);
   });
 
-  it("LEGACY: '이전 판정 체계' + 당시 verdict, 변위 카드 대신 안내 한 줄", async () => {
+  it("LEGACY: '이전 판정 체계' + 당시 verdict, 변위 그림 대신 안내 한 줄", async () => {
     renderWith("LEGACY_FAIL");
     expect(await screen.findByText("이전 판정 체계")).toBeTruthy();
     expect(screen.getByText("당시 FAIL")).toBeTruthy();
     expect((await screen.findByTestId("disp-note")).textContent).toBe("이전 판정 체계 결과 — 다시 검증하면 변위 분석이 나옵니다");
-    expect(screen.queryByText("참고 초과")).toBeNull();
     expect(statusOf({ status: undefined, scheme: null, verdict: "PASS" })).toBe("LEGACY");
   });
 
@@ -153,27 +137,6 @@ describe("V-DP-18~20 ColorLegend", () => {
     await waitFor(() => expect(Number(cv.dataset.rangeMax)).toBe(auto));
     expect(window.localStorage.getItem(key)).toBeNull();
     expect(autoBtn.disabled).toBe(true);
-  });
-
-  it("겹쳐보기: 오차 레이어는 ±R 한 칸, rad·esl 은 최소·최대 두 칸(최소 ≥ 최대 거부)", async () => {
-    renderApp(STAGE5);
-    await screen.findByTestId("ovl-box");
-    const box = within(screen.getByTestId("ovl-legend"));
-    const mn = box.getByRole("spinbutton", { name: "범위 최소" }) as HTMLInputElement;
-    const mxi = box.getByRole("spinbutton", { name: "범위 최대" }) as HTMLInputElement;
-    const cv = screen.getByLabelText("Radioss 컨투어") as HTMLCanvasElement;
-    fireEvent.change(mxi, { target: { value: "0.1" } });
-    await waitFor(() => expect(Number(cv.dataset.rangeMax)).toBe(0.1));
-    fireEvent.change(mn, { target: { value: "0.5" } }); // 최소 > 최대 → 거부
-    expect(Number(cv.dataset.rangeMin)).not.toBe(0.5);
-    expect(mn.getAttribute("aria-invalid")).toBe("true");
-    fireEvent.click(within(screen.getByRole("group", { name: "레이어" })).getByRole("button", { name: "오차 %" }));
-    const r = box.getByRole("spinbutton", { name: "범위 ±R" }) as HTMLInputElement;
-    fireEvent.change(r, { target: { value: "30" } });
-    await waitFor(() => expect(Number(screen.getByLabelText("오차 컨투어").getAttribute("data-range-max"))).toBe(30));
-    expect(Number(screen.getByLabelText("오차 컨투어").getAttribute("data-range-min"))).toBe(-30);
-    expect(window.localStorage.getItem(legendKey("val-1", "field", "err"))).toBe(JSON.stringify({ min: -30, max: 30 }));
-    expect(JSON.parse(window.localStorage.getItem(legendKey("val-1", "field", "eps"))!).max).toBe(0.1);
   });
 
   it("V-DP-19: 범위 밖 점이 있으면 ▲ + 개수 툴팁, 없으면 미표시", async () => {
@@ -262,18 +225,18 @@ describe("V-DP-24~26 단면선 개선", () => {
     await waitFor(() => expect(screen.getByTestId("sec-xlabel").textContent).toBe("판 폭 방향 (mm)"));
   });
 
-  it("V-DP-25: 두 지도에 단면선·띠가 있고 위치 변경 시 이동", async () => {
+  it("V-DP-25: 변위 그림에 단면선·띠가 있고 위치 변경 시 이동", async () => {
     renderApp(STAGE5);
     await screen.findByTestId("sec-rad");
-    await screen.findByTestId("ovl-box");
+    await screen.findByTestId("disp-box");
     const marks = await screen.findAllByTestId("sec-marks");
-    expect(marks).toHaveLength(2);
-    expect(screen.getAllByTestId("sec-band")).toHaveLength(2);
+    expect(marks).toHaveLength(1);
+    expect(screen.getAllByTestId("sec-band")).toHaveLength(1);
     const y0 = screen.getAllByTestId("sec-line")[0].getAttribute("y1");
     fireEvent.change(screen.getByRole("slider", { name: "단면 위치" }), { target: { value: "0.9" } });
     await waitFor(() => expect(screen.getAllByTestId("sec-line")[0].getAttribute("y1")).not.toBe(y0));
-    expect(screen.getAllByTestId("sec-marks")[1].getAttribute("data-at")).toBe("0.90");
-    expect(screen.getAllByTestId("sec-suggest-marker").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByTestId("sec-marks")[0].getAttribute("data-at")).toBe("0.90");
+    expect(screen.getAllByTestId("sec-suggest-marker").length).toBeGreaterThanOrEqual(1);
   });
 
   it("V-DP-26: Δw 곡선·보조 축 없음(v0.5.9)·수치 줄, 배율 라벨·툴팁, '실제 크기(×1)' 토글", async () => {
@@ -281,7 +244,7 @@ describe("V-DP-24~26 단면선 개선", () => {
     await screen.findByTestId("sec-esl");
     expect(screen.queryByTestId("sec-dw")).toBeNull();
     expect(screen.queryByTestId("sec-dw-axis")).toBeNull();
-    expect(screen.getByTestId("sec-stats").textContent).toMatch(/Δw 최대 .* mm \(U 대비 .*\) · RMS .* mm \(U 대비 .*\) · 요소 \d+개/);
+    expect(screen.getByTestId("sec-stats").textContent).toMatch(/^Δw 최대 \S+ mm$/);
     const label = screen.getByTestId("sec-scale-label");
     expect(label.closest("label")!.getAttribute("title")).toBe("배율은 화면 표시용이며 값·판정에 영향 없음");
     const k0 = screen.getByTestId("sec-k").textContent;

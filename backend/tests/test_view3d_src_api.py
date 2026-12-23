@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 from esl_test_support import API
 from test_view3d_api import R, Seed, code, mk, world  # noqa: F401  (픽스처 재사용)
 
@@ -249,13 +250,13 @@ def test_sources_variants_and_no_writes(mk, world, engine, variant):  # noqa: F8
     before = _tree(s.dir)
     d = _rows(mk(), s)
     rows = {x["key"]: x for x in d["rows"]}
-    assert d["default"] == "full" and _tree(s.dir) == before                          # 파일 안 씀
+    assert d["default"] == "jig_spring" and _tree(s.dir) == before                          # 파일 안 씀
     for k in ("jig", "jig_disp", "jig_spring"):                                       # v0.24.4: 지그 ESL 없는 Case
         assert rows[k]["available"] is False and rows[k]["code"] == "JIG_NOT_RUN", k
     assert rows["full"]["available"] is True and rows["full"]["rigid"] == "linear"
     assert rows["full"]["resp"] is (variant == "with_val")
     if variant != "with_val":
-        assert rows["full"]["resp_code"] == "V3D_RESP_NEED_VAL" and "⑤ 검증" in rows["full"]["resp_reason"]
+        assert rows["full"]["resp_code"] == "V3D_RESP_NEED_VAL" and rows["full"]["resp_reason"] == "④ 검증을 실행하면 표시됩니다"
     exp = {"old": {"bforce": (False, "V3D_SRC_NOT_RUN", False), "fint": (False, "V3D_SRC_NOT_RUN", False)},
            "bforce_only": {"bforce": (True, None, True), "fint": (False, "FINT_NO_DATA", False)},
            "fint_only": {"bforce": (False, "BF_DISABLED", False), "fint": (True, None, False)},
@@ -409,7 +410,10 @@ def test_case_src_default_setting_validated(tmp_path):
     from esl_platform.core.config import load_config_dict
 
     lc = load_config_dict(make_settings_dict(tmp_path), environ={})
-    assert lc.ok and lc.settings.view3d.case_src_default == "full"
+    assert lc.ok and lc.settings.view3d.case_src_default == "jig_spring"
+    for p in ("esl_platform.example.yaml", "esl_platform.prod.example.yaml"):            # 예시 yaml = 같은 기본값
+        y = yaml.safe_load((Path(__file__).resolve().parents[2] / "config" / p).read_text(encoding="utf-8"))
+        assert y["view3d"]["case_src_default"] == "jig_spring", p
     for v, ok in (("bforce", True), ("fint", True), ("jig", True), ("jig_spring", True), ("xyz", False)):
         assert load_config_dict(make_settings_dict(tmp_path, view3d={"case_src_default": v}), environ={}).ok is ok, v
 

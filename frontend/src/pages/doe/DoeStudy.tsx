@@ -621,7 +621,7 @@ function useDoeView(studyId: string, did: string | null, scene: { src: string; e
   const requestFocus = useCallback((p: V3) => setFocusReq((r) => ({ point: p, seq: (r?.seq ?? 0) + 1 })), []);
   const runId = did ? `doe:${studyId}:${did}${scene ? `:${scene.src}:${scene.entry}` : ""}` : null;
   return useMemo(
-    () => (runId ? { runId, src: null, rangeKey: runId, manifest, error, fallback: null, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload } : null),
+    () => (runId ? { runId, src: null, rangeKey: runId, manifest, error, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload } : null),
     [runId, manifest, error, loading, stage, setStage, mode, selection, setSelection, focusReq, requestFocus, reload],
   );
 }

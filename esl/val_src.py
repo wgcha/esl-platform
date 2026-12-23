@@ -22,8 +22,8 @@ from .view3d_src import reason_text as _v3d_reason_text
 
 SCHEMA_SOURCES = "esl/val_sources/1"          # 05_val/sources.json
 SOURCES_JSON = "sources.json"
-COLUMNS = ("key", "legacy", "load", "required", "load_frame", "balance", "support", "reaction_role", "reaction_tol_key", "reaction_warn_key", "target",
-           "rigid", "resp", "fallback", "noise_force", "summary", "doc", "limits", "dir", "na", "note")
+COLUMNS = ("key", "legacy", "load", "required", "load_frame", "balance", "support", "reaction_role", "reaction_tol_key", "reaction_warn_key", "judge",
+           "target", "rigid", "resp", "fallback", "noise_force", "summary", "doc", "limits", "dir", "na", "note")
 LOCS = ("esl",)
 # bc321 = 03_bc/support.json 3-2-1, jig = 출처 load 파일(04_esl/<src>.npz)의 bc 배열(지그 세 방식 공통 — tie 구속·스프링 +
 # 3-2-1 면내, esl_jig_case.md §5.5). 분해 묶음 = (support, 구속 패턴 sha — jig_bc.pattern_sha)(§3.9)
@@ -34,6 +34,9 @@ RESPS = ("solve",)                            # 응답 = 검증 단계 풀이(D-
 FALLBACKS = ("u_rel_condensed",)              # 전체 풀이를 못 할 때 변형률 참고 변위(None = 생략)
 STATUSES = ("done", "unavailable", "failed", "disabled", "na")
 FILE_COLS = ("load", "target")
+# 계획 열 judge = 판정 묶음(행 선언은 val_metrics.JUDGE_SETS 한 곳, v0.26.0 esl_simple_screens.md §6): full = 변위 4지표 + MAC,
+# index = MAC + |최대 변위 오차|. 값 = 그 묶음의 sources.json 행 metrics 에 ROW_METRICS 다음으로 더하는 지표.
+JUDGE_METRICS: dict[str, tuple[str, ...]] = {"full": (), "index": ("umax_err",)}
 
 # 반력 허용치 설정 키(계획 열 reaction_tol_key): None = 공통 기준 validation.reaction_rel_max, 문자열 = 그 설정 키(출처 키 → 허용치
 # 사전, 사전에 없는 출처는 공통 기준). 값은 esl/config.py VALIDATION_SOURCES_DEFAULTS["reaction_tol"].
@@ -47,33 +50,33 @@ WARN_CODE = "REACTION_ABOVE_WARN"
 VAL_PLAN: tuple[dict[str, Any], ...] = (
     # v0.24.4 지그 3방식(esl_jig_case.md §5.5): 응답 = 행 load 파일 bc 배열로 재풀이, 반력 = 지지력(정보), 한계 = jig.json limits
     {"key": "jig", "legacy": False, "load": ("esl", "jig.npz", "f"), "required": False, "load_frame": "ref_basis",
-     "balance": "jig", "support": "jig", "reaction_role": "info", "reaction_tol_key": None, "reaction_warn_key": None,
+     "balance": "jig", "support": "jig", "reaction_role": "info", "reaction_tol_key": None, "reaction_warn_key": None, "judge": "full",
      "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear", "resp": "solve", "fallback": None, "noise_force": False,
      "summary": "jig", "doc": ("esl", "jig.json"), "limits": ("limits",), "dir": "jig", "na": "JIG_NOT_RUN",
      "note": "VAL_NOTE_RECON"},
     {"key": "jig_disp", "legacy": False, "load": ("esl", "jig_disp.npz", "f"), "required": False,
      "load_frame": "ref_basis", "balance": "jig_disp", "support": "jig", "reaction_role": "info",
-     "reaction_tol_key": None, "reaction_warn_key": None, "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear",
+     "reaction_tol_key": None, "reaction_warn_key": None, "judge": "index", "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear",
      "resp": "solve", "fallback": None, "noise_force": False, "summary": "jig_disp", "doc": ("esl", "jig_disp.json"),
      "limits": ("limits",), "dir": "jig_disp", "na": "JIG_NOT_RUN", "note": "VAL_NOTE_RECON"},
     {"key": "jig_spring", "legacy": False, "load": ("esl", "jig_spring.npz", "f"), "required": False,
      "load_frame": "ref_basis", "balance": "jig_spring", "support": "jig", "reaction_role": "info",
-     "reaction_tol_key": None, "reaction_warn_key": None, "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear",
+     "reaction_tol_key": None, "reaction_warn_key": None, "judge": "index", "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear",
      "resp": "solve", "fallback": None, "noise_force": False, "summary": "jig_spring", "doc": ("esl", "jig_spring.json"),
      "limits": ("limits",), "dir": "jig_spring", "na": "JIG_NOT_RUN", "note": "VAL_NOTE_RECON"},
     {"key": "full", "legacy": True, "load": ("esl", "f_eq.npz", "f"), "required": True, "load_frame": "ref_k0",
-     "balance": "self", "support": "bc321", "reaction_role": "judge", "reaction_tol_key": None, "reaction_warn_key": None, "target": ("esl", "u_rel.npz", "u_rel"),
+     "balance": "self", "support": "bc321", "reaction_role": "judge", "reaction_tol_key": None, "reaction_warn_key": None, "judge": "full", "target": ("esl", "u_rel.npz", "u_rel"),
      "rigid": "linear", "resp": "solve", "fallback": "u_rel_condensed", "noise_force": True, "summary": None,
      "doc": None, "limits": None, "dir": "", "na": "PREREQUISITE_MISSING", "note": "VAL_NOTE_CONSISTENCY"},
     {"key": "bforce", "legacy": False, "load": ("esl", "bforce.npz", "f"), "required": False, "load_frame": "ref_rot",
-     "balance": ("balance",), "support": "bc321", "reaction_role": "judge", "reaction_tol_key": TOL_KEY, "reaction_warn_key": WARN_KEY,
+     "balance": ("balance",), "support": "bc321", "reaction_role": "judge", "reaction_tol_key": TOL_KEY, "reaction_warn_key": WARN_KEY, "judge": "full",
      "target": ("esl", "u_rel.npz", "u_rel"),
      "rigid": "linear", "resp": "solve", "fallback": None, "noise_force": False, "summary": "bforce",
      "doc": ("esl", "bforce.json"), "limits": ("limits",), "dir": "bforce", "na": "V3D_SRC_NOT_RUN",
      "note": "VAL_NOTE_RECON"},
     {"key": "fint", "legacy": False, "load": ("esl", "fint.npz", "f"), "required": False, "load_frame": "ref_rot",
      "balance": ("fint", "balance_applied"), "support": "bc321", "reaction_role": "judge",
-     "reaction_tol_key": TOL_KEY, "reaction_warn_key": WARN_KEY, "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear", "resp": "solve", "fallback": None,
+     "reaction_tol_key": TOL_KEY, "reaction_warn_key": WARN_KEY, "judge": "full", "target": ("esl", "u_rel.npz", "u_rel"), "rigid": "linear", "resp": "solve", "fallback": None,
      "noise_force": False, "summary": "fint", "doc": ("esl", "fint.json"), "limits": ("limits",), "dir": "fint",
      "na": "V3D_SRC_NOT_RUN", "note": "VAL_NOTE_RECON"},
 )
@@ -147,6 +150,8 @@ def check_plan(plan=VAL_PLAN) -> None:
         for c in ("reaction_tol_key", "reaction_warn_key"):
             if r[c] is not None and not (isinstance(r[c], str) and r[c]):
                 raise EslError("CONFIG_INVALID", f"검증 출처 계획 {r['key']}.{c} 형식 오류: {r[c]!r}")
+        if r["judge"] not in JUDGE_METRICS:
+            raise EslError("CONFIG_INVALID", f"검증 출처 계획 {r['key']}.judge = {r['judge']!r} ∉ {tuple(JUDGE_METRICS)}")
         if r["load"] is not None:
             if r["support"] not in SUPPORTS:
                 raise EslError("CONFIG_INVALID", f"검증 출처 계획 {r['key']}.support = {r['support']!r} ∉ {SUPPORTS}")
@@ -346,7 +351,7 @@ def done_row(row: dict[str, Any], doc_val: dict[str, Any], diag: dict[str, Any] 
             "fail_reasons": list(doc_val.get("fail_reasons") or []),
             "cond_reasons": list(doc_val.get("cond_reasons") or []),
             "undetermined_reason": doc_val.get("undetermined_reason"),
-            "metrics": {k: vals.get(k) for k in ROW_METRICS}, "reaction_role": row["reaction_role"],
+            "metrics": {k: vals.get(k) for k in (*ROW_METRICS, *JUDGE_METRICS[row["judge"]])}, "reaction_role": row["reaction_role"],
             "reaction_tol": tol, "reaction_tol_key": row["reaction_tol_key"], "reaction_warn": warn,
             "reaction_warned": warned,
             "cond": cond_of(row, diag), "cond_text": cond_text(row, diag), "note": note_text(row),

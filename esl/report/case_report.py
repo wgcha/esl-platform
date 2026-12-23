@@ -420,6 +420,7 @@ def _sec_val_sources(c: _Case) -> str:
         return ""
     by_key = {r.get("key"): r for r in sj["rows"] if isinstance(r, dict)}
     rows = []
+    notes: dict[str, list[str]] = {}                    # 대표 지수 판정 설명 → 출처 이름들(새 기준으로 판정한 행만)
     for pr in _vs.VAL_PLAN:
         if pr["load"] is None:
             continue
@@ -436,6 +437,11 @@ def _sec_val_sources(c: _Case) -> str:
                 cell += f' <span class="small muted">조건부 {H.esc(", ".join(r["cond_reasons"]))}</span>'
             if r.get("undetermined_reason"):
                 cell += f' <span class="small muted">{H.esc(r["undetermined_reason"])}</span>'
+            if "umax_err" in m:
+                cell += f' <span class="small muted">최대 변위 오차 {H.esc(_umax_text(m["umax_err"]))}</span>'
+                nt = _index_note(c.optional_json(f"{D_VAL}/{pr['dir']}", "validation.json"))
+                if nt:
+                    notes.setdefault(nt, []).append(_vs.LABEL.get(pr["key"], pr["key"]))
             why = r.get("cond_text") or ""
         else:
             sx = str(r.get("status") or "")
@@ -454,10 +460,34 @@ def _sec_val_sources(c: _Case) -> str:
                      lim or "—", why))
     cap = ('<p class="small muted">같은 정의(목표 u_rel·양쪽 선형 강체 제거·Σ‖R‖/Σ‖F‖)·같은 기준값으로 출처마다 검증한 결과. '
            "반력 허용치는 출처마다 설정(validation.sources.reaction_tol)으로 정하며 표의 괄호 값이 판정에 쓴 값이다. 라이브러리 등록·내보내기 기준은 전 노드 ESL 판정이다. 한계가 '비교용 아님'인 출처는 판정을 바꾸지 않고 표시만 한다."
-           + VAL_SRC_TIERS_NOTE + "</p>")
+           + VAL_SRC_TIERS_NOTE + "</p>"
+           + "".join(f'<p class="small muted">{H.esc("·".join(names))}: {H.esc(t)}</p>' for t, names in notes.items()))
     return ("<!--val-src--><h3>출처별 판정</h3>" + cap
             + H.table(["출처", "판정", "변위 RMS/U", "변위 최대/U", "MAC(검증)", "반력 Σ‖R‖/Σ‖F‖", "한계", "조건·사유"], rows,
                       num=(2, 3, 4, 5), raw=(1, 5)) + "<!--/val-src-->")
+
+
+def _umax_text(v) -> str:
+    """최대 변위 오차 표시(부호 항상, %). 값 없음 = "—"."""
+    return "—" if v is None else f"{100.0 * float(v):+.2f} %".replace("-", "−")
+
+
+def _index_note(doc: dict | None) -> str | None:
+    """대표 지수 판정(esl_simple_screens.md §6) 설명 — 출처 validation.json 의 criteria 에 umax_err_max 가 있을 때만(옛 결과 =
+    None). 지표·기준은 그 문서의 judge 행에서 읽는다."""
+    if not isinstance(doc, dict) or "umax_err_max" not in (doc.get("criteria") or {}):
+        return None
+    parts = []
+    for m in doc.get("metrics") or []:
+        if m.get("role") != "judge":
+            continue
+        if m.get("abs"):                                # 최대 변위 오차 = % 로
+            c, cc = (None if m.get(k) is None else 100.0 * m[k] for k in ("criterion", "criterion_cond"))
+            parts.append(f"|최대 변위 오차| (%, {_vm.criterion_text(c, cc, m['sense'], fmt='.4g')})")
+        else:
+            parts.append(f"MAC(검증) ({_vm.criterion_text(m.get('criterion'), m.get('criterion_cond'), m['sense'], fmt='.4g')})")
+    return ("판정 = " + " + ".join(parts) + ". 변위 RMS·변위 최대·반력·잡음은 값만 보이고 판정에 쓰지 않는다"
+            "(위 '같은 기준값' 설명의 예외).")
 
 
 VAL_SRC_TIERS_NOTE = (" v0.24.5 이후 검증은 MAC(검증)(변형 형상 일치)도 판정에 넣고 단계(PASS·조건부 PASS·FAIL)로 판정한다 — "

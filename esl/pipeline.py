@@ -2385,7 +2385,7 @@ def _write_val_files(ctx: Context, d: str, ev: dict, nid) -> None:
 
 # echo 지표 이름(판정 행 metric → 표시) — 기준 문구는 문서 행(criterion·criterion_cond·sense)에서(§1.5)
 _ECHO_LABEL = {"disp_rms_rel": "변위 RMS", "disp_max_rel": "변위 최대", "mac": "MAC(검증)", "reaction_rel": "반력 Σ|R|/Σ|F|",
-               "disp_noise_rel": "변위 잡음 δ/U"}
+               "disp_noise_rel": "변위 잡음 δ/U", "umax_err": "최대 변위 오차"}
 
 
 def _fmt_mac(v) -> str:
@@ -2393,14 +2393,15 @@ def _fmt_mac(v) -> str:
 
 
 def _judge_echo(metrics: list[dict], noise_source) -> str:
-    """legacy echo 의 판정 지표 구간: "<이름>=<값> (<기준 문구>)" — judge 행 순서, 잡음 행은 잡음 출처를 덧붙임."""
+    """판정 지표 echo 구간(legacy·대표 지수 판정 출처): "<이름>=<값> (<기준 문구>)" — judge 행 순서, 잡음 행은 잡음 출처를 덧붙임."""
     parts = []
     for m in metrics:
         if m["role"] != "judge":
             continue
         v = m["value"]
         val = _fmt_mac(v) if m["metric"] == "mac" else ("skipped" if v is None else f"{v:.2e}")
-        ct = _vm.criterion_text(m["criterion"], m.get("criterion_cond"), m.get("sense", "max"))
+        ct = ("|값| " if m.get("abs") else "") + _vm.criterion_text(m["criterion"], m.get("criterion_cond"),
+                                                                   m.get("sense", "max"))
         tail = f", {noise_source}" if m["metric"] == "disp_noise_rel" else ""
         parts.append(f"{_ECHO_LABEL.get(m['metric'], m['metric'])}={val} ({ct}{tail})")
     return ", ".join(parts)
@@ -2493,6 +2494,7 @@ def stage_validate(ctx: Context) -> dict:
     disp_noise_rel = (delta_noise / umax) if (delta_noise is not None and umax > 0) else None
 
     tcfg = _config.validation_tier_settings(ctx.cfg)       # v0.24.5 판정 단계 기준(실제 적용값 — 선택 키, 없으면 기본 규칙)
+    index_crit = {**tcfg, **_config.validation_index_settings(ctx.cfg)}      # 대표 지수 판정 기준(출처 criteria 에만 — §6)
     crit = {"disp_rms_rel_max": vcfg["disp_rms_rel_max"], "disp_rms_rel_cond_max": tcfg["disp_rms_rel_cond_max"],
             "disp_max_rel_max": vcfg["disp_max_rel_max"], "mac_min": tcfg["mac_min"], "mac_cond_min": tcfg["mac_cond_min"],
             "reaction_rel_max": vcfg["reaction_rel_max"], "disp_noise_rel_max": vcfg["disp_noise_rel_max"],
@@ -2523,7 +2525,8 @@ def stage_validate(ctx: Context) -> dict:
     t0 = _time.perf_counter()
     ev = _vm.evaluate(common, F=F, u_val6=u_val if solved else None, R=Rr,
                       eps_val=None if eps_sol is None else _solver_eq(eps_sol, layers),
-                      reaction_role=legacy["reaction_role"], noise_force=legacy["noise_force"], created_at=_utcnow())
+                      reaction_role=legacy["reaction_role"], noise_force=legacy["noise_force"], created_at=_utcnow(),
+                      judge=legacy["judge"])
     val, metrics = ev["doc"], ev["doc"]["metrics"]
     verdict, fail_reasons, cond_reasons = val["verdict"], val["fail_reasons"], val["cond_reasons"]
     hots, excluded, sref, fsum = ev["hots"], ev["excluded"], ev["sref"], ev["fsum"]
@@ -2575,11 +2578,13 @@ def stage_validate(ctx: Context) -> dict:
                     tol = crit["reaction_rel_max"]
                 warn = _config.source_reaction_tol(ctx.cfg, row["reaction_warn_key"], row["key"])
                 crit_s = {**crit, "reaction_rel_max": tol, **({} if warn is None else {"reaction_warn_rel": warn})}
+                # 공통 기준에 없는 판정 묶음 기준만 더함(full = 없음 → 문서 불변)
+                crit_s.update({k: index_crit[k] for k in _vm.criteria_keys(row["judge"]) if k not in crit_s})
                 cs = {**common, "crit": crit_s, **({} if e.get("show") is None else {"spc": e["show"]})}
                 evs = _vm.evaluate(cs, F=e["F"], u_val6=e["u6"], R=e["R"], eps_val=eps_s,
                                    reaction_role=row["reaction_role"], noise_force=row["noise_force"],
                                    created_at=_utcnow(), criteria={**crit_s, "reaction_role": row["reaction_role"]},
-                                   src=_vs.src_block(row, e["doc"], sum_abs))
+                                   src=_vs.src_block(row, e["doc"], sum_abs), judge=row["judge"])
                 _src_tmp_cleanup(ctx, tmp)
                 os.makedirs(tmp)
                 _write_val_files(ctx, tmp, evs, nid)
@@ -2594,9 +2599,14 @@ def stage_validate(ctx: Context) -> dict:
             vs = e["ev"]["values"]
             rtxt = (f"허용치 {r['reaction_tol']:g}" if r["reaction_warn"] is None
                     else _vm.criterion_text(r["reaction_warn"], r["reaction_tol"]))
-            ctx.echo(f"[validate] {row['key']}: 변위 RMS={fmt_v(vs['disp_rms_rel'])}, 변위 최대={fmt_v(vs['disp_max_rel'])}, "
-                     f"MAC(검증)={_fmt_mac(vs['mac'])}, "
-                     f"반력 Σ|R|/Σ|F|={fmt_v(vs['reaction_rel'])}({row['reaction_role']}, {rtxt}) → {_vm.verdict_text(r['verdict'])}"
+            if _vs.JUDGE_METRICS[row["judge"]]:                 # 대표 지수 판정: 판정 행 + 기준, 나머지는 값만
+                body = (f"{_judge_echo(e['ev']['doc']['metrics'], noise_source)}, 참고 변위 RMS={fmt_v(vs['disp_rms_rel'])}, "
+                        f"변위 최대={fmt_v(vs['disp_max_rel'])}, 반력 Σ|R|/Σ|F|={fmt_v(vs['reaction_rel'])}")
+            else:
+                body = (f"변위 RMS={fmt_v(vs['disp_rms_rel'])}, 변위 최대={fmt_v(vs['disp_max_rel'])}, "
+                        f"MAC(검증)={_fmt_mac(vs['mac'])}, "
+                        f"반력 Σ|R|/Σ|F|={fmt_v(vs['reaction_rel'])}({row['reaction_role']}, {rtxt})")
+            ctx.echo(f"[validate] {row['key']}: {body} → {_vm.verdict_text(r['verdict'])}"
                      + _reasons_echo(r["verdict"], r["fail_reasons"], r["cond_reasons"])
                      + (f" ({r['undetermined_reason']})" if r["undetermined_reason"] else "")
                      + (f" · 한계 {r['limits']}" if r["limits"] else ""))
@@ -2608,7 +2618,8 @@ def stage_validate(ctx: Context) -> dict:
                             "cond_reasons": r["cond_reasons"],
                             "undetermined_reason": r["undetermined_reason"], "code": r["code"],
                             **{k: (r["metrics"] or {}).get(k) for k in ("disp_rms_rel", "disp_max_rel", "reaction_rel",
-                                                                        "mac")}}
+                                                                        "mac", *(_vs.JUDGE_METRICS[row["judge"]]
+                                                                                 if r["status"] == "done" else ()))}}
     leg_row = _vs.done_row(legacy, val, None)
     rows_all = [leg_row if row["legacy"] else next(x for x in rows_out if x["key"] == row["key"])
                 for row in _vs.VAL_PLAN]

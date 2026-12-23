@@ -173,15 +173,14 @@ describe("V-0246-VW-2·3 층 켜기/끄기 · 단축키", () => {
     expect((screen.getByTestId("v3d-layer-load") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("하중 끔 + 표 행 선택 → 화살표 강조 없이 노드 표식, 바닥 문구 ' · 화살표 숨김'", async () => {
+  it("하중 끔 + 화살표 선택 → 화살표 강조 없이 노드 표식, 바닥 문구 ' · 화살표 숨김'", async () => {
     renderApp(url("c-demo", 4));
     await ready();
     const note = screen.getByTestId("v3d-note");
     expect(note.textContent).not.toContain("화살표 숨김");
     fireEvent.click(screen.getByTestId("v3d-layer-load"));
     expect(note.textContent).toMatch(/ · 화살표 숨김$/);
-    const row = screen.getAllByRole("row").find((r) => r.getAttribute("data-key") === "3")!;
-    fireEvent.click(row);
+    act(() => scene().emit({ type: "arrow", index: 2 }));
     await waitFor(() => {
       const s = last("select")!;
       expect(s[0]).toBeNull();
@@ -516,7 +515,7 @@ describe("V-0246-VW-10 ③ 수동 범위 유지", () => {
     await waitFor(() => expect(tab("bforce").getAttribute("aria-selected")).toBe("true"));
     await ready();
     fireEvent.click(screen.getByTestId("v3d-mode").querySelector("[data-mode=fit]")!);
-    await waitFor(() => expect(screen.getByTestId("v3d-recon-line").textContent).toContain("재현 MAC"));
+    await waitFor(() => expect(screen.getByTestId("v3d-legend").textContent).toContain("응답 변위"));
     fireEvent.change(within(screen.getByTestId("v3d-legend")).getByLabelText("범위 최대"), { target: { value: "0.2" } });
     await waitFor(() => expect(rangeMax()).toBeCloseTo(0.2, 6));
     // 출처 탭 전환 시 보기는 하중으로 초기화되지만 수동 범위는 그대로 — 목표 보기에서 다시 확인

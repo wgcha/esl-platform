@@ -36,7 +36,7 @@ export function geometry(f: PtsLike, W: number): Geo {
   if (!Number.isFinite(amin)) (amin = 0), (amax = 1), (bmin = 0), (bmax = 1);
   const dx = amax - amin || 1;
   const dy = bmax - bmin || 1;
-  const H = Math.round(Math.max(240, Math.min(560, typeof window !== "undefined" && window.innerHeight > 0 ? Math.max(300, window.innerHeight * 0.36) : 560, ((W - 2 * PAD) * dy) / dx + 2 * PAD)));
+  const H = Math.round(Math.max(240, Math.min(720, typeof window !== "undefined" && window.innerHeight > 0 ? Math.max(300, window.innerHeight * 0.45) : 560, ((W - 2 * PAD) * dy) / dx + 2 * PAD)));
   const s = Math.min((W - 2 * PAD) / dx, (H - 2 * PAD) / dy);
   const ox = (W - s * dx) / 2;
   const oy = (H - s * dy) / 2;

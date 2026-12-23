@@ -111,6 +111,7 @@ logging:
   mask_patterns: ['(?i)(password|passwd|token|secret)\s*[=:]\s*\S+']
 core:                                 # 코어 설정: config_path(이 파일 기준 상대경로) 또는 settings
   config_path: esl.yaml               # = config/esl.example.yaml 복사본 — 판정 기준(validation·compare)은 사내 확인 후 교체
+                                      # (선택, v0.26.0) 지그 변위·지그 스프링 판정의 |최대 변위 오차| 기준 = 그 파일의 validation.umax_err_max(0.10)·umax_err_cond_max(0.20)
 report:
   auto: true                          # VALIDATE 성공 시 Case 보고서(CASE_REPORT) 자동 → <case>\07_report\report.html
 view3d:                               # ④ ESL 3D 하중 보기 파생 캐시(계약 esl_3d_load.md §10) — 섹션이 없어도 아래 기본값
@@ -123,7 +124,7 @@ view3d:                               # ④ ESL 3D 하중 보기 파생 캐시(�
   cluster_k_max: 5
   kmeans_max_iter: 50
   build_wait_s: 60                    # 생성 대기 초과 시 503 VIEW3D_BUSY
-  case_src_default: full              # v0.24.1 Case ③ 3D 기본 출처 탭(jig·full·bforce·fint 중 Case 하중 보기가 있는 것 — esl_view3d_sources.md §7)
+  case_src_default: jig_spring        # ③ 3D·④ 검증 공통 기본 출처(jig·jig_disp·jig_spring·full·bforce·fint — esl_simple_screens.md §2). 그 결과가 없으면 full
 library:                              # 라이브러리·종합분석·덱(esl.library.settings): config_path 또는 settings
   config_path: library.yaml           # library.yaml 의 library.ista6 = ista6.yaml(같은 폴더). 블록을 지우면 라이브러리 쓰기 API 503
 opt_run:                              # v0.7.0 비드 최적화 서버 실행(계약 esl_opt_run.md §11). 섹션이 없으면 enabled: false

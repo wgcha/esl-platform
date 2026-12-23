@@ -69,7 +69,7 @@ describe("v0.24.3 실제 백엔드 응답 ↔ 프런트(④ 검증 출처별)", 
       expect(v.disp).toBeNull();
       expect(v.field).toBeNull();                                         // 화면: 변위·겹쳐보기 카드 비활성(안내 문구)
       expect(v.hotspots).toEqual([]);
-      expect(undeterminedText(v)).toContain("전체 재해석 생략(full_solve=never)");
+      expect(undeterminedText(v)).toContain("전체 재해석을 생략해");
       expect((X[`field_${k}`] as { code: string }).code).toBe("PREREQUISITE_MISSING");
       expect((X[`disp-field_${k}`] as { code: string }).code).toBe("PREREQUISITE_MISSING");
     }

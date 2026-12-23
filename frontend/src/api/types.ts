@@ -832,6 +832,8 @@ export interface DispSummary {
   rms_rel: number;
   max_rel: number;
   max_node_id: number;
+  /** v0.26.0: (max‖d_val‖ − max‖d_rel‖) / max‖d_rel‖ (부호 있음). 옛 검증에는 없음 */
+  umax_err?: number | null;
   /** r = e/U 분위 */
   p50?: number;
   p90?: number;

@@ -68,7 +68,7 @@ describe("V-UI-1 권한", () => {
 
   it("실행 사용자: ③ ESL 계산 활성", async () => {
     const { container } = renderApp(url("c-demo", 3), "power");
-    await screen.findByText("F_eq 상위 노드");
+    await screen.findByTestId("key-index");
     await waitFor(() => expect((primaries(container)[0] as HTMLButtonElement).disabled).toBe(false));
   });
 });
@@ -84,7 +84,7 @@ describe("V-UI-1 stale", () => {
 
   it("최신 Case에는 배너 없음", async () => {
     renderApp(url("c-demo", 3));
-    await screen.findByText("F_eq 상위 노드");
+    await screen.findByTestId("key-index");
     expect(screen.queryByTestId("stale-banner")).toBeNull();
   });
 
@@ -136,18 +136,20 @@ describe("단계별 핵심 요소", () => {
     expect(screen.queryByTestId("support-advanced")).toBeNull();
   });
 
-  it("③ 회전각·평형 오차·F_eq 표", async () => {
+  it("③ 상태 배지·대표 지수, 수치 칸·하중 표 없음", async () => {
     renderApp(url("c-demo", 3));
-    expect(await screen.findByText("1.84°")).toBeTruthy();
-    expect(screen.getByText("평형 오차")).toBeTruthy();
-    expect(await screen.findByText("3542")).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId("key-mac").textContent).toMatch(/^MAC \d\.\d{3}$/));
+    expect(screen.getByText("READY")).toBeTruthy();
+    expect(screen.queryByText("1.84°")).toBeNull();
+    expect(screen.queryByText("평형 오차")).toBeNull();
+    expect(screen.queryByTestId("load-table")).toBeNull();
   });
 
-  it("④ PASS 배지(변형률 참고 초과여도 PASS)·제외 요소", async () => {
+  it("④ PASS 배지(변형률 참고 초과여도 PASS), 제외 요소 표 없음", async () => {
     renderApp(url("c-demo", 4));
     expect(await screen.findByText("PASS")).toBeTruthy();
     expect(screen.queryByText(/HOTSPOT_STRAIN|FIELD_MAX_ERR/)).toBeNull();
-    expect(screen.getByText(/상승 중 아님/)).toBeTruthy();
+    expect(screen.queryByText(/상승 중 아님/)).toBeNull();
   });
 });
 
@@ -163,7 +165,7 @@ describe("작업 진행", () => {
     expect(await screen.findByTestId("job-progress")).toBeTruthy();
     server.drain();
     expect(server.findCase("c-demo")!.version).toBe(v0);
-    expect(await screen.findByText("검증 이력", {}, { timeout: 6000 })).toBeTruthy();
+    expect(await screen.findByText(/검증 이력/, {}, { timeout: 6000 })).toBeTruthy();
   }, 10000);
 
   it("실행 중 작업: 취소 버튼 → CANCELED", async () => {

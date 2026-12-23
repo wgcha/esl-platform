@@ -11,6 +11,9 @@ v0.24.5(esl_validate_tiers.md §1 — D-0.24.5-VT-1·2·5): judge 행 등급 = �
 ``mac`` = ``esl.mech.bforce.mac(d_val, d_rel)``(양쪽 선형 강체 제거 변위 — 식 복제 없음, 모든 출처 같은 정의). 통과 판정 한 곳
 ``PASSING``·``is_passing``(조건부 PASS = 통과).
 
+v0.26.0(esl_simple_screens.md §6 — D-0.26.0-3): 판정 묶음 ``JUDGE_SETS`` — "full"(위 5지표) | "index"(MAC + |최대 변위 오차|,
+나머지 4지표는 info 값). 어느 출처가 어느 묶음인지는 계획 열 ``val_src.VAL_PLAN[].judge``.
+
 파일 IO·설정 해석·경고(ctx.warnings) 없음 — 값은 인수. import 허용 = numpy·``esl.errors``·``esl.mech.kabsch``·
 ``esl.mech.bforce``(순수 — mac)·``esl.report.field``(순수). esl.doe·esl.pipeline·esl_platform·esl_worker 금지(시험 V-4).
 """
@@ -24,7 +27,7 @@ import numpy as np
 
 from esl.errors import EslError
 from esl.mech import kabsch
-from esl.mech.bforce import mac
+from esl.mech.bforce import mac, recon_report
 from esl.report import field as _field
 
 # 계약 esl_validate_tiers.md §1.5: 판정 = 변위 4지표 + MAC(검증), 단계 PASS·조건부 PASS·FAIL(새 결과). 옛 결과(disp_primary/1 =
@@ -38,7 +41,8 @@ VERDICTS = (PASS, CONDITIONAL, FAIL, UNDETERMINED)
 PASSING = (PASS, CONDITIONAL)                            # 통과 판정 한 곳(§4.1 — 게이트는 이것만, 조건부 = 통과)
 SENSES = ("max", "min")                                  # max = 작을수록 좋음(v ≤ 기준), min = 클수록 좋음(MAC, v ≥ 기준)
 FAIL_REASON = {"disp_rms_rel": "DISP_RMS", "disp_max_rel": "DISP_MAX", "mac": "MAC", "reaction_rel": "REACTION",
-               "disp_noise_rel": "DISP_NOISE"}           # judge 행 코드(fail_reasons·cond_reasons 공용)
+               "disp_noise_rel": "DISP_NOISE",           # judge 행 코드(fail_reasons·cond_reasons 공용)
+               "umax_err": "UMAX_ERR"}
 # judge 행 선언(순서 = 문서 행 순서). pass·cond = 기준 키(crit), cond None = 단일 기준. warn = 그 키 값이 crit 에 있으면
 # PASS 기준 = crit[warn]·조건부 기준 = crit[pass](출처 반력 주의 — §1.4, 계획 열 reaction_warn_key 가 채움).
 JUDGE_ROWS: tuple[dict[str, Any], ...] = (
@@ -48,6 +52,14 @@ JUDGE_ROWS: tuple[dict[str, Any], ...] = (
     {"metric": "reaction_rel", "sense": "max", "pass": "reaction_rel_max", "cond": None, "warn": "reaction_warn_rel"},
     {"metric": "disp_noise_rel", "sense": "max", "pass": "disp_noise_rel_max", "cond": None, "warn": None},
 )
+# v0.26.0(esl_simple_screens.md §6 — D-0.26.0-3): 판정 묶음 "index" 의 judge 행 선언 — MAC(위 표의 행 그대로) + |최대 변위 오차|.
+# abs = True 면 비교는 절댓값(value 는 부호 있는 값 그대로). 위 표에만 있는 지표는 값만 남긴 info 행이 된다.
+INDEX_ROWS: tuple[dict[str, Any], ...] = (
+    *(r for r in JUDGE_ROWS if r["metric"] == "mac"),
+    {"metric": "umax_err", "sense": "max", "pass": "umax_err_max", "cond": "umax_err_cond_max", "warn": None, "abs": True},
+)
+# 계획 열 ``val_src.VAL_PLAN[].judge`` 값 → judge 행 선언(시험이 val_src.JUDGE_METRICS 키와 같음을 고정)
+JUDGE_SETS: dict[str, tuple[dict[str, Any], ...]] = {"full": JUDGE_ROWS, "index": INDEX_ROWS}
 STRAIN_SKIPPED = "STRAIN_FROM_STRESS"   # 응력 대체: 변형률 참고 지표 전부 생략(§4)
 _SREF_SKIP_KEYS = ("n_exceed", "frac_exceed", "frac_exceed_valid", "p99_err_pct")
 
@@ -109,10 +121,23 @@ def judge_criteria(row: dict[str, Any], crit: dict[str, Any]) -> tuple[Any, Any]
     return crit[row["pass"]], (None if row["cond"] is None else crit[row["cond"]])
 
 
+def judge_set(judge: str) -> tuple[dict[str, Any], ...]:
+    """판정 묶음 이름(계획 열 judge) → judge 행 선언. 모르는 이름 = CONFIG_INVALID."""
+    if judge not in JUDGE_SETS:
+        raise EslError("CONFIG_INVALID", f"판정 묶음 judge = {judge!r} ∉ {tuple(JUDGE_SETS)}")
+    return JUDGE_SETS[judge]
+
+
+def criteria_keys(judge: str) -> tuple[str, ...]:
+    """그 판정 묶음이 읽는 기준 키(선언 순서) — 호출부가 문서 criteria 에 빠진 키를 채우는 데 쓴다."""
+    return tuple(r[k] for r in judge_set(judge) for k in ("pass", "cond") if r[k] is not None)
+
+
 def disp_metrics(X0, u_rel, u_val6, R, F, spc_idx, U, node_id, *, top_n: int, hist_bins: int) -> dict[str, Any]:
     """변위 판정 지표(§3.1): 양쪽 독립 선형 강체 제거 후 e = ‖d_val − d_rel‖, RMS·max / U, 반력 두 정의, u_rel 선형 강체
     크기, 전 노드 분석(``field.disp_analysis``). spc_idx = 지지 노드 인덱스(지지 표시). v0.24.5: MAC(검증) =
-    ``bforce.mac(d_val, d_rel)``(3N 평탄화, 응답 0 → None)."""
+    ``bforce.mac(d_val, d_rel)``(3N 평탄화, 응답 0 → None). v0.26.0: 최대 변위 오차 ``disp.umax_err`` =
+    ``bforce.recon_report`` 정의 그대로(부호 있음, 판정에는 묶음 "index" 만 씀)."""
     U = float(U)
     if not U > 0:
         raise EslError("INPUT_INVALID", "U = max|u_rel| 가 0 — 변위 지표를 정의할 수 없음")
@@ -130,6 +155,7 @@ def disp_metrics(X0, u_rel, u_val6, R, F, spc_idx, U, node_id, *, top_n: int, hi
     is_sup = np.zeros(np.asarray(node_id).size, dtype=bool)
     is_sup[list(spc_idx)] = True
     disp_an = _field.disp_analysis(node_id, X0, d_rel, d_val, U, is_sup, top_n, hist_bins)
+    disp_an["summary"]["umax_err"] = recon_report(d_rel, d_val, None, F)["umax_err"]
     return {"d_rel": d_rel, "d_val": d_val, "dn": dn, "disp_rms_rel": disp_rms_rel, "disp_max_rel": disp_max_rel,
             "mac": mac_v, "reaction_rel": reac_abs_rel, "reaction_sum_rel": reac_sum_rel, "lin_rigid_rel": lin_rigid_rel,
             "disp_an": disp_an, "sum_abs_f": sum_abs}
@@ -208,14 +234,18 @@ def field_compare(base: dict[str, Any], eps_esl, d_rel, d_val, *, model_arrays: 
 
 def _judged(row: dict[str, Any], v, crit: dict[str, Any]) -> dict[str, Any]:
     """judge 행: 옛 키(metric·value·criterion·pass(·status)·role) 순서 그대로 + grade·criterion_cond·sense(§1.5).
-    criterion = PASS 기준, pass = (grade == PASS) — 옛 읽기 쪽에 보수적(조건부 행은 pass false)."""
+    criterion = PASS 기준, pass = (grade == PASS) — 옛 읽기 쪽에 보수적(조건부 행은 pass false). 선언 abs 행은 |v| 로 비교하고
+    끝에 ``"abs": true``."""
     c, cc = judge_criteria(row, crit)
-    g = tier(v, c, cc, row["sense"])
+    is_abs = bool(row.get("abs"))
+    g = tier(abs(v) if is_abs and v is not None else v, c, cc, row["sense"])
     if v is None:
         r = {"metric": row["metric"], "value": None, "criterion": c, "pass": None, "status": "skipped", "role": "judge"}
     else:
         r = {"metric": row["metric"], "value": v, "criterion": c, "pass": g == PASS, "role": "judge"}
     r.update(grade=g, criterion_cond=cc, sense=row["sense"])
+    if is_abs:
+        r["abs"] = True
     return r
 
 
@@ -232,17 +262,21 @@ def _info(name, v):
 
 
 def metric_rows(values: dict[str, Any], crit: dict[str, Any], ccfg: dict[str, Any], *, reaction_role: str = "judge",
-                strain_skipped: bool = False) -> list[dict]:
+                strain_skipped: bool = False, judge: str = "full") -> list[dict]:
     """지표 행(judge 5(``JUDGE_ROWS`` 순서 — mac 은 disp_max_rel 다음) · reference 4 · info 3, 순서 고정). reaction_role = info →
-    반력 지표 role info(기준 없음, 판정 제외). strain_skipped(응력 대체) → 변형률 참고 지표 4개 값 None."""
+    반력 지표 role info(기준 없음, 판정 제외). strain_skipped(응력 대체) → 변형률 참고 지표 4개 값 None. judge = 판정 묶음
+    (``JUDGE_SETS``): 묶음에 없는 지표는 같은 자리의 info 행(값만), 묶음에만 있는 행은 noise 다음에 추가."""
+    decl = {r["metric"]: r for r in judge_set(judge)}
+    names = [r["metric"] for r in JUDGE_ROWS]
+    names += [m for m in decl if m not in names]
     v = dict(values)
     if strain_skipped:
         for k in ("hotspot1_strain_rel_err", "field_max_err_pct", "field_p90_err_pct", "noise_hotspot_strain_rel"):
             v[k] = None
-    judge = [_info(r["metric"], v[r["metric"]]) if r["metric"] == "reaction_rel" and reaction_role != "judge"
-             else _judged(r, v[r["metric"]], crit) for r in JUDGE_ROWS]
+    head = [_info(m, v[m]) if m not in decl or (m == "reaction_rel" and reaction_role != "judge")
+            else _judged(decl[m], v[m], crit) for m in names]
     return [
-        *judge,
+        *head,
         _ref("hotspot1_strain_rel_err", v["hotspot1_strain_rel_err"], crit["hotspot_strain_rel_err_max"]),
         _ref("field_max_err_pct", v["field_max_err_pct"], ccfg["max_err_pct_max"]),
         _ref("field_p90_err_pct", v["field_p90_err_pct"], ccfg["p90_err_max"]),
@@ -283,13 +317,14 @@ def validation_doc(*, frame, verdict, undetermined_reason, esl_ref, fail_reasons
 
 
 def evaluate(c: dict[str, Any], *, F, u_val6, R, eps_val, reaction_role: str, noise_force: bool,
-             created_at: str, criteria: dict[str, Any] | None = None, src: dict | None = None) -> dict[str, Any]:
+             created_at: str, criteria: dict[str, Any] | None = None, src: dict | None = None,
+             judge: str = "full") -> dict[str, Any]:
     """한 출처의 검증(§3·§6.1) — legacy 와 출처가 같은 순서·같은 정의. 순수(c = 공통 값, 출처 무관).
 
     c 키: X0·node_id·u_rel·U·solved·undetermined_reason·spc·hs·eps_rad·base·model_arrays·layers_text·strain_source·
     strain_skipped·ccfg·crit·disp_top_n·disp_hist_bins·noise·noise_source·n_strain·n_force·disp_noise_rel·cum_plastic·
     frame·esl_ref·full_solve. 응답: 풀이했으면 u_val6 (N,6)·R (N,3), 아니면 None. eps_val = 이 출처 검증 해 ε_eq (E,)
-    (풀이·대체 변위가 없으면 None → hotspot·field·변형률 참고 생략).
+    (풀이·대체 변위가 없으면 None → hotspot·field·변형률 참고 생략). judge = 판정 묶음(계획 열, ``JUDGE_SETS``).
     반환 {doc, field_arrays, disp_arrays, compare(d_rel, d_val, dn) | None, values, hots, excluded, sref, fsum}.
     """
     ccfg, crit = c["ccfg"], c["crit"]
@@ -334,8 +369,9 @@ def evaluate(c: dict[str, Any], *, F, u_val6, R, eps_val, reaction_role: str, no
               "field_p90_err_pct": f_p90, "noise_hotspot_strain_rel": c["n_strain"],
               "reaction_sum_rel": None if dm is None else dm["reaction_sum_rel"],
               "u_rel_linear_rigid_rel": None if dm is None else dm["lin_rigid_rel"],
-              "noise_force_rel": c["n_force"] if noise_force else None}
-    metrics = metric_rows(values, crit, ccfg, reaction_role=reaction_role, strain_skipped=skipped)
+              "noise_force_rel": c["n_force"] if noise_force else None,
+              "umax_err": None if dm is None else dm["disp_an"]["summary"]["umax_err"]}
+    metrics = metric_rows(values, crit, ccfg, reaction_role=reaction_role, strain_skipped=skipped, judge=judge)
     if sref is not None:
         sref["exceeded"] = any(m["exceeded"] for m in metrics if m["role"] == "reference")
         sref["exceeded_metrics"] = [m["metric"] for m in metrics if m["role"] == "reference" and m["exceeded"]]

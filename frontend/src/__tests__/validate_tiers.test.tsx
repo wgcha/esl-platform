@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../app/App";
 import real from "./fixtures/real_v0245.json";
-import { COND_REASON_LABEL, FAIL_REASON_LABEL, condReasonText } from "../stages/Stage5";
+import { reasonText } from "../stages/Stage5";
 import { REG_NOT_PASS, registerBlock } from "../components/LibraryRegister";
 import { PASSING, STATUS_LABEL, StatusBadge, entryStatus, isPassing, statusOf } from "../components/VerdictStatus";
 import { makeValidation, variantValidation } from "../mock/data";
@@ -39,7 +39,6 @@ function renderWith(kind: Kind | null, setup?: (s: MockServer) => void) {
   return { server, ...view };
 }
 const judge = () => screen.findByTestId("judge-stats");
-const statOf = (j: HTMLElement, label: string) => within(j).getByText(label).closest(".stat") as HTMLElement;
 
 beforeEach(() => {
   try {
@@ -92,12 +91,21 @@ describe("V-0245-VT-13 순수: 상태·표식·통과 판정", () => {
     expect(REG_NOT_PASS).toContain("조건부 PASS");
   });
 
-  it("사유 문구표: MAC 사유·조건부 사유 3종", () => {
-    expect(FAIL_REASON_LABEL.MAC).toBe("변형 형상 일치(MAC)가 기준 미만");
-    expect(Object.keys(COND_REASON_LABEL)).toEqual(["DISP_RMS", "MAC", "REACTION"]);
-    const v = { reaction_rel: 0.072, criteria: { reaction_warn_rel: 0.05 } } as unknown as ValidationOut;
-    expect(condReasonText("REACTION", v)).toBe("반력 7.2 % — 5 % 초과, 받침점 주변 국부 변형 확인");
-    expect(condReasonText("MAC", v)).toBe(COND_REASON_LABEL.MAC);
+  it("사유 문장: 값·기준을 함께, 코드는 없음, 옛 체계 코드도 문장, 모르는 코드는 일반 문장", () => {
+    const tier = variantValidation(makeValidation("v", "r", "c"), "TIER_COND");
+    expect(reasonText("DISP_RMS", tier, "cond")).toBe("변위 RMS 오차 7.2 % — 기준 5 % 초과");
+    expect(reasonText("MAC", tier, "cond")).toBe("MAC 0.931 — 기준 0.95 미만");
+    const fail = variantValidation(makeValidation("v", "r", "c"), "TIER_FAIL");
+    expect(reasonText("DISP_RMS", fail, "fail")).toBe("변위 RMS 오차 14 % — 기준 10 % 초과");
+    expect(reasonText("MAC", fail, "fail")).toBe("MAC 0.62 — 기준 0.9 미만");
+    const react = { ...tier, reaction_rel: 0.072, criteria: { reaction_warn_rel: 0.05, reaction_rel_max: 0.1 } };
+    expect(reasonText("REACTION", react, "cond")).toBe("반력 7.2 % — 기준 5 % 초과, 받침점 주변 국부 변형 확인");
+    const old = variantValidation(makeValidation("v", "r", "c"), "LEGACY_FAIL");
+    expect(reasonText("HOTSPOT_STRAIN", old, "fail")).toContain("hotspot 1위 변형률 오차");
+    expect(reasonText("FIELD_MAX_ERR", old, "fail")).toBe("최대변형률 요소 오차 — 판정 기준을 넘었습니다");
+    expect(reasonText("SOMETHING_NEW", old, "fail")).toBe("판정 기준을 넘었습니다");
+    // 반올림하면 같아 보이는 값은 자릿수를 늘린다
+    expect(reasonText("MAC", { ...tier, mac: 0.94996 }, "cond")).toBe("MAC 0.94996 — 기준 0.95 미만");
   });
 
   it("분석 새로 만들기: 기본 필터 PASS·조건부 PASS, PASS만 선택 유지", () => {
@@ -121,65 +129,55 @@ describe("V-0245-VT-13 순수: 상태·표식·통과 판정", () => {
 });
 
 describe("V-0245-VT-13 ④ 판정 카드(목 서버)", () => {
-  it("옛 결과(disp_primary/1): MAC 칸은 같은 줄 5번째에 \"–\" + 툴팁, 기존 4칸·문구 불변, 조건부 사유 목록 없음", async () => {
+  const macCls = () => screen.getByTestId("key-mac").className;
+  const items = (id: string) => within(screen.getByTestId(id)).getAllByRole("listitem");
+
+  it("옛 결과(disp_primary/1): 대표 지수 \"–\" + 툴팁, 사유 목록 없음", async () => {
     renderWith(null);
-    const j = await judge();
-    expect(j.querySelectorAll(".stat").length).toBe(5);
-    expect([...j.querySelectorAll(".stat-label")].map((e) => e.textContent)).toEqual(["변위 RMS (상대)", "변위 최대 오차 (상대)", "MAC(검증)", "반력 (상대)", "변위 잡음 바닥"]);
-    const mac = statOf(j, "MAC(검증)");
-    expect(mac.querySelector(".stat-value")?.textContent).toBe("–");
-    expect(mac.getAttribute("title")).toContain("v0.24.5 이전 검증 — 단일 기준·MAC 없음");
-    expect(mac.className).toBe("stat");                                           // 색 없음
-    expect(within(j).getByText("기준 ≤ 5.00e-2")).toBeTruthy();                    // 옛 기준 문구 그대로
+    await judge();
+    const mac = screen.getByTestId("key-mac");
+    expect(mac.textContent).toBe("MAC –");
+    expect(mac.getAttribute("title")).toBe("검증을 다시 실행하면 표시됩니다");
+    expect(screen.getByTestId("key-umax").textContent).toBe("최대 변위 오차 –");
     expect(screen.queryByTestId("cond-reasons")).toBeNull();
+    expect(screen.queryByTestId("fail-reasons")).toBeNull();
   });
 
-  it("새 체계 PASS: MAC 값·2단 기준 문구·ok 색", async () => {
+  it("새 체계 PASS: MAC·최대 변위 오차 값, 색 없음", async () => {
     renderWith("TIER_PASS");
-    const j = await judge();
-    const mac = statOf(j, "MAC(검증)");
-    expect(mac.querySelector(".stat-value")?.textContent).toBe("0.9931");
-    expect(mac.querySelector(".stat-sub")?.textContent).toBe("PASS ≥ 0.95 · 조건부 ≥ 0.9");
-    expect(mac.className).toContain("ok");
-    const rms = statOf(j, "변위 RMS (상대)");
-    expect(rms.querySelector(".stat-sub")?.textContent).toBe("PASS ≤ 0.05 · 조건부 ≤ 0.1");
-    expect(rms.className).toContain("ok");
-    expect(statOf(j, "변위 최대 오차 (상대)").querySelector(".stat-sub")?.textContent).toBe("기준 ≤ 0.05");      // 단일 기준
+    await judge();
+    expect(screen.getByTestId("key-mac").textContent).toBe("MAC 0.993");
+    expect(screen.getByTestId("key-umax").textContent).toBe("최대 변위 오차 −5.7 %");
+    expect(macCls()).toBe("key-item");
     expect(screen.queryByTestId("cond-reasons")).toBeNull();
   });
 
-  it("새 체계 조건부 PASS: 사유 코드로 warn 색·사유 목록·배지·등록 가능", async () => {
+  it("새 체계 조건부 PASS: 사유 문장(값·기준)·warn 색·배지·등록 가능", async () => {
     renderWith("TIER_COND");
-    const j = await judge();
-    expect(statOf(j, "변위 RMS (상대)").className).toContain("warn");
-    expect(statOf(j, "MAC(검증)").className).toContain("warn");
-    expect(statOf(j, "변위 최대 오차 (상대)").className).toContain("ok");
-    const list = screen.getByTestId("cond-reasons");
-    expect(within(list).getAllByRole("listitem").map((l) => l.textContent)).toEqual([`DISP_RMS — ${COND_REASON_LABEL.DISP_RMS}`, `MAC — ${COND_REASON_LABEL.MAC}`]);
-    expect(list.querySelector("li")?.className).toContain("warn-text");
+    await judge();
+    expect(macCls()).toContain("warn");
+    expect(items("cond-reasons").map((l) => l.textContent)).toEqual(["변위 RMS 오차 7.2 % — 기준 5 % 초과", "MAC 0.931 — 기준 0.95 미만"]);
+    expect(items("cond-reasons")[0].className).toContain("warn-text");
     expect(screen.getAllByText("조건부 PASS").length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getByRole("button", { name: "라이브러리에 등록" })).toBeTruthy());
   });
 
-  it("새 체계 FAIL: MAC 도 사유 코드로 bad, 사유 라벨", async () => {
+  it("새 체계 FAIL: MAC bad, 사유 문장", async () => {
     renderWith("TIER_FAIL");
-    const j = await judge();
-    expect(statOf(j, "MAC(검증)").className).toContain("bad");
-    expect(statOf(j, "변위 RMS (상대)").className).toContain("bad");
-    expect(screen.getByText(`MAC — ${FAIL_REASON_LABEL.MAC}`)).toBeTruthy();
+    await judge();
+    expect(macCls()).toContain("bad");
+    expect(items("fail-reasons").map((l) => l.textContent)).toEqual(["변위 RMS 오차 14 % — 기준 10 % 초과", "MAC 0.62 — 기준 0.9 미만"]);
     expect(screen.queryByTestId("cond-reasons")).toBeNull();
   });
 
-  it("출처 탭: fint 조건부 PASS(반력 REACTION) — 탭 표식·2단 반력 문구·사유 목록, 옛 \"반력 주의\" 줄 없음", async () => {
-    renderWith("TIER_COND", (s) => (s.valSourcesMode = "ok"));
+  it("출처 탭: fint 조건부 PASS(반력) — 탭 표식·사유 문장·전 노드와 다른 판정이면 등록 기준 글자", async () => {
+    renderWith("TIER_PASS", (s) => (s.valSourcesMode = "ok"));
     const tab = (await screen.findByTestId("val-src-tab")).querySelector("[data-tab=fint]") as HTMLButtonElement;
     expect(tab.textContent).toContain("조건부 PASS");
+    expect(screen.queryByTestId("val-reg-basis")).toBeNull();
     fireEvent.click(tab);
-    await waitFor(() => expect(screen.getByTestId("cond-reasons").textContent).toContain("반력 7.2 % — 5 % 초과"));
-    const j = await judge();
-    const re = statOf(j, "반력 (상대)");
-    expect(re.querySelector(".stat-sub")?.textContent).toBe("PASS ≤ 0.05 · 조건부 ≤ 0.1");
-    expect(re.className).toContain("warn");
+    await waitFor(() => expect(screen.getByTestId("cond-reasons").textContent).toContain("반력 7.2 % — 기준 5 % 초과"));
+    expect(screen.getByTestId("val-reg-basis").textContent).toBe("등록 기준(전 노드): PASS");
     expect(screen.queryByTestId("reaction-warn")).toBeNull();
   });
 });
