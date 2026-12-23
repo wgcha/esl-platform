@@ -64,6 +64,11 @@ def pipe_sha(out: str, root: str) -> dict:
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)
                 res[os.path.relpath(p, out).replace(os.sep, "/")] = VG.file_hash(p, root)
+    vp = os.path.join(out, "05_val", "validation.json")
+    with open(vp, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    doc["disp"].pop("umax_err")                       # v0.26.0 새 키 1개(없으면 KeyError) — 나머지는 옛 기록과 같아야 함
+    res["05_val/validation.json"] = VG.json_hash(doc)
     return dict(sorted(res.items()))
 
 
