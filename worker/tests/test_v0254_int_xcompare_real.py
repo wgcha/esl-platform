@@ -6,10 +6,13 @@
 쓰고 분석 결과(analysis.json)를 둔 뒤 자식 프로세스로 lib_xcompare · lib_report 를 돌린다. 문서 차이는 실행 시각(created_at)·걸린
 시간(stats.seconds)·``inputs.cfg_sha256`` 뿐이어야 한다(해시 = env 전체 — 워커 env 는 코어 기본 ``cli.xcompare_env()`` 위에 params 를
 덮으므로 스터디 키 load_transfer·mode·frame·memory_margin·jig·jig_grid 가 더 들어간다; 값은 같은 기본).
+``loads[].jig.npz_sha256``(Case 지그 npz 파일의 지문)은 압축 바이트라 zlib 판이 다르면 배열이 같아도 달라진다 → 기록값 대신 이 실행이
+실제로 읽은 Case 파일의 지문과 같은지로 본다(없는 하중은 기록과 같이 null). 그 밖의 값·배열은 기록과 정확히 같아야 한다.
 """
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import subprocess
@@ -38,7 +41,21 @@ def _norm(d: dict) -> dict:
             cur = cur.get(k) if isinstance(cur, dict) else None
         if isinstance(cur, dict):
             cur.pop(path[-1], None)
+    for x in d.get("loads") or []:
+        if (x.get("jig") or {}).get("npz_sha256"):
+            x["jig"]["npz_sha256"] = "<Case npz 파일 지문>"          # null(자료 없음)은 그대로 비교
     return d
+
+
+def _check_case_sha(doc: dict, cases_root) -> int:
+    """지그 문서의 npz_sha256 = 실제로 읽은 Case 파일 바이트의 sha256. 반환 = 확인한 하중 수."""
+    n = 0
+    for x in doc["loads"]:
+        p = cases_root / "cases" / x["id"] / "04_esl" / "jig_spring.npz"
+        want = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+        assert x["jig"]["npz_sha256"] == want, x["id"]
+        n += want is not None
+    return n
 
 
 def _child(spec: dict, tmp) -> None:
@@ -93,11 +110,13 @@ def test_v35_worker_real_path_equals_front_fixture(client, engine, real_analysis
         assert (MOCK / n).read_bytes() == (FX / n).read_bytes(), n
         got = json.loads(open(os.path.join(out, n), encoding="utf-8").read())
         assert _norm(got) == _norm(json.loads((FX / n).read_text(encoding="utf-8"))), n
+    assert _check_case_sha(json.loads(open(os.path.join(out, "xcompare_jig_spring.json"), encoding="utf-8").read()),
+                           tmp / "cases_root") == 2
     for n in ("xcompare.npz", "xcompare_jig_spring.npz"):
         ga, fa = np.load(os.path.join(out, n)), np.load(FX / n)
         assert sorted(ga.files) == sorted(fa.files), n
         for k in fa.files:
-            assert np.array_equal(ga[k], fa[k]), (n, k)
+            assert ga[k].dtype == fa[k].dtype and np.array_equal(ga[k], fa[k]), (n, k)
 
     # 등록(워커 register) → AnalysisOut.result.xcompare: 새 키 2개 + 대표 문장(D-0.25.4-23 = effective 출처 S-BEST)
     with engine.begin() as conn:
@@ -176,3 +195,30 @@ def test_v35_full_only_analysis_is_v0253_shape(client, engine, case, esl_root, t
     assert set(brief) == {"status", "n_loads", "n_designs", "base_design", "headline"}
     assert client.get(f"{URL}/{a['id']}/xcompare/sources", headers=R).status_code == 404
     assert "다른 하중 출처" not in open(os.path.join(out, "report.html"), encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("effective,label", [("full", "전 노드"), ("jig_spring", "지그"), ("../jig_spring", None), ("없는출처", None)])
+def test_register_effective_file_from_core_table(client, engine, case, esl_root, effective, label):  # noqa: F811
+    """effective 출처 문서의 파일 이름 = 코어 출처 표(xcompare.file_names). 모르는 출처 = 색인 없음처럼(대표 문장 = 전 노드, 새 키 없음)."""
+    from esl.library import xcompare as xc
+    from esl_worker import register
+
+    a, _, _ = _seed(client, engine, case, esl_root)
+    d = a["folder_path"]
+    with open(os.path.join(d, "analysis.json"), "w", encoding="utf-8") as fh:
+        json.dump({"analysis_id": a["id"], "cases": []}, fh)
+    docs = {k: json.load(open(os.path.join(d, xc.file_names(k)[0]), encoding="utf-8")) for k in ("full", "jig_spring")}
+    for k, t in (("full", "전 노드 문장"), ("jig_spring", "지그 문장")):
+        docs[k]["summary"]["sentences"] = [{"id": "S-BEST", "level": "good", "code": "BEST", "text": t, "refs": {}}]
+        with open(os.path.join(d, xc.file_names(k)[0]), "w", encoding="utf-8") as fh:
+            json.dump(docs[k], fh, ensure_ascii=False)
+    ip = os.path.join(d, xc.SOURCES_JSON)
+    idx = json.load(open(ip, encoding="utf-8"))
+    with open(ip, "w", encoding="utf-8") as fh:
+        json.dump({**idx, "effective": effective}, fh, ensure_ascii=False)
+    with engine.begin() as conn:
+        job = dict(conn.execute(sa.text("select * from jobs where id=:i"), {"i": a["job"]["id"]}).mappings().one())
+        register.register_lib_analyze(conn, job, None, d)
+    brief = client.get(f"{URL}/{a['id']}", headers=R).json()["result"]["xcompare"]
+    assert brief["headline"] == f"{label or '전 노드'} 문장"
+    assert brief.get("source") == (effective if label else None) and ("sources" in brief) == bool(label)

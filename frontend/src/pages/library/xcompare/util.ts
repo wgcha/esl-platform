@@ -121,7 +121,9 @@ export function figTitle(kindLabel: string, label: string): string {
 
 /** 강성 C 토글 툴팁(출처별, 계약 §8.3). 키 = 문서 source, 모르면 전 노드 문구 */
 export const METRIC_C_TIP_DEFAULT = "컴플라이언스 — 작을수록 강함";
+const METRIC_C_TIP_JIG = "지그 경계 컴플라이언스(받침 일 포함) — 작을수록 강함";
 export const METRIC_C_TIP: Record<string, string> = {
   full: METRIC_C_TIP_DEFAULT,
-  jig_spring: "지그 경계 컴플라이언스(받침 일 포함) — 작을수록 강함",
+  jig_disp: METRIC_C_TIP_JIG,
+  jig_spring: METRIC_C_TIP_JIG,
 };

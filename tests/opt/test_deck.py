@@ -22,6 +22,7 @@ LIB_GOLDEN = os.path.join(os.path.dirname(HERE), "library", "golden")
 CFG = settings()
 
 
+@pytest.mark.recorded_golden
 def test_no_server_matches_library_golden(tmp_path):
     sys.path.insert(0, os.path.join(os.path.dirname(HERE), "library"))
     try:
@@ -74,7 +75,7 @@ def _num(s):
     return float(s)
 
 
-@pytest.mark.parametrize("norm,synthetic", [("abs", True), ("rel", True), ("abs", False), ("rel", False)])
+@pytest.mark.parametrize("norm,synthetic", [pytest.param("abs", True, marks=pytest.mark.recorded_golden), ("rel", True), ("abs", False), ("rel", False)])
 def test_opt_run_deck(tmp_path, norm, synthetic):
     t, sel, forces, des, kres, design = _case(norm, synthetic)
     lcs = tg.deck_load_cases(sel, forces)

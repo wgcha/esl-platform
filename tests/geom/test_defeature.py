@@ -77,6 +77,7 @@ def test_reexported_names():
     assert callable(mg.defeature) and callable(mg._key_in)
 
 
+@pytest.mark.recorded_golden
 @needs_gmsh
 @pytest.mark.parametrize("tag", ["c4", "c3"])
 def test_cad_mesh_bytes_v0160(steps, tmp_path, tag):

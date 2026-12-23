@@ -30,6 +30,7 @@ def _vb_block():
     return {"virtual_bead": {"schema": 1, **{k: vc[k] for k in vbm.HASH_KEYS}}}
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", G.CASES)
 @pytest.mark.parametrize("block", [False, True], ids=["old", "vb_block"])
 def test_no_virtual_beads_bytes(tmp_path, monkeypatch, case, block):
@@ -39,17 +40,20 @@ def test_no_virtual_beads_bytes(tmp_path, monkeypatch, case, block):
     _cmp(gold["cases"][case], got, gold["unstable"].get(case, []))
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.slow
 def test_guard_tables_unchanged():
     """V-0250-VB-9: 기존 D·W 범위 판정 표(준비 range_guard 표·선택 guard_selection 문서·params guard) = 골든(한쪽 보정 무영향)."""
     assert G.guard_docs() == G.load()["guard"]
 
 
+@pytest.mark.recorded_golden
 def test_selection_sha_unchanged():
     """V-0250-VB-5: 키 없음 → 정규화 JSON·sha = 골든(H5·H6·stepboss schema 2, synth_bead schema 1)."""
     assert G.select_shas() == G.load()["select"]
 
 
+@pytest.mark.recorded_golden
 def test_morph_basis_bytes_unchanged():
     """V-0250-VB-2·7: linear 항 morph(basis_term 경유) 결과·basis.npz·basis.bin·basis.json 바이트 = 골든."""
     assert G.morph_shas() == G.load()["morph"]

@@ -29,6 +29,13 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_serializer, model_validator
 
+# 코어 기본값(어댑터 경유 — 모두 표준 라이브러리만 쓰는 가벼운 모듈, 코어는 백엔드를 import 하지 않아 순환 없음)
+from .opt_core import DEFAULTS as _OPT_DEFAULTS
+from .opt_core import LT_CELL_MAX_MM  # v0.20.0 LT 셀 크기 상한 — 코어 transfer_plan.CELL_MAX_MM 한 곳
+from .opt_core import doe_default_commands as _DOE_COMMANDS
+from .opt_core import doe_defaults as _DOE_DEFAULTS
+from .opt_core import fsutil as _fsutil
+
 ENV_CONFIG = "ESL_PLATFORM_CONFIG"
 ENV_PROFILE = "ESL_PROFILE"
 SCHEMA_VERSION = 1
@@ -37,6 +44,37 @@ PATH_FORBIDDEN = re.compile(r'[\s&|<>^%!"\x00-\x1f]')
 
 class _M(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# ---------------------------------------------------------------- 코어 기본값 읽기(D-0.26.1-2)
+# 코어 DEFAULTS 에 있는 키는 여기 모델에 **값을 적지 않는다**: 형·범위만 적고 값은 `_doe("rank.jig.knn", ge=1)` 처럼 코어에서 읽는다.
+# 경로가 코어에 없으면 import 때 KeyError. 예시 yaml 2개는 이 기본값에서 생성(scripts/gen_config_examples.py).
+def _core_value(tree: dict[str, Any], path: str) -> Any:
+    for k in path.split("."):
+        tree = tree[k]
+    return tree
+
+
+def _core_field(tree: dict[str, Any], path: str, kw: dict[str, Any]) -> Any:
+    v = _core_value(tree, path)
+    if isinstance(v, (list, dict)):
+        return Field(default_factory=lambda: copy.deepcopy(v), **kw)
+    return Field(default=v, **kw)
+
+
+def _doe(path: str, **kw: Any) -> Any:
+    """bead_doe.<path> 기본값 = esl.doe.DEFAULTS."""
+    return _core_field(_DOE_DEFAULTS, path, kw)
+
+
+def _opt(path: str, **kw: Any) -> Any:
+    """opt_run.<path> 기본값 = esl.opt.DEFAULTS."""
+    return _core_field(_OPT_DEFAULTS, path, kw)
+
+
+def _fsr(path: str, **kw: Any) -> Any:
+    """worker.fs_retry.<path> 기본값 = esl.fsutil.DEFAULTS."""
+    return _core_field(_fsutil.DEFAULTS, path, kw)
 
 
 class ServerCfg(_M):
@@ -134,10 +172,10 @@ MAX_SLOTS = 16   # worker_slot 행 수(0006) — worker.slots 상한
 
 class FsRetryCfg(_M):
     """이슈 #53 WinError 32: 원자적 교체(esl.fsutil.atomic_replace)의 Windows 잠금(WinError 5/32) 재시도.
-    기본값 = esl.fsutil.DEFAULTS(시험 test_fs_retry 가 확인). 대기 = base_s × 2^i(합계 ≤ max_wait_s)."""
-    attempts: int = Field(default=8, ge=1, le=100)
-    max_wait_s: float = Field(default=10.0, ge=0, le=600)
-    base_s: float = Field(default=0.05, gt=0, le=10)
+    기본값 = esl.fsutil.DEFAULTS. 대기 = base_s × 2^i(합계 ≤ max_wait_s)."""
+    attempts: int = _fsr("attempts", ge=1, le=100)
+    max_wait_s: float = _fsr("max_wait_s", ge=0, le=600)
+    base_s: float = _fsr("base_s", gt=0, le=10)
 
 
 class WorkerCfg(_M):
@@ -201,34 +239,12 @@ class AltairCfg(_M):
     max_concurrent_os: int = Field(default=1, ge=1, le=MAX_SLOTS)   # 동시 OptiStruct 수 — DB 세마포어(acquire_os)
 
 
-# v0.9.0 비드 DOE(esl_bead_doe.md §6.1·§14): paicad argv 템플릿(argv[0] = {paicad}). 기본값 = esl.doe.DEFAULT_COMMANDS
-# (시험 test_doe_config 가 확인). `{name?}` = 선택 자리(null 이면 바로 앞 플래그와 함께 제거 — 워커 paicad_io.build_argv).
-PAICAD_VERSION_DEFAULT = ["{paicad}", "version", "--json"]
-PAICAD_FIXED_SCAN_DEFAULT = ["{paicad}", "shell", "fixed-scan", "--assem-dir", "{assem_dir}", "--parts", "{parts}",
-                             "--out-dir", "{out_dir}", "--options", "{options?}", "--threads", "{threads}"]
-PAICAD_EXTRACT_DEFAULT = ["{paicad}", "shell", "extract", "--cad", "{cad}", "--out-dir", "{out_dir}", "--assem-dir",
-                          "{assem_dir?}", "--body-map", "{body_map?}", "--options", "{options?}", "--threads",
-                          "{threads}"]
-PAICAD_TAG_DEFAULT = ["{paicad}", "shell", "tag", "--cad", "{cad}", "--features", "{features}", "--assem-dir",
-                      "{assem_dir}", "--fixed-dir", "{fixed_dir}", "--out-dir", "{out_dir}", "--body-map", "{body_map?}",
-                      "--options", "{options?}", "--threads", "{threads}"]
-PAICAD_GRID_DEFAULT = ["{paicad}", "shell", "view", "grid", "--cad", "{cad}", "--features", "{features}", "--cells",
-                       "{cells}", "--thumb-options", "{thumb}", "--fixed-dir", "{fixed_dir}", "--out-dir", "{out_dir}",
-                       "--options", "{options?}", "--threads", "{threads}"]
-PAICAD_RUN_DEFAULT = ["{paicad}", "shell", "run", "--cad", "{cad}", "--features", "{features}", "--values", "{values}",
-                      "--assem-dir", "{assem_dir}", "--tag-dir", "{tag_dir}", "--fixed-dir", "{fixed_dir}",
-                      "--update-dir", "{update_dir}", "--morph-dir", "{morph_dir}", "--check-dir", "{check_dir}",
-                      "--out-files-dir", "{out_files_dir}", "--body-map", "{body_map?}", "--options", "{options?}",
-                      "--threads", "{threads}"]
-PAICAD_UPDATE_DEFAULT = ["{paicad}", "shell", "update", "--cad", "{cad}", "--features", "{features}", "--values",
-                         "{values}", "--out-dir", "{out_dir}", "--options", "{options?}", "--threads", "{threads}"]
+# v0.9.0 비드 DOE(esl_bead_doe.md §6.1·§14): paicad argv 템플릿(argv[0] = {paicad}). 기본값 = 코어 esl.doe.DEFAULT_COMMANDS.
+# `{name?}` = 선택 자리(null 이면 바로 앞 플래그와 함께 제거 — 워커 paicad_io.build_argv).
 PAICAD_PLACEHOLDERS = ("paicad", "assem_dir", "assem_dir?", "parts", "out_dir", "options?", "threads", "cad",
                        "body_map?", "features", "fixed_dir", "cells", "thumb", "values", "tag_dir", "update_dir",
                        "morph_dir", "check_dir", "out_files_dir")
-PAICAD_DEFAULTS = {"paicad_version": PAICAD_VERSION_DEFAULT, "paicad_fixed_scan": PAICAD_FIXED_SCAN_DEFAULT,
-                   "paicad_extract": PAICAD_EXTRACT_DEFAULT, "paicad_tag": PAICAD_TAG_DEFAULT,
-                   "paicad_grid": PAICAD_GRID_DEFAULT, "paicad_run": PAICAD_RUN_DEFAULT,
-                   "paicad_update": PAICAD_UPDATE_DEFAULT}
+PAICAD_DEFAULTS: dict[str, list[str]] = copy.deepcopy(_DOE_COMMANDS)
 PAICAD_COMMANDS = tuple(PAICAD_DEFAULTS)
 PAICAD_EXE_KEY = ".".join(("bead_doe", "paicad", "exe"))   # 설정 키 이름(문자열 리터럴 정적 검사 회피)
 
@@ -238,52 +254,52 @@ class CommandsCfg(_M):
     os_check: list[str] = Field(default_factory=lambda: list(OS_CHECK_DEFAULT), min_length=1)
     os_solve: list[str] = Field(default_factory=lambda: list(OS_SOLVE_DEFAULT), min_length=1)
     bead_post: list[str] = Field(default_factory=lambda: list(BEAD_POST_DEFAULT), min_length=1)
-    paicad_version: list[str] = Field(default_factory=lambda: list(PAICAD_VERSION_DEFAULT), min_length=1)
-    paicad_fixed_scan: list[str] = Field(default_factory=lambda: list(PAICAD_FIXED_SCAN_DEFAULT), min_length=1)
-    paicad_extract: list[str] = Field(default_factory=lambda: list(PAICAD_EXTRACT_DEFAULT), min_length=1)
-    paicad_tag: list[str] = Field(default_factory=lambda: list(PAICAD_TAG_DEFAULT), min_length=1)
-    paicad_grid: list[str] = Field(default_factory=lambda: list(PAICAD_GRID_DEFAULT), min_length=1)
-    paicad_run: list[str] = Field(default_factory=lambda: list(PAICAD_RUN_DEFAULT), min_length=1)
-    paicad_update: list[str] = Field(default_factory=lambda: list(PAICAD_UPDATE_DEFAULT), min_length=1)
+    paicad_version: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_version"]), min_length=1)
+    paicad_fixed_scan: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_fixed_scan"]), min_length=1)
+    paicad_extract: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_extract"]), min_length=1)
+    paicad_tag: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_tag"]), min_length=1)
+    paicad_grid: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_grid"]), min_length=1)
+    paicad_run: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_run"]), min_length=1)
+    paicad_update: list[str] = Field(default_factory=lambda: list(PAICAD_DEFAULTS["paicad_update"]), min_length=1)
 
 
 # ---------------------------------------------------------------- v0.7.0 비드 최적화(esl_opt_run.md §11)
-# 기본값은 esl.opt.DEFAULTS 와 같다(시험 test_opt_config 가 확인). 값 변경은 설정 파일에서.
+# 기본값은 esl.opt.DEFAULTS 에서 읽는다. 값 변경은 설정 파일에서.
 class OptSizeCfg(_M):
-    tol_rel: float = Field(default=0.02, gt=0, le=1)
-    plate_tol_rel: float = Field(default=0.05, gt=0, le=1)
-    require_inch: bool = True
+    tol_rel: float = _opt("size.tol_rel", gt=0, le=1)
+    plate_tol_rel: float = _opt("size.plate_tol_rel", gt=0, le=1)
+    require_inch: bool = _opt("size.require_inch")
 
 
 class OptTemplateCfg(_M):
-    max_elems: int = Field(default=500000, ge=1)
-    flat_tol_rel: float = Field(default=0.02, gt=0)
-    max_tria_frac: float = Field(default=0.2, ge=0, le=1)
+    max_elems: int = _opt("template.max_elems", ge=1)
+    flat_tol_rel: float = _opt("template.flat_tol_rel", gt=0)
+    max_tria_frac: float = _opt("template.max_tria_frac", ge=0, le=1)
 
 
 class OptBeadCfg(_M):
-    angle: float = Field(default=45.0, gt=0, lt=90)          # deg
-    min_width: float = Field(default=60.0, gt=0)            # mm
-    height: float = Field(default=10.0, gt=0)               # mm
+    angle: float = _opt("bead_defaults.angle", gt=0, lt=90)   # deg
+    min_width: float = _opt("bead_defaults.min_width", gt=0)   # mm
+    height: float = _opt("bead_defaults.height", gt=0)   # mm
 
 
 class OptKeepoutCfg(_M):
-    hole_radius_mm: float = Field(default=15.0, ge=0)
-    edge_band_mm: float = Field(default=10.0, ge=0)
-    hole_min_perimeter_mm: float = Field(default=5.0, ge=0)
-    max_rects: int = Field(default=20, ge=0, le=1000)
-    frame_warn_mm: float = Field(default=1.0, ge=0)
-    rect_name_max: int = Field(default=40, ge=1, le=200)
+    hole_radius_mm: float = _opt("keepout.hole_radius_mm", ge=0)
+    edge_band_mm: float = _opt("keepout.edge_band_mm", ge=0)
+    hole_min_perimeter_mm: float = _opt("keepout.hole_min_perimeter_mm", ge=0)
+    max_rects: int = _opt("keepout.max_rects", ge=0, le=1000)
+    frame_warn_mm: float = _opt("keepout.frame_warn_mm", ge=0)
+    rect_name_max: int = _opt("keepout.rect_name_max", ge=1, le=200)
 
 
 class OptLoadsCfg(_M):
-    default_strategy: Literal["A", "B", "C"] = "A"
-    mac_merge: float = Field(default=0.95, gt=0, le=1)
-    max_cases: int = Field(default=20, ge=1, le=1000)
-    default_k: int = Field(default=5, ge=1)
-    default_objective_norm: Literal["abs", "rel"] = "abs"
-    linkage: Literal["average", "complete", "single", "weighted"] = "average"
-    c0_tol: float = Field(default=0.05, ge=0)
+    default_strategy: Literal["A", "B", "C"] = _opt("loads.default_strategy")
+    mac_merge: float = _opt("loads.mac_merge", gt=0, le=1)
+    max_cases: int = _opt("loads.max_cases", ge=1, le=1000)
+    default_k: int = _opt("loads.default_k", ge=1)
+    default_objective_norm: Literal["abs", "rel"] = _opt("loads.default_objective_norm")
+    linkage: Literal["average", "complete", "single", "weighted"] = _opt("loads.linkage")
+    c0_tol: float = _opt("loads.c0_tol", ge=0)
 
     @model_validator(mode="after")
     def _k(self) -> "OptLoadsCfg":
@@ -293,16 +309,16 @@ class OptLoadsCfg(_M):
 
 
 class OptModeCfg(_M):
-    rule_version: int = Field(default=1, ge=1)
-    dent_resid_min: float = Field(default=0.5, ge=0, le=1)
-    dent_conc_min: float = Field(default=0.6, ge=0, le=1)
-    dent_area_frac: float = Field(default=0.05, gt=0, le=1)
-    min_energy_rel: float = Field(default=1.0e-6, ge=0)
+    rule_version: int = _opt("mode.rule_version", ge=1)
+    dent_resid_min: float = _opt("mode.dent_resid_min", ge=0, le=1)
+    dent_conc_min: float = _opt("mode.dent_conc_min", ge=0, le=1)
+    dent_area_frac: float = _opt("mode.dent_area_frac", gt=0, le=1)
+    min_energy_rel: float = _opt("mode.min_energy_rel", ge=0)
 
 
 class OptSolverCfg(_M):
-    drill_factor: float = Field(default=1.0e-4, gt=0)
-    backend: str = "auto"
+    drill_factor: float = _opt("solver.drill_factor", gt=0)
+    backend: str = _opt("solver.backend")
     # 자체 쉘 솔버 해 수용 검사(D-0.14-RESID). None = 코어 기본값(esl.config.SOLVER_CHECK_DEFAULTS) — 지정했을 때만
     # dump 에 넣는다(코어 opt DEFAULTS 와 같은 모양·DOE 설정 해시 불변)
     resid_rel_cap: float | None = Field(default=None, gt=0, lt=1)
@@ -320,67 +336,63 @@ class OptSolverCfg(_M):
 
 
 class OptLicenseRetryCfg(_M):
-    max: int = Field(default=3, ge=0, le=100)
-    wait_s: float = Field(default=300, ge=0)
+    max: int = _opt("solve.license_retry.max", ge=0, le=100)
+    wait_s: float = _opt("solve.license_retry.wait_s", ge=0)
 
 
 OPT_SOLVE_ENV_KEYS = ("ALTAIR_LICENSE_PATH", "ALTAIR_HOME")      # + OMP_* (계약 §8.1)
 
 
 class OptSolveCfg(_M):
-    nt: int = Field(default=4, ge=1, le=1024)
-    desmax: int = Field(default=30, ge=1, le=10000)
-    timeout_h: float = Field(default=12, gt=0)
-    log_tail_lines: int = Field(default=2000, ge=1)
-    error_patterns: list[str] = Field(default_factory=lambda: [r"(?m)^\s*\*\*\* ERROR"])
-    converged_patterns: list[str] = Field(default_factory=lambda: ["OPTIMIZATION HAS CONVERGED"])
-    license_patterns: list[str] = Field(default_factory=lambda: [
-        r"(?i)license.*(not available|checkout failed|insufficient|exceeded)", r"(?i)ALM_\w+_ERROR"])
+    nt: int = _opt("solve.nt", ge=1, le=1024)
+    desmax: int = _opt("solve.desmax", ge=1, le=10000)
+    timeout_h: float = _opt("solve.timeout_h", gt=0)
+    log_tail_lines: int = _opt("solve.log_tail_lines", ge=1)
+    error_patterns: list[str] = _opt("solve.error_patterns")
+    converged_patterns: list[str] = _opt("solve.converged_patterns")
+    license_patterns: list[str] = _opt("solve.license_patterns")
     license_retry: OptLicenseRetryCfg = OptLicenseRetryCfg()
-    env: dict[str, str] = Field(default_factory=dict)
-    iteration_pattern: str = r"(?m)^\s*ITERATION\s+(\d+)"
-    objective_pattern: str = r"(?im)^\s*Objective\s+Function\b[^=\n]*=\s*([-+]?[0-9.]+(?:[EeDd][-+]?\d+)?)"
-    compliance_pattern: str = (r"(?m)^\s*\|\s*\d+\s*\|[^|\n]*\|\s*COMPL\w*\s*\|[^|\n]*\|[^|\n]*\|\s*(\d+)\s*\|"
-                               r"\s*([-+]?[0-9.]+(?:[EeDd][-+]?\d+)?)")
-    memory_patterns: list[str] = Field(default_factory=lambda: [r"(?i)(insufficient|not enough)\s+memory",
-                                                                r"(?i)memory allocation failed"])
+    env: dict[str, str] = _opt("solve.env")
+    iteration_pattern: str = _opt("solve.iteration_pattern")
+    objective_pattern: str = _opt("solve.objective_pattern")
+    compliance_pattern: str = (_opt("solve.compliance_pattern"))
+    memory_patterns: list[str] = _opt("solve.memory_patterns")
     # ERROR 블록 상세(failure_message·solve/os_errors.txt): 오류 다음 상세 줄 수, 앞 문맥(See next message …) 줄 수
-    error_detail_lines: int = Field(default=4, ge=0, le=100)
-    error_context_lines: int = Field(default=8, ge=0, le=100)
-    error_context_pattern: str = r"(?i)See next message about line\s+(\d+)"
-    error_card_pattern: str = (r"(?i)\(this is\s+(?:continuation line\s+(\d+)\s+of\s+)?([A-Z][A-Z0-9_]*)\s*,\s*"
-                               r"([^\s)]+)\s+bulk data\)")
-    error_code_pattern: str = r"ERROR\s*#\s*(\d+)"
-    error_message_max: int = Field(default=480, ge=80, le=500)     # 작업 failure_message 열 500자
+    error_detail_lines: int = _opt("solve.error_detail_lines", ge=0, le=100)
+    error_context_lines: int = _opt("solve.error_context_lines", ge=0, le=100)
+    error_context_pattern: str = _opt("solve.error_context_pattern")
+    error_card_pattern: str = (_opt("solve.error_card_pattern"))
+    error_code_pattern: str = _opt("solve.error_code_pattern")
+    error_message_max: int = _opt("solve.error_message_max", ge=80, le=500)   # 작업 failure_message 열 500자
 
 
 class OptPostCfg(_M):
-    png_px: list[int] = Field(default_factory=lambda: [1600, 900], min_length=2, max_length=2)
-    bead_area_thr_rel: float = Field(default=0.1, ge=0, le=1)
-    report_map_cells: list[int] = Field(default_factory=lambda: [96, 54], min_length=2, max_length=2)
+    png_px: list[int] = _opt("post.png_px", min_length=2, max_length=2)
+    bead_area_thr_rel: float = _opt("post.bead_area_thr_rel", ge=0, le=1)
+    report_map_cells: list[int] = _opt("post.report_map_cells", min_length=2, max_length=2)
 
 
 class OptCheckCfg(_M):
-    bead_width_elem_factor: float = Field(default=2.0, ge=0)
-    min_nodes_per_cell: float = Field(default=64, ge=0)
-    max_aspect: float = Field(default=10.0, gt=0)
-    max_warp_deg: float = Field(default=15.0, gt=0)
+    bead_width_elem_factor: float = _opt("check.bead_width_elem_factor", ge=0)
+    min_nodes_per_cell: float = _opt("check.min_nodes_per_cell", ge=0)
+    max_aspect: float = _opt("check.max_aspect", gt=0)
+    max_warp_deg: float = _opt("check.max_warp_deg", gt=0)
 
 
 class OptGridCfg(_M):
-    nx: int = Field(default=24, ge=1, le=1000)
-    ny: int = Field(default=14, ge=1, le=1000)
+    nx: int = _opt("grid.nx", ge=1, le=1000)
+    ny: int = _opt("grid.ny", ge=1, le=1000)
 
 
 class OptUiCfg(_M):
-    max_preview_points: int = Field(default=20000, ge=10)
+    max_preview_points: int = _opt("ui.max_preview_points", ge=10)
 
 
 class OptRunCfg(_M):
     """비드 최적화(esl_opt_run.md §11). 섹션이 없으면 enabled false(POST /opt/runs 503 OPT_RUN_DISABLED)."""
 
-    enabled: bool = False
-    max_entries: int = Field(default=200, ge=1, le=10000)
+    enabled: bool = _opt("enabled")
+    max_entries: int = _opt("max_entries", ge=1, le=10000)
     size: OptSizeCfg = OptSizeCfg()
     template: OptTemplateCfg = OptTemplateCfg()
     bead_defaults: OptBeadCfg = OptBeadCfg()
@@ -393,15 +405,15 @@ class OptRunCfg(_M):
     check: OptCheckCfg = OptCheckCfg()
     grid: OptGridCfg = OptGridCfg()
     ui: OptUiCfg = OptUiCfg()
-    load_source_default: str | None = Field(default="full", min_length=1, max_length=32)   # v0.24.4 P3(esl_jig_case.md §9·§11)
+    load_source_default: str | None = _opt("load_source_default", min_length=1, max_length=32)   # v0.24.4 P3(esl_jig_case.md §9·§11)
 
 
 # ---------------------------------------------------------------- v0.9.0 비드 DOE(esl_bead_doe.md §14)
-# 기본값은 esl.doe.DEFAULTS 와 같다(시험 test_doe_config 가 확인). 값 변경은 설정 파일에서. 크기 허용·구멍 루프·솔버·셀
+# 기본값은 esl.doe.DEFAULTS 에서 읽는다. 값 변경은 설정 파일에서. 크기 허용·구멍 루프·솔버·셀
 # 매핑은 opt_run·library 키를 재사용한다(새 키 없음).
 class BeadDoeSameCfg(_M):
-    max_assem_mb: float = Field(default=4096, gt=0)          # ① Case 폴더 rad/inc 합계 상한(BD-D-13, Q1 A)
-    engine_rad: bool = False      # v0.12.1 prep/assem_full 에 엔진 rad(<stem>_NNNN.rad, NNNN≠0000) 포함 여부(체결 정의 없음)
+    max_assem_mb: float = _doe("same.max_assem_mb", gt=0)   # ① Case 폴더 rad/inc 합계 상한(BD-D-13, Q1 A)
+    engine_rad: bool = _doe("same.engine_rad")   # v0.12.1 prep/assem_full 에 엔진 rad(<stem>_NNNN.rad, NNNN≠0000) 포함 여부(체결 정의 없음)
 
 
 _KW_PATH = re.compile(r"^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*$")
@@ -411,15 +423,14 @@ class BeadDoeFixedScanCfg(_M):
     """v0.12.1 paicad 스캔 사본(prep/assem_full)만 집합 카드 정규화(원본·모핑 사본 불변, esl.doe.assem_full).
     paicad 0.14.0 은 /GRNOD/{NODE,PART,GRNOD}/<id>·/SURF/{PART,SEG,SURF}/<id>(id = kw[2]) 만 읽는다."""
 
-    enabled: bool = True                      # 정규화 전체 켜고 끄기
-    rules: list[list[str]] = Field(default_factory=lambda: [["SURF/PART/EXT", "SURF/PART"], ["SURF/PART/ALL", "SURF/PART"]],
-                                   max_length=50)        # 키워드 줄만(데이터 그대로)
-    expand_subset: bool = True                # /SURF/SUBSET/<EXT|ALL>/<id>·/GRNOD/SUBSET/<id> → 파트 목록 /…/PART/<id>
-    expand_gene: bool = True                  # /GRNOD/GENE(first last 쌍)·GEN_INCR → /GRNOD/NODE/<id>
-    expand_solid: bool = True                 # /SURF/PART·SUBSET 에 솔리드 파트 → /SURF/SEG(EXT 외곽 면·ALL 모든 면)
+    enabled: bool = _doe("fixed_scan.enabled")   # 정규화 전체 켜고 끄기
+    rules: list[list[str]] = _doe("fixed_scan.rules", max_length=50)   # 키워드 줄만(데이터 그대로)
+    expand_subset: bool = _doe("fixed_scan.expand_subset")   # /SURF/SUBSET/<EXT|ALL>/<id>·/GRNOD/SUBSET/<id> → 파트 목록 /…/PART/<id>
+    expand_gene: bool = _doe("fixed_scan.expand_gene")   # /GRNOD/GENE(first last 쌍)·GEN_INCR → /GRNOD/NODE/<id>
+    expand_solid: bool = _doe("fixed_scan.expand_solid")   # /SURF/PART·SUBSET 에 솔리드 파트 → /SURF/SEG(EXT 외곽 면·ALL 모든 면)
     # /SUBSET 해석: auto = starter /BEGIN 버전(Invers)·#RADIOSS STARTER 주석으로 판정(불가 → 2024 규칙), 2024·2026 =
     # 데이터 줄 = 하위 subset ID(파트는 /PART 3번째 칸 subset_ID), legacy = 데이터 줄 id 가 파트여도 허용
-    subset_format: Literal["auto", "2024", "2026", "legacy"] = "auto"
+    subset_format: Literal["auto", "2024", "2026", "legacy"] = _doe("fixed_scan.subset_format")
 
     @model_validator(mode="after")
     def _rules(self):
@@ -430,37 +441,37 @@ class BeadDoeFixedScanCfg(_M):
 
 
 class BeadDoeTimeoutCfg(_M):
-    version: float = Field(default=60, gt=0)
-    fixed_scan: float = Field(default=3600, gt=0)
-    extract: float = Field(default=3600, gt=0)
-    tag: float = Field(default=3600, gt=0)
-    grid: float = Field(default=7200, gt=0)
-    run: float = Field(default=3600, gt=0)
-    update: float = Field(default=1800, gt=0)
+    version: float = _doe("paicad.timeout_s.version", gt=0)
+    fixed_scan: float = _doe("paicad.timeout_s.fixed_scan", gt=0)
+    extract: float = _doe("paicad.timeout_s.extract", gt=0)
+    tag: float = _doe("paicad.timeout_s.tag", gt=0)
+    grid: float = _doe("paicad.timeout_s.grid", gt=0)
+    run: float = _doe("paicad.timeout_s.run", gt=0)
+    update: float = _doe("paicad.timeout_s.update", gt=0)
 
 
 class BeadDoePaicadCfg(_M):
-    exe: str | None = None                                   # setup_config 자동 감지(<런타임 venv>/Scripts/paicad 실행 파일)
-    min_version: str = Field(default="0.15.4", pattern=r"^\d+(\.\d+){0,3}$")
-    pinned_version: str | None = Field(default="0.15.4", pattern=r"^\d+(\.\d+){0,3}$")
-    threads: int = Field(default=4, ge=1, le=1024)
+    exe: str | None = None   # 환경별 값이라 코드 기본값 없음(코어도 None). setup_config 자동 감지(<런타임 venv>/Scripts/paicad 실행 파일)
+    min_version: str = _doe("paicad.min_version", pattern=r"^\d+(\.\d+){0,3}$")
+    pinned_version: str | None = _doe("paicad.pinned_version", pattern=r"^\d+(\.\d+){0,3}$")
+    threads: int = _doe("paicad.threads", ge=1, le=1024)
     timeout_s: BeadDoeTimeoutCfg = BeadDoeTimeoutCfg()
-    options: dict[str, Any] = Field(default_factory=dict)    # paicad shell options.json 내용(선택)
-    env: dict[str, str] = Field(default_factory=dict)
-    keep_files_top: int = Field(default=3, ge=0, le=1000)
-    check_interval_s: float = Field(default=600, gt=0)       # 워커 paicad/gmsh 점검 주기
+    options: dict[str, Any] = _doe("paicad.options")   # paicad shell options.json 내용(선택)
+    env: dict[str, str] = _doe("paicad.env")
+    keep_files_top: int = _doe("paicad.keep_files_top", ge=0, le=1000)
+    check_interval_s: float = _doe("paicad.check_interval_s", gt=0)   # 워커 paicad/gmsh 점검 주기
 
 
 class BeadDoeMeshCfg(_M):
-    size_min_mm: float = Field(default=1.0, gt=0)
-    size_max_mm: float = Field(default=20.0, gt=0)
-    min_size_factor: float = Field(default=0.2, gt=0, le=1)
-    curvature_n: int = Field(default=12, ge=0, le=1000)
-    algorithm: int = Field(default=8, ge=1, le=11)
-    min_quad_frac: float = Field(default=0.8, ge=0, le=1)
-    max_elems: int = Field(default=500000, ge=1)
-    timeout_s: float = Field(default=1800, gt=0)
-    occ_sew_faces: int = Field(default=0, ge=0, le=1)        # gmsh Geometry.OCCSewFaces(0 = 계약 기본, 면 따로인 STEP 은 1)
+    size_min_mm: float = _doe("mesh.size_min_mm", gt=0)
+    size_max_mm: float = _doe("mesh.size_max_mm", gt=0)
+    min_size_factor: float = _doe("mesh.min_size_factor", gt=0, le=1)
+    curvature_n: int = _doe("mesh.curvature_n", ge=0, le=1000)
+    algorithm: int = _doe("mesh.algorithm", ge=1, le=11)
+    min_quad_frac: float = _doe("mesh.min_quad_frac", ge=0, le=1)
+    max_elems: int = _doe("mesh.max_elems", ge=1)
+    timeout_s: float = _doe("mesh.timeout_s", gt=0)
+    occ_sew_faces: int = _doe("mesh.occ_sew_faces", ge=0, le=1)   # gmsh Geometry.OCCSewFaces(0 = 계약 기본, 면 따로인 STEP 은 1)
 
     @model_validator(mode="after")
     def _range(self) -> "BeadDoeMeshCfg":
@@ -470,13 +481,13 @@ class BeadDoeMeshCfg(_M):
 
 
 class BeadDoeDoeCfg(_M):
-    default_method: Literal["lhs", "halton", "fullfact"] = "lhs"
-    default_n: int = Field(default=30, ge=2)
-    seed: int = Field(default=1, ge=0, le=2 ** 32 - 1)
-    levels_default: int = Field(default=3, ge=2, le=9)
-    levels_max: int = Field(default=9, ge=2, le=9)
-    round_mm: float = Field(default=0.01, gt=0)
-    default_types: list[Literal["D", "W", "U", "V"]] = Field(default_factory=lambda: ["D", "W"])
+    default_method: Literal["lhs", "halton", "fullfact"] = _doe("doe.default_method")
+    default_n: int = _doe("doe.default_n", ge=2)
+    seed: int = _doe("doe.seed", ge=0, le=2 ** 32 - 1)
+    levels_default: int = _doe("doe.levels_default", ge=2, le=9)
+    levels_max: int = _doe("doe.levels_max", ge=2, le=9)
+    round_mm: float = _doe("doe.round_mm", gt=0)
+    default_types: list[Literal["D", "W", "U", "V"]] = _doe("doe.default_types")
 
     @model_validator(mode="after")
     def _lv(self) -> "BeadDoeDoeCfg":
@@ -486,71 +497,71 @@ class BeadDoeDoeCfg(_M):
 
 
 class BeadDoePreviewCfg(_M):
-    w: int = Field(default=320, ge=16, le=4096)
-    h: int = Field(default=240, ge=16, le=4096)
-    view_dir: Literal["auto"] | list[float] = "auto"
-    tilt_deg: float = Field(default=20, ge=0, le=90)
-    margin: float = Field(default=1.15, gt=0)
-    disp_range_mm: Literal["auto"] | list[float] = "auto"
+    w: int = _doe("preview.w", ge=16, le=4096)
+    h: int = _doe("preview.h", ge=16, le=4096)
+    view_dir: Literal["auto"] | list[float] = _doe("preview.view_dir")
+    tilt_deg: float = _doe("preview.tilt_deg", ge=0, le=90)
+    margin: float = _doe("preview.margin", gt=0)
+    disp_range_mm: Literal["auto"] | list[float] = _doe("preview.disp_range_mm")
 
 
 class BeadDoeGridCfg(_M):
-    """v0.17.2(이슈 #63, esl.doe.DEFAULTS["grid"] 거울): 미리보기 grid 셀 중 판정된 셀(READY·충돌·고정 스킵) 비율이
+    """v0.17.2(이슈 #63, 기본값 = esl.doe.DEFAULTS["grid"]): 미리보기 grid 셀 중 판정된 셀(READY·충돌·고정 스킵) 비율이
     min_ok_frac 미만이거나 READY 0 이면 BD_GRID 실패(GRID_TOO_FEW_OK·GRID_ALL_FAILED)."""
 
-    min_ok_frac: float = Field(default=0.5, ge=0, le=1)
+    min_ok_frac: float = _doe("grid.min_ok_frac", ge=0, le=1)
 
 
 class BeadDoeRunCfg(_M):
-    parallel: int = Field(default=2, ge=1, le=64)
-    memory_margin: float = Field(default=0.7, gt=0, le=1)
+    parallel: int = _doe("run.parallel", ge=1, le=64)
+    memory_margin: float = _doe("run.memory_margin", gt=0, le=1)
 
 
 class BeadDoeSolveCfg(_M):
-    reaction_warn: float = Field(default=0.01, ge=0)
+    reaction_warn: float = _doe("solve.reaction_warn", ge=0)
 
 
 class BeadDoeBoundaryCfg(_M):
-    fastener_warn_mm: float = Field(default=10.0, ge=0)
-    load_warn_mm: float = Field(default=20.0, ge=0)
-    load_share_min: float = Field(default=0.2, ge=0, le=1)
+    fastener_warn_mm: float = _doe("boundary.fastener_warn_mm", ge=0)
+    load_warn_mm: float = _doe("boundary.load_warn_mm", ge=0)
+    load_share_min: float = _doe("boundary.load_share_min", ge=0, le=1)
 
 
 class BeadDoeView3dSceneCfg(_M):
     """v0.25.1 VL(esl_view3d_scene_legend.md §7.1) 낙하 씬별 3D 묶음 — 해시·스냅샷 밖(보기 설정)."""
 
-    enabled: bool = True                                         # 끄면 씬 묶음·사이드카를 만들지 않음(= v0.25.0 과 같은 파일 집합)
-    max_mb: float = Field(default=1024, ge=0, le=65536)          # 스터디당 씬 묶음 추정 용량 한도(0 = 한도 없음)
-    diff_cell_h_mult: float = Field(default=2.0, ge=0.5, le=8)   # 차이 격자 셀 = max(rank.jig_grid.cell_mm, 이 값 × 변 길이 중앙값)
+    enabled: bool = _doe("view3d.scene.enabled")   # 끄면 씬 묶음·사이드카를 만들지 않음(= v0.25.0 과 같은 파일 집합)
+    max_mb: float = _doe("view3d.scene.max_mb", ge=0, le=65536)   # 스터디당 씬 묶음 추정 용량 한도(0 = 한도 없음)
+    diff_cell_h_mult: float = _doe("view3d.scene.diff_cell_h_mult", ge=0.5, le=8)   # 차이 격자 셀 = max(rank.jig_grid.cell_mm, 이 값 × 변 길이 중앙값)
 
 
 class BeadDoeView3dCfg(_M):
-    top_k: int = Field(default=3, ge=0, le=50)
-    jig: bool = True                                             # v0.23.2 지그 응답 3D(esl_v0232_fixes.md §4.2)
-    jig_support_max: int = Field(default=64, ge=1, le=2000)      # 지그 3D tie 고정 마커 최대 수(표시만)
-    jig_diag: bool = True                                        # v0.23.3 지그 진단 3D·하중 정의 탭 자료(esl_jig_view.md §6)
-    jig_tie_gap_mm: float = Field(default=5.0, ge=0.0, le=1000.0)  # v0.23.3 지그 노드 상대 부품 찾기 거리(deck 표면 최근접, 보고만)
-    regen_keep_backups: int = Field(default=1, ge=0, le=20)      # v0.23.3 3D 다시 만들기가 옮긴 이전 진단 폴더(_backup) 유지 개수(0 = 백업 안 함, esl_jig_view.md §3)
-    recon: bool = True                                           # v0.24.1 노드 힘 출처 기준 3D 재현 진단(recon.json·recon.bin, esl_view3d_sources.md §5.2)
+    top_k: int = _doe("view3d.top_k", ge=0, le=50)
+    jig: bool = _doe("view3d.jig")   # v0.23.2 지그 응답 3D(esl_v0232_fixes.md §4.2)
+    jig_support_max: int = _doe("view3d.jig_support_max", ge=1, le=2000)   # 지그 3D tie 고정 마커 최대 수(표시만)
+    jig_diag: bool = _doe("view3d.jig_diag")   # v0.23.3 지그 진단 3D·하중 정의 탭 자료(esl_jig_view.md §6)
+    jig_tie_gap_mm: float = _doe("view3d.jig_tie_gap_mm", ge=0.0, le=1000.0)  # v0.23.3 지그 노드 상대 부품 찾기 거리(deck 표면 최근접, 보고만)
+    regen_keep_backups: int = _doe("view3d.regen_keep_backups", ge=0, le=20)   # v0.23.3 3D 다시 만들기가 옮긴 이전 진단 폴더(_backup) 유지 개수(0 = 백업 안 함, esl_jig_view.md §3)
+    recon: bool = _doe("view3d.recon")   # v0.24.1 노드 힘 출처 기준 3D 재현 진단(recon.json·recon.bin, esl_view3d_sources.md §5.2)
     scene: BeadDoeView3dSceneCfg = BeadDoeView3dSceneCfg()       # v0.25.1 VL 낙하 씬별 3D 묶음(esl_view3d_scene_legend.md §7.1)
-    jig_force_marks_max: int = Field(default=512, ge=1)          # v0.25.2 JF 3D 강제·못 붙임 체결부 표식 최대 수(esl_tstar_manual_jig_force.md §4.3 — 해시 밖)
+    jig_force_marks_max: int = _doe("view3d.jig_force_marks_max", ge=1)   # v0.25.2 JF 3D 강제·못 붙임 체결부 표식 최대 수(esl_tstar_manual_jig_force.md §4.3 — 해시 밖)
 
 
 class BeadDoeBforceCfg(_M):
     """v0.24.0 경계력 ESL(esl_bforce.md §9): enabled = 계산(Case 에 경계력 결과가 있을 때), grades = 순위에 쓸 데이터 등급(접촉력 전용 —
     full·contact, esl_fint.md §0), view3d = 3D."""
 
-    enabled: bool = False   # v0.24.5 §12 기본 끔(코어 DEFAULTS 거울) — 켜면 v0.24.4 와 같음
-    grades: list[Literal["full", "fint", "contact"]] = Field(default_factory=lambda: ["full", "contact"], min_length=1)
-    view3d: bool = True
+    enabled: bool = _doe("bforce.enabled")   # v0.24.5 §12 기본 끔(코어 DEFAULTS) — 켜면 v0.24.4 와 같음
+    grades: list[Literal["full", "fint", "contact"]] = _doe("bforce.grades", min_length=1)
+    view3d: bool = _doe("bforce.view3d")
 
 
 class BeadDoeFintCfg(_M):
     """v0.24.0 내력 ESL(esl_fint.md §9): enabled = 계산(Case 에 FINT 결과가 있을 때), grades = 순위에 쓸 등급(fint), view3d = 3D."""
 
-    enabled: bool = False   # v0.24.5 §12 기본 끔(코어 DEFAULTS 거울) — 켜면 v0.24.4 와 같음
-    grades: list[Literal["fint"]] = Field(default_factory=lambda: ["fint"], min_length=1)
-    view3d: bool = True
+    enabled: bool = _doe("fint.enabled")   # v0.24.5 §12 기본 끔(코어 DEFAULTS) — 켜면 v0.24.4 와 같음
+    grades: list[Literal["fint"]] = _doe("fint.grades", min_length=1)
+    view3d: bool = _doe("fint.view3d")
 
 
 class BeadDoeEvalBox(_M):
@@ -564,51 +575,49 @@ _JIG_FIXED_KINDS = ("INTER_TYPE2_SECONDARY", "INTER_TYPE2_MAIN", "RBE2", "RBE3",
 
 
 class BeadDoeRankJigCfg(_M):
-    """v0.23.0 지그 순위(esl.doe.DEFAULTS["rank"]["jig"] 거울, 계약 esl_jig_rank.md §6)."""
+    """v0.23.0 지그 순위(기본값 = esl.doe.DEFAULTS["rank"]["jig"], 계약 esl_jig_rank.md §6)."""
 
-    enabled: bool = True
-    fix_kinds: list[str] = Field(default_factory=lambda: ["INTER_TYPE2_SECONDARY", "INTER_TYPE2_MAIN"], min_length=1,
-                                 max_length=7)
-    contact_gap_mm: float = Field(default=2.0, gt=0)
-    knn: int = Field(default=8, ge=1, le=64)
-    chunk_nodes: int = Field(default=65536, ge=1024, le=2 ** 20)
-    max_surf_tris: int = Field(default=20000000, ge=1)
-    max_regions: int = Field(default=8, ge=1, le=32)
-    min_regions: int = Field(default=2, ge=1)
-    min_region_nodes: int = Field(default=3, ge=1)
-    min_region_area_mm2: float = Field(default=25.0, ge=0)
-    patch_count: int = Field(default=6, ge=1, le=32)
-    body_force: bool = True
-    basis_tangential: bool = True
-    n_modes: int = Field(default=4, ge=0, le=20)
-    rho_t_mm3: float = Field(default=7.85e-9, gt=0)
-    modes_sigma: float = 0.0
-    modes_tol: float = Field(default=1e-8, ge=0)
-    modes_maxiter: int = Field(default=2000, ge=1, le=100000)
-    modes_ref321: bool = False
-    w_inplane: float = Field(default=0.1, ge=0, le=1)
-    reg_force: float = Field(default=1e-3, ge=0)
-    reg_modes: float = Field(default=0.0, ge=0)
-    ridge: float = Field(default=1e-8, ge=0)
-    active_tol: float = Field(default=1e-3, gt=0, lt=1)
-    mac_min: float = Field(default=0.9, gt=0, le=1)
-    umax_err_max: float = Field(default=0.2, gt=0)
-    tie_rel_warn: float = Field(default=0.1, gt=0)
-    cancel_warn: float = Field(default=0.5, gt=0, le=1)
-    work_eff_min: float = Field(default=0.05, gt=0, lt=1)
-    tie_spread_min: float = Field(default=0.02, ge=0, lt=1)
+    enabled: bool = _doe("rank.jig.enabled")
+    fix_kinds: list[str] = _doe("rank.jig.fix_kinds", min_length=1, max_length=7)
+    contact_gap_mm: float = _doe("rank.jig.contact_gap_mm", gt=0)
+    knn: int = _doe("rank.jig.knn", ge=1, le=64)
+    chunk_nodes: int = _doe("rank.jig.chunk_nodes", ge=1024, le=2 ** 20)
+    max_surf_tris: int = _doe("rank.jig.max_surf_tris", ge=1)
+    max_regions: int = _doe("rank.jig.max_regions", ge=1, le=32)
+    min_regions: int = _doe("rank.jig.min_regions", ge=1)
+    min_region_nodes: int = _doe("rank.jig.min_region_nodes", ge=1)
+    min_region_area_mm2: float = _doe("rank.jig.min_region_area_mm2", ge=0)
+    patch_count: int = _doe("rank.jig.patch_count", ge=1, le=32)
+    body_force: bool = _doe("rank.jig.body_force")
+    basis_tangential: bool = _doe("rank.jig.basis_tangential")
+    n_modes: int = _doe("rank.jig.n_modes", ge=0, le=20)
+    rho_t_mm3: float = _doe("rank.jig.rho_t_mm3", gt=0)
+    modes_sigma: float = _doe("rank.jig.modes_sigma")
+    modes_tol: float = _doe("rank.jig.modes_tol", ge=0)
+    modes_maxiter: int = _doe("rank.jig.modes_maxiter", ge=1, le=100000)
+    modes_ref321: bool = _doe("rank.jig.modes_ref321")
+    w_inplane: float = _doe("rank.jig.w_inplane", ge=0, le=1)
+    reg_force: float = _doe("rank.jig.reg_force", ge=0)
+    reg_modes: float = _doe("rank.jig.reg_modes", ge=0)
+    ridge: float = _doe("rank.jig.ridge", ge=0)
+    active_tol: float = _doe("rank.jig.active_tol", gt=0, lt=1)
+    mac_min: float = _doe("rank.jig.mac_min", gt=0, le=1)
+    umax_err_max: float = _doe("rank.jig.umax_err_max", gt=0)
+    tie_rel_warn: float = _doe("rank.jig.tie_rel_warn", gt=0)
+    cancel_warn: float = _doe("rank.jig.cancel_warn", gt=0, le=1)
+    work_eff_min: float = _doe("rank.jig.work_eff_min", gt=0, lt=1)
+    tie_spread_min: float = _doe("rank.jig.tie_spread_min", ge=0, lt=1)
     # v0.24.4 새 키(esl_jig_case.md §11, esl.mech.jig.JIG_DEFAULTS·JIG_NEW_KEYS 거울): 세 방식·tie 구속 성분·법선·3-2-1 면내·스프링.
     # 옛 스냅샷(키 없음)의 뜻 = esl.mech.jig_bc.LEGACY_ABSENT(translation·fixed). spring_alpha 기본 0.01(메인 결정 — α=1 은 prescribed 와 구분 안 됨)
-    tie_dofs: Literal["normal", "translation"] = "normal"
-    methods: list[Literal["fixed", "prescribed", "spring"]] = Field(
-        default_factory=lambda: ["prescribed", "spring"], min_length=1, max_length=3)
-    normal_kink_deg: float = Field(default=45.0, gt=0, lt=180)
-    aux321_dup_deg: float = Field(default=10.0, gt=0, lt=90)
-    aux_reaction_warn: float = Field(default=0.05, ge=0)
-    spring_k_mode: Literal["auto", "value"] = "auto"
-    spring_alpha: float = Field(default=0.01, ge=1e-3)
-    spring_k_value: float | None = Field(default=None, gt=0)
-    spring_alpha_scan: list[float] = Field(default_factory=list, max_length=16)
+    tie_dofs: Literal["normal", "translation"] = _doe("rank.jig.tie_dofs")
+    methods: list[Literal["fixed", "prescribed", "spring"]] = _doe("rank.jig.methods", min_length=1, max_length=3)
+    normal_kink_deg: float = _doe("rank.jig.normal_kink_deg", gt=0, lt=180)
+    aux321_dup_deg: float = _doe("rank.jig.aux321_dup_deg", gt=0, lt=90)
+    aux_reaction_warn: float = _doe("rank.jig.aux_reaction_warn", ge=0)
+    spring_k_mode: Literal["auto", "value"] = _doe("rank.jig.spring_k_mode")
+    spring_alpha: float = _doe("rank.jig.spring_alpha", ge=1e-3)
+    spring_k_value: float | None = _doe("rank.jig.spring_k_value", gt=0)
+    spring_alpha_scan: list[float] = _doe("rank.jig.spring_alpha_scan", max_length=16)
 
     @field_validator("fix_kinds")
     @classmethod
@@ -641,45 +650,42 @@ class BeadDoeRankJigCfg(_M):
         return self
 
 
-from .opt_core import LT_CELL_MAX_MM  # noqa: E402  v0.20.0 LT 셀 크기 상한 — 코어 transfer_plan.CELL_MAX_MM 한 곳(어댑터 경유)
-
-
 class BeadDoeRankJigGridForceCfg(_M):
-    """v0.25.2 JF 체결부 아닌 곳 강제 부여(esl_tstar_manual_jig_force.md §3.6·§8.1 — esl.doe.DEFAULTS["rank"]["jig_grid"]["tie_force"] 거울).
+    """v0.25.2 JF 체결부 아닌 곳 강제 부여(esl_tstar_manual_jig_force.md §3.6·§8.1 — 기본값 = esl.doe.DEFAULTS["rank"]["jig_grid"]["tie_force"]).
     새 스냅샷 rank.jig_grid.tie_force 로 고정(해시 안). max_dist_mm null = 거리 한도 없음(사용자 결정 D-0.25.2-24)."""
 
-    enabled: bool = True
-    max_dist_mm: float | None = Field(default=None, gt=0)       # null = 한도 없음, 값 = max(값, snap 한도)
-    normal_deg: float = Field(default=90.0, gt=0, le=90)         # 강제 단계 법선 조건(90 = 조건 없음)
+    enabled: bool = _doe("rank.jig_grid.tie_force.enabled")
+    max_dist_mm: float | None = _doe("rank.jig_grid.tie_force.max_dist_mm", gt=0)   # null = 한도 없음, 값 = max(값, snap 한도)
+    normal_deg: float = _doe("rank.jig_grid.tie_force.normal_deg", gt=0, le=90)   # 강제 단계 법선 조건(90 = 조건 없음)
 
 
 class BeadDoeRankJigGridCfg(_M):
-    """v0.24.8 ④·옛 ③ 격자 지그(esl.doe.DEFAULTS["rank"]["jig_grid"] 거울, 계약 esl_jig_grid_map.md §7.1). 해시 안 키 = cell_mm·tie_*·
+    """v0.24.8 ④·옛 ③ 격자 지그(기본값 = esl.doe.DEFAULTS["rank"]["jig_grid"], 계약 esl_jig_grid_map.md §7.1). 해시 안 키 = cell_mm·tie_*·
     sample_*(esl.mech.grid_map.HASH_EXCLUDE 밖), 해시 밖 = conv_mm·area_ratio_warn·conv_warn·frame_shift_warn·load_resid_warn·noise_floor_min·
     noise_floor_mismatch·mesh_h_ratio_warn·mesh_tri_frac_warn.
     cell_mm·conv_mm 의 하한 load_transfer.cell_min_mm 는 BeadDoeCfg 가 교차 검사(여기서는 절대 하한 1)."""
 
-    enabled: bool = True
-    cell_mm: float = Field(default=3.0, ge=1, le=LT_CELL_MAX_MM)
-    conv_mm: list[float] = Field(default_factory=lambda: [5.0, 10.0], max_length=3)
-    tie_capture_rel: float = Field(default=0.25, gt=0, le=1)
-    tie_snap_rel: float = Field(default=0.75, ge=0, le=2)
-    tie_normal_deg: float = Field(default=30.0, gt=0, lt=90)
-    tie_miss_frac_max: float = Field(default=0.1, ge=0, le=1)
-    sample_nbr: int = Field(default=1, ge=1, le=3)
-    sample_normal_deg: float = Field(default=45.0, gt=0, le=90)
-    area_ratio_warn: float = Field(default=2.0, gt=1)
-    conv_warn: float = Field(default=0.05, gt=0)
-    frame_shift_warn: float = Field(default=0.5, gt=0)          # × cell_mm
-    load_resid_warn: float = Field(default=1.0e-6, gt=0)
-    noise_floor_min: float = Field(default=0.03, ge=0, le=0.2)  # 격자 순위 불확실 구간 하한(표시 판정 — 정렬 불변)
+    enabled: bool = _doe("rank.jig_grid.enabled")
+    cell_mm: float = _doe("rank.jig_grid.cell_mm", ge=1, le=LT_CELL_MAX_MM)
+    conv_mm: list[float] = _doe("rank.jig_grid.conv_mm", max_length=3)
+    tie_capture_rel: float = _doe("rank.jig_grid.tie_capture_rel", gt=0, le=1)
+    tie_snap_rel: float = _doe("rank.jig_grid.tie_snap_rel", ge=0, le=2)
+    tie_normal_deg: float = _doe("rank.jig_grid.tie_normal_deg", gt=0, lt=90)
+    tie_miss_frac_max: float = _doe("rank.jig_grid.tie_miss_frac_max", ge=0, le=1)
+    sample_nbr: int = _doe("rank.jig_grid.sample_nbr", ge=1, le=3)
+    sample_normal_deg: float = _doe("rank.jig_grid.sample_normal_deg", gt=0, le=90)
+    area_ratio_warn: float = _doe("rank.jig_grid.area_ratio_warn", gt=1)
+    conv_warn: float = _doe("rank.jig_grid.conv_warn", gt=0)
+    frame_shift_warn: float = _doe("rank.jig_grid.frame_shift_warn", gt=0)   # × cell_mm
+    load_resid_warn: float = _doe("rank.jig_grid.load_resid_warn", gt=0)
+    noise_floor_min: float = _doe("rank.jig_grid.noise_floor_min", ge=0, le=0.2)  # 격자 순위 불확실 구간 하한(표시 판정 — 정렬 불변)
     # v0.24.8 fix(D-0.24.8-JG-23): 기준 d000 ↔ 형상 메시 차이(변 길이 중앙값 비·삼각 비율 차) → 격자 순위 noise_floor 상향(표시 판정 — 해시 밖)
-    noise_floor_mismatch: float = Field(default=0.05, ge=0, le=0.2)
-    mesh_h_ratio_warn: float = Field(default=1.25, gt=1)
-    mesh_tri_frac_warn: float = Field(default=0.2, gt=0, le=1)
+    noise_floor_mismatch: float = _doe("rank.jig_grid.noise_floor_mismatch", ge=0, le=0.2)
+    mesh_h_ratio_warn: float = _doe("rank.jig_grid.mesh_h_ratio_warn", gt=1)
+    mesh_tri_frac_warn: float = _doe("rank.jig_grid.mesh_tri_frac_warn", gt=0, le=1)
     # v0.25.2 JF(esl_tstar_manual_jig_force.md §3.6): 강제 부여 블록(해시 안 — 옛 스냅샷은 이 키 없음 = 끔) · 먼 강제 표시 임계(해시 밖 — 경고·참고용·3D 색만)
     tie_force: BeadDoeRankJigGridForceCfg = Field(default_factory=BeadDoeRankJigGridForceCfg)
-    tie_force_far_warn_mm: float = Field(default=10.0, gt=0)
+    tie_force_far_warn_mm: float = _doe("rank.jig_grid.tie_force_far_warn_mm", gt=0)
 
     @field_validator("conv_mm")
     @classmethod
@@ -702,29 +708,29 @@ class BeadDoeCaseJigCfg(_M):
     """v0.24.4 Case ③ ESL 지그 3방식의 워커 tie 준비(esl_jig_case.md §5.1·§11): enabled = 워커가 paicad fixed-scan·deck 표면 캐시를
     Case 폴더에 준비(꺼짐 = hw·fixed-scan 호출 0), timeout_s = fixed-scan 시간 한도(null = bead_doe.paicad.timeout_s.fixed_scan)."""
 
-    enabled: bool = True
-    timeout_s: float | None = Field(default=None, gt=0)
+    enabled: bool = _doe("case_jig.enabled")
+    timeout_s: float | None = _doe("case_jig.timeout_s", gt=0)
 
 
 class BeadDoeRankCfg(_M):
-    """v0.10.0 ESL별 개선 지표(esl.doe.DEFAULTS["rank"] 거울): ratio_tol = '변화 없음' 허용치(③ 은 max(값, noise_floor)),
+    """v0.10.0 ESL별 개선 지표(기본값 = esl.doe.DEFAULTS["rank"]): ratio_tol = '변화 없음' 허용치(③ 은 max(값, noise_floor)),
     per_esl_inline_max = 순위 행에 per_esl 을 넣는 상한(안 수 × ESL 수, 넘으면 GET …/results/per-esl)."""
 
-    ratio_tol: float = Field(default=1e-6, ge=0, lt=1)
-    per_esl_inline_max: int = Field(default=2000, ge=0)
+    ratio_tol: float = _doe("rank.ratio_tol", ge=0, lt=1)
+    per_esl_inline_max: int = _doe("rank.per_esl_inline_max", ge=0)
     # v0.20.0 강성 지표(esl_stiffness_metric.md §6): 순위 지표 metric lin(재풀이 없는 1차 섭동 C_lin, 새 스터디 기본)|solve(재풀이 C — 옛 동작),
     # lin_form ritz(C_ref/ρ — 사용자 확정 기본)|taylor(C_ref(2−ρ)), lin_valid = |ρ−1| 초과 → SM_LIN_RANGE, imbalance_warn = 불평형
     # imbalance_rel 초과 → SM_IMBALANCE. 새 스냅샷에만 doe.rank 로 고정(옛 스냅샷 = 키 없음 = solve)
     # v0.23.0: metric 기본 jig(지그 순위 — 새 스터디, 옛 스냅샷 = 키 없음 = solve), rank.jig = 지그 설정(§6)
-    metric: Literal["lin", "solve", "jig"] = "jig"
-    lin_form: Literal["ritz", "taylor"] = "ritz"
-    lin_valid: float = Field(default=0.3, gt=0)
-    imbalance_warn: float = Field(default=0.02, gt=0, le=1)
+    metric: Literal["lin", "solve", "jig"] = _doe("rank.metric")
+    lin_form: Literal["ritz", "taylor"] = _doe("rank.lin_form")
+    lin_valid: float = _doe("rank.lin_valid", gt=0)
+    imbalance_warn: float = _doe("rank.imbalance_warn", gt=0, le=1)
     # v0.24.0 보완(esl_fint.md §6.2): 보조 지표 umax(평가 영역) — part(전 노드) | exclude_free_edges(자유 경계에서 거리 ≤ eval_free_edge_mm
     # 제외) | box(eval_boxes 합집합 안). 새 스냅샷 doe.rank.eval_region 으로 고정(옛 스냅샷 = 없음 — 결과 바이트 동일)
-    eval_region: Literal["part", "exclude_free_edges", "box"] = "part"
-    eval_free_edge_mm: float = Field(default=10.0, ge=0)
-    eval_boxes: list[BeadDoeEvalBox] = Field(default_factory=list)
+    eval_region: Literal["part", "exclude_free_edges", "box"] = _doe("rank.eval_region")
+    eval_free_edge_mm: float = _doe("rank.eval_free_edge_mm", ge=0)
+    eval_boxes: list[BeadDoeEvalBox] = _doe("rank.eval_boxes")
     jig: BeadDoeRankJigCfg = Field(default_factory=BeadDoeRankJigCfg)
     jig_grid: BeadDoeRankJigGridCfg = Field(default_factory=BeadDoeRankJigGridCfg)   # v0.24.8 ④·옛 ③ 격자 지그(계약 esl_jig_grid_map.md §7.1)
 
@@ -736,26 +742,26 @@ class BeadDoeRankCfg(_M):
 
 
 class BeadDoeLimitsCfg(_M):
-    """계약에 숫자가 명시된 내부 상한(esl.doe.DEFAULTS["limits"] 거울)."""
+    """계약에 숫자가 명시된 내부 상한(기본값 = esl.doe.DEFAULTS["limits"])."""
 
-    max_json_mb: float = Field(default=64, gt=0)
-    seed_max: int = Field(default=2 ** 32 - 1, ge=0)
-    n_min: int = Field(default=2, ge=2)
-    levels_min: int = Field(default=2, ge=2)
-    cluster_k_max: int = Field(default=5, ge=1)
-    ranking_report_rows: int = Field(default=20, ge=1)
-    min_disp_range_mm: float = Field(default=1.0, gt=0)
+    max_json_mb: float = _doe("limits.max_json_mb", gt=0)
+    seed_max: int = _doe("limits.seed_max", ge=0)
+    n_min: int = _doe("limits.n_min", ge=2)
+    levels_min: int = _doe("limits.levels_min", ge=2)
+    cluster_k_max: int = _doe("limits.cluster_k_max", ge=1)
+    ranking_report_rows: int = _doe("limits.ranking_report_rows", ge=1)
+    min_disp_range_mm: float = _doe("limits.min_disp_range_mm", gt=0)
 
 
 class BeadDoeFallbackNofixCfg(_M):
     """v0.15.1 OCC 정리 끔: scopes 순서로 face(그 면만 정리 없이 다시 가져와 대체)·all(세션 전체 정리·봉합 끔)."""
 
-    scopes: list[str] = Field(default_factory=lambda: ["face", "all"], min_length=1, max_length=2)
+    scopes: list[str] = _doe("compare.mesh.fallback.nofix.scopes", min_length=1, max_length=2)
     # face 대체 면 = 정리 없이 가져온 면 중 bbox ± bbox_tol mm·같은 면 종류·넓이 ± area_rtol(상대)이 1개일 때만(0·2개 이상 → 건너뜀)
-    bbox_tol: float = Field(default=1e-2, gt=0, le=1.0)
-    area_rtol: float = Field(default=1e-2, gt=0, le=0.5)
+    bbox_tol: float = _doe("compare.mesh.fallback.nofix.bbox_tol", gt=0, le=1.0)
+    area_rtol: float = _doe("compare.mesh.fallback.nofix.area_rtol", gt=0, le=0.5)
     # v0.17.4 C2-D-38 엄격 대응 0개면 정리가 키운 면(조각 → 완전한 구)을 bbox 안·넓이 ≥ area / area_grow_max 로 찾음(≤ 1 = 끔)
-    area_grow_max: float = Field(default=1000.0, ge=0)
+    area_grow_max: float = _doe("compare.mesh.fallback.nofix.area_grow_max", ge=0)
 
     @field_validator("scopes")
     @classmethod
@@ -768,38 +774,37 @@ class BeadDoeFallbackNofixCfg(_M):
 class BeadDoeFallbackSplitCfg(_M):
     """v0.15.1 면 분할: 실패 면을 bbox 중심을 지나는 평면 planes 개(가장 긴 bbox 방향 법선 순)로 나눔."""
 
-    planes: int = Field(default=2, ge=1, le=2)
+    planes: int = _doe("compare.mesh.fallback.split.planes", ge=1, le=2)
 
 
 class BeadDoeFallbackFillCfg(_M):
     """v0.15.1 채움 면 대체: 경계 고리 BSpline 채움(안쪽 (points−1)² 점 통과), 원 면 대비 편차 ≤ tol_factor × h 일 때만."""
 
-    tol_factor: float = Field(default=0.5, ge=0)
-    points: int = Field(default=8, ge=0, le=30)
-    samples: int = Field(default=10, ge=2, le=50)
+    tol_factor: float = _doe("compare.mesh.fallback.fill.tol_factor", ge=0)
+    points: int = _doe("compare.mesh.fallback.fill.points", ge=0, le=30)
+    samples: int = _doe("compare.mesh.fallback.fill.samples", ge=2, le=50)
 
 
 class BeadDoeFallbackSmallCfg(_M):
     """v0.15.1 작은 면 평면 채움: 넓이 < area_mm2 면을 경계만으로 채움(편차 ≤ tol_factor × h)."""
 
-    area_mm2: float = Field(default=50.27, ge=0)
-    tol_factor: float = Field(default=1.0, ge=0)
-    samples: int = Field(default=10, ge=2, le=50)
+    area_mm2: float = _doe("compare.mesh.fallback.small.area_mm2", ge=0)
+    tol_factor: float = _doe("compare.mesh.fallback.small.tol_factor", ge=0)
+    samples: int = _doe("compare.mesh.fallback.small.samples", ge=2, le=50)
 
 
 class BeadDoeCompareMeshFallbackCfg(_M):
     """v0.14.1 면 단위 폴백(esl.doe.mesh_gmsh.mesh_file): 2D 메싱이 실패한 면만 algorithms 순서로 재시도, relax 면 그 면의
     작은 형상 처리·구멍 둘레 분할을 풀고 다시. 실패 면이 max_faces 개를 넘으면 FAILED_MESH."""
 
-    enabled: bool = True
-    algorithms: list[int] = Field(default_factory=lambda: [6, 5, 1], max_length=8)   # gmsh Mesh.Algorithm 번호
-    relax: bool = True
-    max_faces: int = Field(default=20, ge=1, le=1000)
+    enabled: bool = _doe("compare.mesh.fallback.enabled")
+    algorithms: list[int] = _doe("compare.mesh.fallback.algorithms", max_length=8)   # gmsh Mesh.Algorithm 번호
+    relax: bool = _doe("compare.mesh.fallback.relax")
+    max_faces: int = _doe("compare.mesh.fallback.max_faces", ge=1, le=1000)
     # v0.15.1 형상 폴백(이슈 #53 Sphere 면): 단계 묶음 순서(빼면 끔), periodic_types 면은 periodic_order
-    order: list[str] = Field(default_factory=lambda: ["algorithms", "relax", "split", "fill", "small"], max_length=6)
-    periodic_types: list[str] = Field(default_factory=lambda: ["Sphere"], max_length=16)
-    periodic_order: list[str] = Field(default_factory=lambda: ["nofix", "split", "fill", "small", "algorithms", "relax"],
-                                      max_length=6)
+    order: list[str] = _doe("compare.mesh.fallback.order", max_length=6)
+    periodic_types: list[str] = _doe("compare.mesh.fallback.periodic_types", max_length=16)
+    periodic_order: list[str] = _doe("compare.mesh.fallback.periodic_order", max_length=6)
     nofix: BeadDoeFallbackNofixCfg = BeadDoeFallbackNofixCfg()
     split: BeadDoeFallbackSplitCfg = BeadDoeFallbackSplitCfg()
     fill: BeadDoeFallbackFillCfg = BeadDoeFallbackFillCfg()
@@ -826,7 +831,6 @@ class BeadDoeCompareMeshFallbackCfg(_M):
 # v0.16.0 ④ 메시 옵션(esl_compare_mesh_options.md §5): 폴백 사다리 단계 이름(C2-D-18)·메시 입력 형식(C2-D-2, Q2 — .bdf·.fem 은
 # v0.16.x 에서 이 목록을 넓힘)
 COMPARE_LADDER_STAGES = ("cad", "refine_local", "refine_global", "defeature", "remesh", "freeform", "tria")   # v0.16.1 += defeature(SR-D-16), v0.16.3 += freeform·tria(C2-D-26·28)
-COMPARE_LADDER_DEFAULT = ("cad", "refine_local", "refine_global", "freeform", "defeature", "tria")   # v0.16.3 기본 순서
 COMPARE_MESH_FORMATS = (".rad", ".inc")
 # v0.16.1 작은 형상 억제 종류(esl_select_relax.md SR-D-17 — 이 순서로 실행)
 DEFEATURE_KINDS = ("flange", "hole", "slot", "bead", "fillet", "narrow")
@@ -835,10 +839,10 @@ DEFEATURE_KINDS = ("flange", "hole", "slot", "bead", "fillet", "narrow")
 class BeadDoeCompareFaceFailCfg(_M):
     """v0.16.3 면 실패 판정(C2-D-27): 실패 면 종류 ∈ types 또는 gmsh 문구에 patterns(대소문자 무시) → skip 단계를 건너뜀."""
 
-    enabled: bool = True
-    types: list[str] = Field(default_factory=lambda: ["Sphere"], max_length=32)
-    patterns: list[str] = Field(default_factory=lambda: ["periodic surface", "closed loop", "degenerate"], max_length=32)
-    skip: list[str] = Field(default_factory=lambda: ["refine_local", "refine_global"], max_length=8)
+    enabled: bool = _doe("compare.mesh.face_fail.enabled")
+    types: list[str] = _doe("compare.mesh.face_fail.types", max_length=32)
+    patterns: list[str] = _doe("compare.mesh.face_fail.patterns", max_length=32)
+    skip: list[str] = _doe("compare.mesh.face_fail.skip", max_length=8)
 
     @field_validator("skip")
     @classmethod
@@ -852,51 +856,50 @@ class BeadDoeCompareFaceFailCfg(_M):
 class BeadDoeCompareCadRelaxedCfg(_M):
     """v0.17.4 cad_relaxed(C2-D-32): cad 첫 세션 면 실패 → 면 폴백 전에 모델 전체를 ③ 옵션으로 1세션(품질·충실도 통과면 채택)."""
 
-    enabled: bool = True
-    occ_fix_small: int = Field(default=0, ge=0, le=1)
-    curvature_n: int = Field(default=12, ge=0, le=1000)
-    min_size_factor: float = Field(default=0.2, gt=0, le=1)
-    defeature: bool = False    # false = 구멍 메움(compare.defeature) 끔(실측: 정리 끔 + 구멍 메움 끔이 1 성분)
-    fidelity: bool = True      # 원 STEP OCC 삼각화 대비 hausdorff ≤ remesh.fidelity.fail_mm 확인
+    enabled: bool = _doe("compare.mesh.cad_relaxed.enabled")
+    occ_fix_small: int = _doe("compare.mesh.cad_relaxed.occ_fix_small", ge=0, le=1)
+    curvature_n: int = _doe("compare.mesh.cad_relaxed.curvature_n", ge=0, le=1000)
+    min_size_factor: float = _doe("compare.mesh.cad_relaxed.min_size_factor", gt=0, le=1)
+    defeature: bool = _doe("compare.mesh.cad_relaxed.defeature")   # false = 구멍 메움(compare.defeature) 끔(실측: 정리 끔 + 구멍 메움 끔이 1 성분)
+    fidelity: bool = _doe("compare.mesh.cad_relaxed.fidelity")   # 원 STEP OCC 삼각화 대비 hausdorff ≤ remesh.fidelity.fail_mm 확인
     # v0.18.2 C2-D-45: isolate = cad 자식 안이 아니라 부모가 자기 하위 프로세스·자기 제한(timeout_s, null = mesh.timeout_s)으로,
     # fidelity_samples = 충실도 비교 표본 상한(양방향 각각, 고정 간격 — remesh.fidelity.samples_max 보다 크면 그 값)
-    isolate: bool = True
-    timeout_s: float | None = Field(default=900.0, gt=0)
-    fidelity_samples: int = Field(default=20000, ge=1000)
+    isolate: bool = _doe("compare.mesh.cad_relaxed.isolate")
+    timeout_s: float | None = _doe("compare.mesh.cad_relaxed.timeout_s", gt=0)
+    fidelity_samples: int = _doe("compare.mesh.cad_relaxed.fidelity_samples", ge=1000)
 
 
 class BeadDoeCompareLargeCfg(_M):
     """v0.17.4 대형 모델(C2-D-33): STEP 면 > mesh.large_faces 또는 periodic_types 면 있음 → 면 폴백 세션 상한·cad 몫 줄임."""
 
-    periodic_types: list[str] = Field(default_factory=lambda: ["Sphere"], max_length=16)
-    fallback_sessions: int = Field(default=3, ge=0, le=1000)   # 0 = 상한 없음
-    cad_share: float = Field(default=0.15, gt=0, le=1)         # cad 제한 ≤ cad_share × refine.total_timeout_s(auto)
-    tria_timeout_s: float | None = Field(default=900.0, gt=0)   # v0.18.2 C2-D-46 대형 tria 시도 제한(null = tria.timeout_s)
+    periodic_types: list[str] = _doe("compare.mesh.large.periodic_types", max_length=16)
+    fallback_sessions: int = _doe("compare.mesh.large.fallback_sessions", ge=0, le=1000)   # 0 = 상한 없음
+    cad_share: float = _doe("compare.mesh.large.cad_share", gt=0, le=1)   # cad 제한 ≤ cad_share × refine.total_timeout_s(auto)
+    tria_timeout_s: float | None = _doe("compare.mesh.large.tria_timeout_s", gt=0)   # v0.18.2 C2-D-46 대형 tria 시도 제한(null = tria.timeout_s)
 
 
 class BeadDoeCompareMeshCfg(_M):
     """v0.14.0 ④ 메시 프로필(esl_step_compare.md SC-D-5): bead_doe.mesh 를 키별 덮어씀. size_mm 범위는 BeadDoeCfg 가 확인."""
 
-    size_mm: float = Field(default=3.0, gt=0)                # h 고정(auto 아님)
-    curvature_n: int = Field(default=0, ge=0, le=1000)       # 곡률 세분화 끔
-    min_size_factor: float = Field(default=0.8, gt=0, le=1)  # 최소 크기 = h × 이 값
-    extend_from_boundary: int = Field(default=0, ge=0, le=1)  # gmsh Mesh.MeshSizeExtendFromBoundary
-    occ_fix_small: int = Field(default=1, ge=0, le=1)        # gmsh Geometry.OCCFixDegenerated·SmallEdges·SmallFaces
-    feature_angle: float = Field(default=10.0, ge=0, le=180)  # 이슈 #53 BatchMesher feature_angle(기록만 — gmsh 대응 없음)
+    size_mm: float = _doe("compare.mesh.size_mm", gt=0)   # h 고정(auto 아님)
+    curvature_n: int = _doe("compare.mesh.curvature_n", ge=0, le=1000)   # 곡률 세분화 끔
+    min_size_factor: float = _doe("compare.mesh.min_size_factor", gt=0, le=1)  # 최소 크기 = h × 이 값
+    extend_from_boundary: int = _doe("compare.mesh.extend_from_boundary", ge=0, le=1)  # gmsh Mesh.MeshSizeExtendFromBoundary
+    occ_fix_small: int = _doe("compare.mesh.occ_fix_small", ge=0, le=1)   # gmsh Geometry.OCCFixDegenerated·SmallEdges·SmallFaces
+    feature_angle: float = _doe("compare.mesh.feature_angle", ge=0, le=180)  # 이슈 #53 BatchMesher feature_angle(기록만 — gmsh 대응 없음)
     fallback: BeadDoeCompareMeshFallbackCfg = BeadDoeCompareMeshFallbackCfg()   # v0.14.1 면 단위 폴백
     # v0.16.0 메시 방식(esl_compare_mesh_options.md C2-D-9·18): auto = ladder 를 차례로(첫 성공에서 멈춤), cad = [cad],
     # remesh = [remesh]. ladder 는 cad 가 맨 앞, 빼면 그 단계 끔, 중복 금지
-    mode: Literal["cad", "remesh", "freeform", "auto"] = "auto"      # v0.16.3 += freeform(C2-D-26)
-    ladder: list[str] = Field(default_factory=lambda: list(COMPARE_LADDER_DEFAULT), min_length=1,
-                              max_length=len(COMPARE_LADDER_STAGES))
-    keep_tries: bool = False   # true = 사다리 시도 폴더 try_<n>/ 모두 남김(false = 실패 시 마지막 시도만 — 진단용)
+    mode: Literal["cad", "remesh", "freeform", "auto"] = _doe("compare.mesh.mode")   # v0.16.3 += freeform(C2-D-26)
+    ladder: list[str] = _doe("compare.mesh.ladder", min_length=1, max_length=len(COMPARE_LADDER_STAGES))
+    keep_tries: bool = _doe("compare.mesh.keep_tries")   # true = 사다리 시도 폴더 try_<n>/ 모두 남김(false = 실패 시 마지막 시도만 — 진단용)
     face_fail: BeadDoeCompareFaceFailCfg = BeadDoeCompareFaceFailCfg()   # v0.16.3 C2-D-27
-    occ_import_labels: int = Field(default=0, ge=0, le=1)    # v0.16.3 C2-D-31 STEP 라벨 읽기(0 = 안 읽음 — 수천 면 가져오기 시간)
+    occ_import_labels: int = _doe("compare.mesh.occ_import_labels", ge=0, le=1)   # v0.16.3 C2-D-31 STEP 라벨 읽기(0 = 안 읽음 — 수천 면 가져오기 시간)
     cad_relaxed: BeadDoeCompareCadRelaxedCfg = BeadDoeCompareCadRelaxedCfg()   # v0.17.4 C2-D-32
-    large_faces: int = Field(default=1000, ge=0)                                 # v0.17.4 C2-D-33 대형 모델 면 수 기준
+    large_faces: int = _doe("compare.mesh.large_faces", ge=0)   # v0.17.4 C2-D-33 대형 모델 면 수 기준
     large: BeadDoeCompareLargeCfg = BeadDoeCompareLargeCfg()
-    child_margin_s: float = Field(default=30.0, ge=0)        # v0.17.4 C2-D-34 cad 자식 제한 = spawn 제한 − 이 값(≤ 10 %)
-    heartbeat_s: float = Field(default=60.0, gt=0)           # v0.17.4 C2-D-39 메시 하위 프로세스 대기 중 진행 줄 간격
+    child_margin_s: float = _doe("compare.mesh.child_margin_s", ge=0)   # v0.17.4 C2-D-34 cad 자식 제한 = spawn 제한 − 이 값(≤ 10 %)
+    heartbeat_s: float = _doe("compare.mesh.heartbeat_s", gt=0)   # v0.17.4 C2-D-39 메시 하위 프로세스 대기 중 진행 줄 간격
 
     @field_validator("ladder")
     @classmethod
@@ -910,11 +913,11 @@ class BeadDoeCompareMeshCfg(_M):
 class BeadDoeCompareRemeshFidelityCfg(_M):
     """v0.16.0 재메시 충실도(C2-D-13): hausdorff > warn_mm 경고, > fail_mm 실패(null = 끔), 샘플 상한(고정 간격 추출)."""
 
-    warn_mm: float = Field(default=0.3, gt=0)
-    fail_mm: float | None = Field(default=1.5, gt=0)
-    samples_max: int = Field(default=200000, ge=1)
+    warn_mm: float = _doe("compare.remesh.fidelity.warn_mm", gt=0)
+    fail_mm: float | None = _doe("compare.remesh.fidelity.fail_mm", gt=0)
+    samples_max: int = _doe("compare.remesh.fidelity.samples_max", ge=1)
     # v0.16.1 SR-D-27: 경고 = max(warn_mm, warn_rel_cad × cad 메시 현 편차 추정) — 0 = 절대 기준만(v0.16.0). 해시 제외(경고 전용)
-    warn_rel_cad: float = Field(default=2.0, ge=0, le=10)
+    warn_rel_cad: float = _doe("compare.remesh.fidelity.warn_rel_cad", ge=0, le=10)
 
     @model_validator(mode="after")
     def _order(self) -> "BeadDoeCompareRemeshFidelityCfg":
@@ -927,17 +930,17 @@ class BeadDoeCompareRemeshCfg(_M):
     """v0.16.0 삼각형 재메시(C2-D-11~14, esl.doe.mesh_remesh): OCC 삼각화 → classifySurfaces(특징각) → createGeometry →
     quad 우선 재메시. algorithms = 모델 전체 재시도 순서, timeout_s null = bead_doe.mesh.timeout_s."""
 
-    enabled: bool = True
-    feature_angle_deg: float = Field(default=30.0, gt=0, lt=90)
-    curve_angle_deg: float = Field(default=60.0, gt=0, le=180)      # v0.16.0 통합: 180 → 60(판 모서리 0.79 → 0.13 mm)
-    linear_deflection_mm: float = Field(default=0.05, gt=0)
-    angular_deflection_deg: float = Field(default=5.0, gt=0, le=180)
-    merge_tol_mm: float = Field(default=0.001, gt=0)
-    stl_max_tris: int = Field(default=5000000, ge=1)
-    algorithms: list[int] = Field(default_factory=lambda: [6, 5, 1], min_length=1, max_length=8)
-    recombine: bool = True
-    keep_stl: bool = False
-    timeout_s: float | None = Field(default=None, gt=0)
+    enabled: bool = _doe("compare.remesh.enabled")
+    feature_angle_deg: float = _doe("compare.remesh.feature_angle_deg", gt=0, lt=90)
+    curve_angle_deg: float = _doe("compare.remesh.curve_angle_deg", gt=0, le=180)   # v0.16.0 통합: 180 → 60(판 모서리 0.79 → 0.13 mm)
+    linear_deflection_mm: float = _doe("compare.remesh.linear_deflection_mm", gt=0)
+    angular_deflection_deg: float = _doe("compare.remesh.angular_deflection_deg", gt=0, le=180)
+    merge_tol_mm: float = _doe("compare.remesh.merge_tol_mm", gt=0)
+    stl_max_tris: int = _doe("compare.remesh.stl_max_tris", ge=1)
+    algorithms: list[int] = _doe("compare.remesh.algorithms", min_length=1, max_length=8)
+    recombine: bool = _doe("compare.remesh.recombine")
+    keep_stl: bool = _doe("compare.remesh.keep_stl")
+    timeout_s: float | None = _doe("compare.remesh.timeout_s", gt=0)
     fidelity: BeadDoeCompareRemeshFidelityCfg = BeadDoeCompareRemeshFidelityCfg()
 
     @field_validator("algorithms")
@@ -956,20 +959,20 @@ class BeadDoeCompareRemeshCfg(_M):
 class BeadDoeCompareMeshInputDiagCfg(_M):
     """v0.16.1 메시 입력 진단(SR-D-24 — 보고만): 구멍·섬 크기 기준 = compare.defeature.hole_max_d_mm · select.island.max_mm."""
 
-    enabled: bool = True
-    feature_angle_deg: float = Field(default=30.0, gt=0, le=90)
+    enabled: bool = _doe("compare.mesh_input.diag.enabled")
+    feature_angle_deg: float = _doe("compare.mesh_input.diag.feature_angle_deg", gt=0, le=90)
 
 
 class BeadDoeCompareMeshInputCfg(_M):
     """v0.16.0 메시 입력(C2-D-2~8): 형상마다 사용자 메시(Radioss rad/inc). formats ⊆ COMPARE_MESH_FORMATS(Q2 로 넓힘),
     max_mb = 주 + include 합계(형상당), include 는 업로드 폴더 안만, size_warn_ratio = 모서리 중앙값 허용 배수."""
 
-    enabled: bool = True
-    formats: list[str] = Field(default_factory=lambda: list(COMPARE_MESH_FORMATS), min_length=1, max_length=8)
-    max_mb: float = Field(default=500, gt=0)
-    include: bool = True
-    max_include_depth: int = Field(default=8, ge=0, le=64)
-    size_warn_ratio: float = Field(default=1.5, gt=1)
+    enabled: bool = _doe("compare.mesh_input.enabled")
+    formats: list[str] = _doe("compare.mesh_input.formats", min_length=1, max_length=8)
+    max_mb: float = _doe("compare.mesh_input.max_mb", gt=0)
+    include: bool = _doe("compare.mesh_input.include")
+    max_include_depth: int = _doe("compare.mesh_input.max_include_depth", ge=0, le=64)
+    size_warn_ratio: float = _doe("compare.mesh_input.size_warn_ratio", gt=1)
     diag: BeadDoeCompareMeshInputDiagCfg = BeadDoeCompareMeshInputDiagCfg()     # v0.16.1 SR-D-24
 
     @field_validator("formats")
@@ -988,9 +991,9 @@ def _desc_factors(v: list[float], key: str) -> list[float]:
 
 
 class BeadDoeCompareRefineLocalCfg(_M):
-    factors: list[float] = Field(default_factory=lambda: [0.75, 0.5, 0.33], min_length=1, max_length=10)
-    neighbor_rings: int = Field(default=1, ge=0, le=10)
-    max_faces: int = Field(default=20, ge=1, le=1000)
+    factors: list[float] = _doe("compare.refine.local.factors", min_length=1, max_length=10)
+    neighbor_rings: int = _doe("compare.refine.local.neighbor_rings", ge=0, le=10)
+    max_faces: int = _doe("compare.refine.local.max_faces", ge=1, le=1000)
 
     @field_validator("factors")
     @classmethod
@@ -999,7 +1002,7 @@ class BeadDoeCompareRefineLocalCfg(_M):
 
 
 class BeadDoeCompareRefineGlobalCfg(_M):
-    factors: list[float] = Field(default_factory=lambda: [0.8, 0.667], min_length=1, max_length=10)
+    factors: list[float] = _doe("compare.refine.global.factors", min_length=1, max_length=10)
 
     @field_validator("factors")
     @classmethod
@@ -1008,9 +1011,9 @@ class BeadDoeCompareRefineGlobalCfg(_M):
 
 
 class BeadDoeCompareRefineConvergenceCfg(_M):
-    enabled: bool = True
-    tol: float | None = Field(default=None, ge=0, lt=1)       # null = bead_doe.rank.ratio_tol
-    same_h_baseline: bool = False
+    enabled: bool = _doe("compare.refine.convergence.enabled")
+    tol: float | None = _doe("compare.refine.convergence.tol", ge=0, lt=1)   # null = bead_doe.rank.ratio_tol
+    same_h_baseline: bool = _doe("compare.refine.convergence.same_h_baseline")
 
 
 class BeadDoeCompareRefineCfg(_M):
@@ -1021,16 +1024,14 @@ class BeadDoeCompareRefineCfg(_M):
     model_config = ConfigDict(extra="forbid", frozen=True, validate_by_name=True, validate_by_alias=True,
                               serialize_by_alias=True)
 
-    enabled: bool = True
-    min_size_mm: float = Field(default=0.5, gt=0)
-    max_elems: int = Field(default=600000, ge=1)
-    total_timeout_s: float = Field(default=3600, gt=0)
+    enabled: bool = _doe("compare.refine.enabled")
+    min_size_mm: float = _doe("compare.refine.min_size_mm", gt=0)
+    max_elems: int = _doe("compare.refine.max_elems", ge=1)
+    total_timeout_s: float = _doe("compare.refine.total_timeout_s", gt=0)
     # v0.16.3 C2-D-29 단계 몫(total_timeout_s 비율 — 뒤 단계 몫은 앞 단계가 못 씀), 남은 몫 < min_attempt_s 면 시도 안 함
-    stage_share: dict[str, float] = Field(default_factory=lambda: {"cad": 0.3, "refine_local": 0.1, "refine_global": 0.1,
-                                                                   "freeform": 0.2, "defeature": 0.15, "remesh": 0.2,
-                                                                   "tria": 0.15})
-    min_attempt_s: float = Field(default=5.0, ge=0)
-    elem_per_h2: float = Field(default=1.0, gt=0)
+    stage_share: dict[str, float] = _doe("compare.refine.stage_share")
+    min_attempt_s: float = _doe("compare.refine.min_attempt_s", ge=0)
+    elem_per_h2: float = _doe("compare.refine.elem_per_h2", gt=0)
     local: BeadDoeCompareRefineLocalCfg = BeadDoeCompareRefineLocalCfg()
     global_: BeadDoeCompareRefineGlobalCfg = Field(default_factory=BeadDoeCompareRefineGlobalCfg, alias="global")
     convergence: BeadDoeCompareRefineConvergenceCfg = BeadDoeCompareRefineConvergenceCfg()
@@ -1048,37 +1049,37 @@ class BeadDoeCompareFreeformCfg(_M):
     """v0.16.3 freeform(C2-D-26): remesh 설정으로 이산 재메시하되 CAD 단계 구멍 메움 없이(hole_fill false). 지름 <
     small_hole_factor × h 구멍 수를 MESH_FREEFORM 경고에 적음. timeout_s null = remesh.timeout_s."""
 
-    enabled: bool = True
-    hole_fill: bool = False
-    small_hole_factor: float = Field(default=1.0, gt=0, le=10)
-    timeout_s: float | None = Field(default=None, gt=0)
+    enabled: bool = _doe("compare.freeform.enabled")
+    hole_fill: bool = _doe("compare.freeform.hole_fill")
+    small_hole_factor: float = _doe("compare.freeform.small_hole_factor", gt=0, le=10)
+    timeout_s: float | None = _doe("compare.freeform.timeout_s", gt=0)
     # v0.17.4 C2-D-42 freeform 삼각화 편차(null = remesh 값) — 각 5° 는 곡면 많은 STEP 에서 삼각형 폭증
-    linear_deflection_mm: float | None = Field(default=None, gt=0)
-    angular_deflection_deg: float | None = Field(default=20.0, gt=0, le=90)
+    linear_deflection_mm: float | None = _doe("compare.freeform.linear_deflection_mm", gt=0)
+    angular_deflection_deg: float | None = _doe("compare.freeform.angular_deflection_deg", gt=0, le=90)
     # v0.18.2 C2-D-44 이산 면 구성: occ_faces = OCC 면마다 이산 면(공유 경계 = OCC 모서리, 면 분류 없음), classify = v0.18.1
-    surfaces: Literal["occ_faces", "classify"] = "occ_faces"
+    surfaces: Literal["occ_faces", "classify"] = _doe("compare.freeform.surfaces")
 
 
 class BeadDoeCompareTriaCfg(_M):
     """v0.16.3 OCC 삼각형 폴백(C2-D-28, esl.doe.mesh_tria): BRepMesh 편차 = deflection_factor × h, 긴 변 > split_factor × h
     적합 분할, 짧은 변 < collapse_factor × h 평면 안 붕괴, 같은 평면(coplanar_deg) 안 Delaunay 뒤집기·접선 평활."""
 
-    enabled: bool = True
-    deflection_factor: float = Field(default=0.3, gt=0, le=1)       # 0.3 × 3 = 0.9 mm ≈ 3 mm CAD 메시 자체 현 편차
-    angular_deflection_deg: float = Field(default=45.0, gt=0, le=90)
-    merge_tol_mm: float = Field(default=0.01, gt=0)
-    split_factor: float = Field(default=1.333, gt=1, le=4)
-    max_split_iters: int = Field(default=24, ge=1, le=200)
-    max_tris: int = Field(default=2000000, ge=1)
-    coplanar_deg: float = Field(default=1.0, gt=0, le=30)
-    flip_passes: int = Field(default=6, ge=0, le=100)
-    collapse_factor: float = Field(default=0.6, ge=0, lt=1)
-    collapse_passes: int = Field(default=6, ge=0, le=100)
-    collapse_deg: float = Field(default=20.0, gt=0, le=60)   # 붕괴 허용 = 둘레 법선 산포 ≤ 이 값(매끈한 곡면 포함)
-    smooth_rounds: int = Field(default=4, ge=0, le=100)
-    smooth_iters: int = Field(default=5, ge=0, le=100)
-    allow_missing_faces: bool = True
-    timeout_s: float | None = Field(default=300, gt=0)
+    enabled: bool = _doe("compare.tria.enabled")
+    deflection_factor: float = _doe("compare.tria.deflection_factor", gt=0, le=1)   # 0.3 × 3 = 0.9 mm ≈ 3 mm CAD 메시 자체 현 편차
+    angular_deflection_deg: float = _doe("compare.tria.angular_deflection_deg", gt=0, le=90)
+    merge_tol_mm: float = _doe("compare.tria.merge_tol_mm", gt=0)
+    split_factor: float = _doe("compare.tria.split_factor", gt=1, le=4)
+    max_split_iters: int = _doe("compare.tria.max_split_iters", ge=1, le=200)
+    max_tris: int = _doe("compare.tria.max_tris", ge=1)
+    coplanar_deg: float = _doe("compare.tria.coplanar_deg", gt=0, le=30)
+    flip_passes: int = _doe("compare.tria.flip_passes", ge=0, le=100)
+    collapse_factor: float = _doe("compare.tria.collapse_factor", ge=0, lt=1)
+    collapse_passes: int = _doe("compare.tria.collapse_passes", ge=0, le=100)
+    collapse_deg: float = _doe("compare.tria.collapse_deg", gt=0, le=60)   # 붕괴 허용 = 둘레 법선 산포 ≤ 이 값(매끈한 곡면 포함)
+    smooth_rounds: int = _doe("compare.tria.smooth_rounds", ge=0, le=100)
+    smooth_iters: int = _doe("compare.tria.smooth_iters", ge=0, le=100)
+    allow_missing_faces: bool = _doe("compare.tria.allow_missing_faces")
+    timeout_s: float | None = _doe("compare.tria.timeout_s", gt=0)
 
 
 class BeadDoeCompareDefeatureCfg(_M):
@@ -1092,25 +1093,24 @@ class BeadDoeCompareDefeatureCfg(_M):
     bbox 대각 상한, plane_tol_mm = 둘레 평면 판정, compound = 쉘 fillet·narrow 병합 메시, region_pad_factor = 억제 영역 여유 × h,
     max_features = 인식 상한, list_max = defeature.json 행 상한."""
 
-    enabled: bool = True
-    min_hole_area_mm2: float = Field(default=50.27, ge=0)
-    hole_elems: int = Field(default=6, ge=0, le=100)
-    hole_r_mm: list[float] = Field(default_factory=lambda: [4.0, 30.0], min_length=2, max_length=2)
-    min_bead_height_mm: float = Field(default=2.0, ge=0)
-    kinds: list[Literal["flange", "hole", "slot", "bead", "fillet", "narrow"]] = Field(
-        default_factory=lambda: list(DEFEATURE_KINDS), max_length=len(DEFEATURE_KINDS))
-    hole_max_d_mm: float = Field(default=8.0, gt=0)
-    slot_max_w_mm: float = Field(default=1.9, gt=0)
-    slot_max_l_mm: float = Field(default=14.0, gt=0)
-    flange_max_h_mm: float = Field(default=1.5, gt=0)
-    fillet_max_r_mm: float = Field(default=1.5, gt=0)          # Q5 A
-    narrow_w_factor: float = Field(default=0.4, gt=0, le=1)
-    feature_max_mm: float = Field(default=40.0, gt=0)
-    plane_tol_mm: float = Field(default=0.01, gt=0)
-    compound: bool = True
-    region_pad_factor: float = Field(default=1.0, ge=0)
-    max_features: int = Field(default=2000, ge=1)
-    list_max: int = Field(default=500, ge=1)
+    enabled: bool = _doe("compare.defeature.enabled")
+    min_hole_area_mm2: float = _doe("compare.defeature.min_hole_area_mm2", ge=0)
+    hole_elems: int = _doe("compare.defeature.hole_elems", ge=0, le=100)
+    hole_r_mm: list[float] = _doe("compare.defeature.hole_r_mm", min_length=2, max_length=2)
+    min_bead_height_mm: float = _doe("compare.defeature.min_bead_height_mm", ge=0)
+    kinds: list[Literal["flange", "hole", "slot", "bead", "fillet", "narrow"]] = _doe("compare.defeature.kinds", max_length=len(DEFEATURE_KINDS))
+    hole_max_d_mm: float = _doe("compare.defeature.hole_max_d_mm", gt=0)
+    slot_max_w_mm: float = _doe("compare.defeature.slot_max_w_mm", gt=0)
+    slot_max_l_mm: float = _doe("compare.defeature.slot_max_l_mm", gt=0)
+    flange_max_h_mm: float = _doe("compare.defeature.flange_max_h_mm", gt=0)
+    fillet_max_r_mm: float = _doe("compare.defeature.fillet_max_r_mm", gt=0)   # Q5 A
+    narrow_w_factor: float = _doe("compare.defeature.narrow_w_factor", gt=0, le=1)
+    feature_max_mm: float = _doe("compare.defeature.feature_max_mm", gt=0)
+    plane_tol_mm: float = _doe("compare.defeature.plane_tol_mm", gt=0)
+    compound: bool = _doe("compare.defeature.compound")
+    region_pad_factor: float = _doe("compare.defeature.region_pad_factor", ge=0)
+    max_features: int = _doe("compare.defeature.max_features", ge=1)
+    list_max: int = _doe("compare.defeature.list_max", ge=1)
 
     @field_validator("kinds")
     @classmethod
@@ -1125,25 +1125,25 @@ class QualityLimitCfg(_M):
     fail: float
 
 
-def _ql(w: float, f: float):
-    return Field(default_factory=lambda: QualityLimitCfg(warn=w, fail=f))
+def _doe_ql(path: str) -> Any:
+    return Field(default_factory=lambda: QualityLimitCfg(**_core_value(_DOE_DEFAULTS, path)))
 
 
 class BeadDoeCompareQualityCfg(_M):
     """이슈 #53 2D criteria 표(esl.doe.mesh_quality): 기준별 warn·fail. Fail 요소 비율 > max_fail_ratio → 경고(차단 안 함)."""
 
-    max_fail_ratio: float = Field(default=0.01, ge=0, le=1)
-    min_length: QualityLimitCfg = _ql(1.8, 1.2)
-    max_length: QualityLimitCfg = _ql(4.5, 5.25)
-    aspect: QualityLimitCfg = _ql(4.4, 5.0)
-    warpage: QualityLimitCfg = _ql(13.0, 15.0)
-    skew: QualityLimitCfg = _ql(34.0, 40.0)
-    jacobian: QualityLimitCfg = _ql(0.7, 0.6)
-    quad_min_angle: QualityLimitCfg = _ql(46.0, 40.0)
-    quad_max_angle: QualityLimitCfg = _ql(134.0, 140.0)
-    tria_min_angle: QualityLimitCfg = _ql(34.0, 30.0)
-    tria_max_angle: QualityLimitCfg = _ql(112.0, 120.0)
-    tria_pct: QualityLimitCfg = _ql(10.0, 15.0)
+    max_fail_ratio: float = _doe("compare.quality.max_fail_ratio", ge=0, le=1)
+    min_length: QualityLimitCfg = _doe_ql("compare.quality.min_length")
+    max_length: QualityLimitCfg = _doe_ql("compare.quality.max_length")
+    aspect: QualityLimitCfg = _doe_ql("compare.quality.aspect")
+    warpage: QualityLimitCfg = _doe_ql("compare.quality.warpage")
+    skew: QualityLimitCfg = _doe_ql("compare.quality.skew")
+    jacobian: QualityLimitCfg = _doe_ql("compare.quality.jacobian")
+    quad_min_angle: QualityLimitCfg = _doe_ql("compare.quality.quad_min_angle")
+    quad_max_angle: QualityLimitCfg = _doe_ql("compare.quality.quad_max_angle")
+    tria_min_angle: QualityLimitCfg = _doe_ql("compare.quality.tria_min_angle")
+    tria_max_angle: QualityLimitCfg = _doe_ql("compare.quality.tria_max_angle")
+    tria_pct: QualityLimitCfg = _doe_ql("compare.quality.tria_pct")
 
 
 LT_LIST_MAX = 8                             # cell_choices_mm·cell_sweep_mm 길이 상한
@@ -1152,14 +1152,14 @@ LT_LIST_MAX = 8                             # cell_choices_mm·cell_sweep_mm 길
 class BeadDoeLoadTransferWorkCfg(_M):
     """v0.20.0 방식 W(일 등가) 사영(LT-2·5): 후보 요소 kNN·Newton 역사상 횟수·먼 노드 허용 거리와 경고·실패 비율."""
 
-    knn: int = Field(default=8, ge=1, le=64)
-    proj_tol_mm: float | None = Field(default=3.0, gt=0)          # null = 1.0 × h
-    newton_iter: int = Field(default=10, ge=1, le=50)
-    far_warn_frac: float = Field(default=0.01, ge=0, le=1)
-    far_fail_frac: float = Field(default=0.2, ge=0, le=1)
+    knn: int = _doe("load_transfer.work.knn", ge=1, le=64)
+    proj_tol_mm: float | None = _doe("load_transfer.work.proj_tol_mm", gt=0)   # null = 1.0 × h
+    newton_iter: int = _doe("load_transfer.work.newton_iter", ge=1, le=50)
+    far_warn_frac: float = _doe("load_transfer.work.far_warn_frac", ge=0, le=1)
+    far_fail_frac: float = _doe("load_transfer.work.far_fail_frac", ge=0, le=1)
     # v0.20.0 코어 추가: 먼 노드 실패 판정 = 거리 > fail_dist_mm 인 하중 Σ|f| 비 > fail_frac(proj_tol_mm 초과는 경고 LT_FAR 만)
-    fail_dist_mm: float = Field(default=20.0, gt=0)
-    fail_frac: float = Field(default=0.2, ge=0, le=1)
+    fail_dist_mm: float = _doe("load_transfer.work.fail_dist_mm", gt=0)
+    fail_frac: float = _doe("load_transfer.work.fail_frac", ge=0, le=1)
 
     @model_validator(mode="after")
     def _order(self) -> "BeadDoeLoadTransferWorkCfg":
@@ -1183,21 +1183,21 @@ class BeadDoeLoadTransferDiagCfg(_M):
     """v0.20.0 하중 전달 진단(LT-10·20): 다른 방식 점수(alt)·베이스라인 셀 크기 훑기. 해시 밖(진단 설정만 바꿔도 주 결과 재사용).
     alt_designs = 안마다 다른 방식 점수(score_alt): auto = 계획 표 열(④ 켬, ①②③ 끔) | on | off."""
 
-    enabled: bool = True
-    alt: bool = True
-    alt_cell_size_mm: float | None = Field(default=3.0, gt=0)      # 주 방식 work 일 때 alt cell 의 셀 크기(null = 기존 격자)
-    alt_designs: Literal["auto", "on", "off"] = "auto"
-    cell_sweep_mm: list[float | None] = Field(default_factory=lambda: [None, 10.0, 5.0, 3.0])   # 0 개 = 훑기 끔
+    enabled: bool = _doe("load_transfer.diag.enabled")
+    alt: bool = _doe("load_transfer.diag.alt")
+    alt_cell_size_mm: float | None = _doe("load_transfer.diag.alt_cell_size_mm", gt=0)   # 주 방식 work 일 때 alt cell 의 셀 크기(null = 기존 격자)
+    alt_designs: Literal["auto", "on", "off"] = _doe("load_transfer.diag.alt_designs")
+    cell_sweep_mm: list[float | None] = _doe("load_transfer.diag.cell_sweep_mm")   # 0 개 = 훑기 끔
 
 
 class BeadDoeLoadTransferCfg(_M):
     """v0.20.0 하중 전달 — 강성 평가 모든 모드(①②③④) 공통(계약 esl_load_transfer.md §13.6). 새 스터디 기본 = 일 등가(사용자 확정
     2026-11-13). 요청으로는 method·cell_size_mm 만 덮어씀. 옛 스터디(스냅샷에 키 없음)는 이 설정과 무관(legacy)."""
 
-    method: Literal["work", "cell"] = "work"
-    cell_size_mm: float | None = Field(default=None, gt=0)          # null = 기존 ESL 요약 24×14 격자
-    cell_choices_mm: list[float | None] = Field(default_factory=lambda: [None, 10.0, 5.0, 3.0])
-    cell_min_mm: float = Field(default=3.0, ge=1, le=LT_CELL_MAX_MM)
+    method: Literal["work", "cell"] = _doe("load_transfer.method")
+    cell_size_mm: float | None = _doe("load_transfer.cell_size_mm", gt=0)   # null = 기존 ESL 요약 24×14 격자
+    cell_choices_mm: list[float | None] = _doe("load_transfer.cell_choices_mm")
+    cell_min_mm: float = _doe("load_transfer.cell_min_mm", ge=1, le=LT_CELL_MAX_MM)
     work: BeadDoeLoadTransferWorkCfg = BeadDoeLoadTransferWorkCfg()
     diag: BeadDoeLoadTransferDiagCfg = BeadDoeLoadTransferDiagCfg()
 
@@ -1215,31 +1215,31 @@ class BeadDoeLoadTransferCfg(_M):
 class BeadDoeShapeComboCfg(_M):
     """v0.21.0 range guard 조합 점검(SH-12): 상호작용 묶음의 꼭짓점 공통 비율 이분."""
 
-    enabled: bool = True
-    full_max_vars: int = Field(default=4, ge=1, le=8)         # 이하면 2^k 꼭짓점 전부
-    samples: int = Field(default=16, ge=1, le=256)            # 넘으면 시드 0 표본 수
-    max_group: int = Field(default=8, ge=2, le=32)            # 묶음 상한(넘으면 RG_COMBO_SKIPPED)
+    enabled: bool = _doe("shape_rules.range_guard.combo.enabled")
+    full_max_vars: int = _doe("shape_rules.range_guard.combo.full_max_vars", ge=1, le=8)   # 이하면 2^k 꼭짓점 전부
+    samples: int = _doe("shape_rules.range_guard.combo.samples", ge=1, le=256)   # 넘으면 시드 0 표본 수
+    max_group: int = _doe("shape_rules.range_guard.combo.max_group", ge=2, le=32)   # 묶음 상한(넘으면 RG_COMBO_SKIPPED)
 
 
 class BeadDoeShapeBudgetCfg(_M):
     """v0.21.0 range guard 비용 상한(SH-17)."""
 
-    prep_timeout_s: float = Field(default=180, gt=0, le=3600)
-    matrix_timeout_s: float = Field(default=60, gt=0, le=3600)
-    max_evals: int = Field(default=4000, ge=1, le=1_000_000)
-    max_vars: int = Field(default=120, ge=1, le=2000)
+    prep_timeout_s: float = _doe("shape_rules.range_guard.budget.prep_timeout_s", gt=0, le=3600)
+    matrix_timeout_s: float = _doe("shape_rules.range_guard.budget.matrix_timeout_s", gt=0, le=3600)
+    max_evals: int = _doe("shape_rules.range_guard.budget.max_evals", ge=1, le=1_000_000)
+    max_vars: int = _doe("shape_rules.range_guard.budget.max_vars", ge=1, le=2000)
 
 
 class BeadDoeShapeGuardCfg(_M):
     """v0.21.0 항목 2 range guard(esl_bead_shape_v021.md §4·§6). 뒤집힘 각은 select.quality.flip_deg 를 해석 때 복사."""
 
-    enabled: bool = True
-    jac_min: float = Field(default=0.3, gt=0, lt=1)
-    tria_angle_min_deg: float = Field(default=10.0, gt=0, lt=60)
-    area_ratio_min: float = Field(default=0.2, gt=0, lt=1)
-    max_new_fail_ratio: float | None = Field(default=None, gt=0, le=1)
-    steps: int = Field(default=5, ge=1, le=20)
-    min_keep_frac: float = Field(default=0.25, ge=0, lt=1)
+    enabled: bool = _doe("shape_rules.range_guard.enabled")
+    jac_min: float = _doe("shape_rules.range_guard.jac_min", gt=0, lt=1)
+    tria_angle_min_deg: float = _doe("shape_rules.range_guard.tria_angle_min_deg", gt=0, lt=60)
+    area_ratio_min: float = _doe("shape_rules.range_guard.area_ratio_min", gt=0, lt=1)
+    max_new_fail_ratio: float | None = _doe("shape_rules.range_guard.max_new_fail_ratio", gt=0, le=1)
+    steps: int = _doe("shape_rules.range_guard.steps", ge=1, le=20)
+    min_keep_frac: float = _doe("shape_rules.range_guard.min_keep_frac", ge=0, lt=1)
     combo: BeadDoeShapeComboCfg = BeadDoeShapeComboCfg()
     budget: BeadDoeShapeBudgetCfg = BeadDoeShapeBudgetCfg()
 
@@ -1247,16 +1247,16 @@ class BeadDoeShapeGuardCfg(_M):
 class BeadDoeShapeRelaxedDirectCfg(_M):
     """v0.21.0 항목 3 cad_relaxed 직행(SH-19): STEP 면 수·크기 기준(null = 그 기준 없음)."""
 
-    enabled: bool = True
-    min_faces: int | None = Field(default=1500, ge=1)
-    min_step_mb: float | None = Field(default=None, gt=0)
+    enabled: bool = _doe("shape_rules.mesh_route.relaxed_direct.enabled")
+    min_faces: int | None = _doe("shape_rules.mesh_route.relaxed_direct.min_faces", ge=1)
+    min_step_mb: float | None = _doe("shape_rules.mesh_route.relaxed_direct.min_step_mb", gt=0)
 
 
 class BeadDoeShapeRankQualityCfg(_M):
     """v0.21.0 메시 품질 순위 경고 기준(SH-22): tria_pct null = compare.quality.tria_pct.fail."""
 
-    fail_ratio: float = Field(default=0.10, gt=0, le=1)
-    tria_pct: float | None = Field(default=None, gt=0, le=100)
+    fail_ratio: float = _doe("shape_rules.mesh_route.rank_quality.fail_ratio", gt=0, le=1)
+    tria_pct: float | None = _doe("shape_rules.mesh_route.rank_quality.tria_pct", gt=0, le=100)
 
 
 class BeadDoeShapeMeshRouteCfg(_M):
@@ -1267,11 +1267,11 @@ class BeadDoeShapeMeshRouteCfg(_M):
 class BeadDoeDepthSectionRulesCfg(_M):
     """v0.24.7 DM(esl_bead_depth_mode.md §5.2) — 깊이 단면 규칙(floor_fixed 스냅샷 depth_section_rules 로 복사). theta 2키 = elems 만."""
 
-    theta_min_deg: float = Field(15.0, ge=0.0, le=89.0)
-    theta_spread_deg: float = Field(5.0, ge=0.0, le=89.0)
-    one_side_min_nodes: int = Field(3, ge=1, le=20)
-    entry_smooth_rel: float = Field(3.0, ge=0.0, le=10.0)      # DM-30 DF 입구 평활 반경 = 값 × 비드 높이(0 = 평활 없음)
-    entry_gap_rel: float = Field(0.5, gt=0.0, le=1.0)          # DM-31 이웃 간격 κ_o 계수
+    theta_min_deg: float = _doe("depth_section_rules.theta_min_deg", ge=0.0, le=89.0)
+    theta_spread_deg: float = _doe("depth_section_rules.theta_spread_deg", ge=0.0, le=89.0)
+    one_side_min_nodes: int = _doe("depth_section_rules.one_side_min_nodes", ge=1, le=20)
+    entry_smooth_rel: float = _doe("depth_section_rules.entry_smooth_rel", ge=0.0, le=10.0)   # DM-30 DF 입구 평활 반경 = 값 × 비드 높이(0 = 평활 없음)
+    entry_gap_rel: float = _doe("depth_section_rules.entry_gap_rel", gt=0.0, le=1.0)   # DM-31 이웃 간격 κ_o 계수
 
 
 class BeadDoePosUCfg(_M):
@@ -1279,12 +1279,12 @@ class BeadDoePosUCfg(_M):
     range_rel = 기본 범위 ±range_rel·W_ref, max_rel = feasible 상한, gap_rel = 이웃 간격 계수, hold_frac_max = U_HELD 판정 비율,
     sat_ratio_min = range guard U 포화 판정 — 실제/요청 이동 비가 이보다 작으면 limited + 정보 U_SATURATED(해시 밖, 보고만 — INT-7)."""
 
-    enabled: bool = True
-    range_rel: float = Field(0.25, gt=0.0, le=1.0)
-    max_rel: float = Field(0.5, gt=0.0, le=1.0)
-    gap_rel: float = Field(0.5, gt=0.0, le=1.0)
-    hold_frac_max: float = Field(0.2, ge=0.0, le=1.0)
-    sat_ratio_min: float = Field(0.9, gt=0.0, le=1.0)
+    enabled: bool = _doe("pos_u.enabled")
+    range_rel: float = _doe("pos_u.range_rel", gt=0.0, le=1.0)
+    max_rel: float = _doe("pos_u.max_rel", gt=0.0, le=1.0)
+    gap_rel: float = _doe("pos_u.gap_rel", gt=0.0, le=1.0)
+    hold_frac_max: float = _doe("pos_u.hold_frac_max", ge=0.0, le=1.0)
+    sat_ratio_min: float = _doe("pos_u.sat_ratio_min", gt=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _max_rel(self) -> "BeadDoePosUCfg":
@@ -1297,16 +1297,16 @@ class BeadDoeLoadFollowCfg(_M):
     """v0.24.9 PU(esl_bead_pos_u.md §2.2·§3) — 하중 공간 고정. cell_mm 범위 = load_transfer.cell_min_mm..LT_CELL_MAX_MM(BeadDoeCfg 가 확인),
     noise_floor_min 은 해시 밖(순위 noise 하한)."""
 
-    cell_mm: float = Field(3.0, gt=0.0)
-    noise_floor_min: float = Field(0.01, ge=0.0, le=1.0)
+    cell_mm: float = _doe("load_follow.cell_mm", gt=0.0)
+    noise_floor_min: float = _doe("load_follow.noise_floor_min", ge=0.0, le=1.0)
 
 
 class BeadDoeShapeRulesCfg(_M):
     """v0.21.0 BEAD_SHAPE 형상 규칙(esl_bead_shape_v021.md §6). 새 스터디 스냅샷(doe.shape_rules)에만 쓰임 — 옛 스터디 = 키 없음 =
     v0.20.0 동작. enabled false = 새 스터디도 스냅샷을 쓰지 않음."""
 
-    enabled: bool = True
-    w_partial: bool = True
+    enabled: bool = _doe("shape_rules.enabled")
+    w_partial: bool = _doe("shape_rules.w_partial")
     range_guard: BeadDoeShapeGuardCfg = BeadDoeShapeGuardCfg()
     mesh_route: BeadDoeShapeMeshRouteCfg = BeadDoeShapeMeshRouteCfg()
 
@@ -1316,53 +1316,53 @@ class BeadDoeVirtualBeadCfg(_M):
     새 select 스냅샷 doe.virtual_bead 로 복사(해시 안 키만). 1 ≤ lo < hi ≤ 89·default ∈ [lo, hi]·hi ≤ select.quality.flip_deg 검증은
     코어 ``esl.doe.check_virtual_bead`` 를 BeadDoeCfg 가 부른다(같은 판정 한 곳 — 중복 구현 없음)."""
 
-    enabled: bool = True
-    max_count: int = Field(4, ge=1, le=9)
-    min_wall_elems: float = Field(2.0, ge=1.0, le=10.0)
-    margin_mm: float = Field(3.0, ge=0.0, le=50.0)
-    theta_default_deg: float = Field(45.0, ge=1.0, le=89.0)
-    theta_range_deg: list[float] = Field(default_factory=lambda: [15.0, 60.0], min_length=2, max_length=2)
-    r_default_h_mult: float = Field(1.0, ge=0.0, le=4.0)
-    d_max_limit_mm: float = Field(30.0, gt=0.0, le=200.0)
-    default_on: bool = True
-    warp_max_deg: float = Field(15.0, gt=0.0, lt=90.0)
-    preview_max_nodes: int = Field(50000, ge=1000, le=1_000_000)
+    enabled: bool = _doe("virtual_bead.enabled")
+    max_count: int = _doe("virtual_bead.max_count", ge=1, le=9)
+    min_wall_elems: float = _doe("virtual_bead.min_wall_elems", ge=1.0, le=10.0)
+    margin_mm: float = _doe("virtual_bead.margin_mm", ge=0.0, le=50.0)
+    theta_default_deg: float = _doe("virtual_bead.theta_default_deg", ge=1.0, le=89.0)
+    theta_range_deg: list[float] = _doe("virtual_bead.theta_range_deg", min_length=2, max_length=2)
+    r_default_h_mult: float = _doe("virtual_bead.r_default_h_mult", ge=0.0, le=4.0)
+    d_max_limit_mm: float = _doe("virtual_bead.d_max_limit_mm", gt=0.0, le=200.0)
+    default_on: bool = _doe("virtual_bead.default_on")
+    warp_max_deg: float = _doe("virtual_bead.warp_max_deg", gt=0.0, lt=90.0)
+    preview_max_nodes: int = _doe("virtual_bead.preview_max_nodes", ge=1000, le=1_000_000)
 
 
 class BeadDoeRedropCfg(_M):
     """v0.22.0 REDROP 재낙하 입력 묶음 받기(esl_redrop_bundle.md §6). 섹션 없으면 기본값."""
 
-    enabled: bool = True
-    name_max_chars: int = Field(default=40, ge=8, le=120)       # zip 이름의 엔트리 slug 최대 글자 수
-    tmp_ttl_s: int = Field(default=3600, ge=1, le=86400)        # _redrop/<token> 잔여 폴더 정리 기준(초)
-    base_coord_tol_mm: float = Field(default=0.0, ge=0)         # I-2 허용 차(0 = 정확히 같아야 함)
+    enabled: bool = _doe("redrop.enabled")
+    name_max_chars: int = _doe("redrop.name_max_chars", ge=8, le=120)   # zip 이름의 엔트리 slug 최대 글자 수
+    tmp_ttl_s: int = _doe("redrop.tmp_ttl_s", ge=1, le=86400)   # _redrop/<token> 잔여 폴더 정리 기준(초)
+    base_coord_tol_mm: float = _doe("redrop.base_coord_tol_mm", ge=0)   # I-2 허용 차(0 = 정확히 같아야 함)
 
 
 class BeadDoeCompareLoadTransferRegionCfg(_M):
     """v0.20.0 ④ 평가 영역(LT-8, ③ SG-D-19 와 같은 값·뜻)."""
 
-    mode: Literal["auto", "a_bbox", "largest", "all"] = "auto"
-    pad_mm: float | None = Field(default=None, gt=0)
-    min_frac: float = Field(default=0.5, gt=0, le=1)
+    mode: Literal["auto", "a_bbox", "largest", "all"] = _doe("compare.load_transfer.region.mode")
+    pad_mm: float | None = _doe("compare.load_transfer.region.pad_mm", gt=0)
+    min_frac: float = _doe("compare.load_transfer.region.min_frac", gt=0, le=1)
 
 
 class BeadDoeCompareLoadTransferCfg(_M):
     """v0.20.0 ④ 전용(§13.6): 지지 이전(LT-7)·평가 영역(LT-8). 방식·셀·진단은 최상위 bead_doe.load_transfer."""
 
-    support: Literal["transfer", "auto"] = "transfer"
-    support_tol_mm: float | None = Field(default=None, gt=0)       # null = 2h
+    support: Literal["transfer", "auto"] = _doe("compare.load_transfer.support")
+    support_tol_mm: float | None = _doe("compare.load_transfer.support_tol_mm", gt=0)   # null = 2h
     region: BeadDoeCompareLoadTransferRegionCfg = BeadDoeCompareLoadTransferRegionCfg()
 
 
 class BeadDoeCompareDoubleSheetCfg(_M):
     """v0.25.2 DS 판 앞뒷면 두 장 경고(esl_tstar_manual_jig_force.md §4.4·§8.1) — 해시·스냅샷 밖(경고만, 계산 불변). 끄면 호출 0."""
 
-    enabled: bool = True
-    gap_min_t: float = Field(default=0.3, gt=0)
-    gap_max_t: float = Field(default=3.0, gt=0)
-    normal_deg: float = Field(default=15.0, gt=0, lt=90)
-    frac_warn: float = Field(default=0.5, gt=0, le=1)
-    sample_max: int = Field(default=2000, ge=1)
+    enabled: bool = _doe("compare.double_sheet.enabled")
+    gap_min_t: float = _doe("compare.double_sheet.gap_min_t", gt=0)
+    gap_max_t: float = _doe("compare.double_sheet.gap_max_t", gt=0)
+    normal_deg: float = _doe("compare.double_sheet.normal_deg", gt=0, lt=90)
+    frac_warn: float = _doe("compare.double_sheet.frac_warn", gt=0, le=1)
+    sample_max: int = _doe("compare.double_sheet.sample_max", ge=1)
 
     @model_validator(mode="after")
     def _gap(self) -> "BeadDoeCompareDoubleSheetCfg":
@@ -1374,12 +1374,12 @@ class BeadDoeCompareDoubleSheetCfg(_M):
 class BeadDoeCompareCfg(_M):
     """v0.14.0 ④ 형상 직접 비교(esl_step_compare.md §4). 섹션 없으면 기본값(enabled true — 전역 bead_doe.enabled·gmsh 필요)."""
 
-    enabled: bool = True
-    max_shapes: int = Field(default=20, ge=1, le=200)
-    total_max_mb: float = Field(default=1000, gt=0)
-    align_tol: float = Field(default=0.05, ge=0, le=1)        # 형상 frame 원점의 기준 frame (ξ,η) 차 허용
-    align_deg: float = Field(default=5.0, ge=0, le=90)        # 법선 각 허용(°)
-    min_ready_shapes: int = Field(default=1, ge=0, le=1000)   # v0.17.4 C2-D-41 비교 형상 READY 가 이보다 적으면 BD_MESH0 실패
+    enabled: bool = _doe("compare.enabled")
+    max_shapes: int = _doe("compare.max_shapes", ge=1, le=200)
+    total_max_mb: float = _doe("compare.total_max_mb", gt=0)
+    align_tol: float = _doe("compare.align_tol", ge=0, le=1)   # 형상 frame 원점의 기준 frame (ξ,η) 차 허용
+    align_deg: float = _doe("compare.align_deg", ge=0, le=90)   # 법선 각 허용(°)
+    min_ready_shapes: int = _doe("compare.min_ready_shapes", ge=0, le=1000)   # v0.17.4 C2-D-41 비교 형상 READY 가 이보다 적으면 BD_MESH0 실패
     mesh: BeadDoeCompareMeshCfg = BeadDoeCompareMeshCfg()
     defeature: BeadDoeCompareDefeatureCfg = BeadDoeCompareDefeatureCfg()
     quality: BeadDoeCompareQualityCfg = BeadDoeCompareQualityCfg()
@@ -1393,16 +1393,16 @@ class BeadDoeCompareCfg(_M):
 
 
 class BeadDoeSelectWidthCfg(_M):
-    floor_follow: Literal[0, 1] = 1                          # Q1 A: 폭 변경 시 바닥도 따라감(사면 각 유지)
-    knn: int = Field(default=8, ge=1, le=64)                 # 경계 변위장 가중 평균 이웃 수(§5.4)
-    end_ratio: float = Field(default=2.0, gt=1.0, le=100.0)  # §5.7 끝단 반직선 제외(국부 폭 중앙값 배수, 코어 WIDTH_END_RATIO)
+    floor_follow: Literal[0, 1] = _doe("select.width.floor_follow")   # Q1 A: 폭 변경 시 바닥도 따라감(사면 각 유지)
+    knn: int = _doe("select.width.knn", ge=1, le=64)   # 경계 변위장 가중 평균 이웃 수(§5.4)
+    end_ratio: float = _doe("select.width.end_ratio", gt=1.0, le=100.0)  # §5.7 끝단 반직선 제외(국부 폭 중앙값 배수, 코어 WIDTH_END_RATIO)
 
 
 class BeadDoeSelectBlendCfg(_M):
-    min_mm: float = Field(default=15.0, gt=0)
-    max_mm: float = Field(default=200.0, gt=0)
-    k: float = Field(default=8.0, gt=0)                      # R 자동 = k × 최대 한쪽 이동(§5.6)
-    fixed_margin_mm: float = Field(default=3.0, ge=0)
+    min_mm: float = _doe("select.blend.min_mm", gt=0)
+    max_mm: float = _doe("select.blend.max_mm", gt=0)
+    k: float = _doe("select.blend.k", gt=0)   # R 자동 = k × 최대 한쪽 이동(§5.6)
+    fixed_margin_mm: float = _doe("select.blend.fixed_margin_mm", ge=0)
 
     @model_validator(mode="after")
     def _order(self) -> "BeadDoeSelectBlendCfg":
@@ -1414,17 +1414,17 @@ class BeadDoeSelectBlendCfg(_M):
 class BeadDoeSelectRangeCfg(_M):
     """기본 범위 = 공칭 × (1 ± *_rel)(v0.16.0 그대로 — R_auto 기준), v0.16.1 feasible 상한 = 공칭 × (1 + *_max_rel)(SR-D-10)."""
 
-    depth_rel: float = Field(default=0.3, gt=0, lt=1)
-    width_rel: float = Field(default=0.2, gt=0, lt=1)
-    min_step_mm: float = Field(default=1.0, ge=0)
-    depth_max_rel: float = Field(default=1.0, gt=0, le=5)
-    width_max_rel: float = Field(default=0.6, gt=0, le=5)
+    depth_rel: float = _doe("select.range.depth_rel", gt=0, lt=1)
+    width_rel: float = _doe("select.range.width_rel", gt=0, lt=1)
+    min_step_mm: float = _doe("select.range.min_step_mm", ge=0)
+    depth_max_rel: float = _doe("select.range.depth_max_rel", gt=0, le=5)
+    width_max_rel: float = _doe("select.range.width_max_rel", gt=0, le=5)
     # v0.16.1 SR-D-32: W 하한 > 공칭이면 바닥 최소 폭을 국부 폭 이 분위값으로 다시(극단값 오탐 회피)
-    width_floor_q: float = Field(default=0.25, gt=0, lt=1)
+    width_floor_q: float = _doe("select.range.width_floor_q", gt=0, lt=1)
     # v0.16.1 SR-D-33: 기본 범위 끝 뒤집힘 점검 이분 횟수(BD_MATRIX — SELECT_RANGE_INVERTS{usable}), 0 = 끔
-    check_steps: int = Field(default=5, ge=0, le=20)
+    check_steps: int = _doe("select.range.check_steps", ge=0, le=20)
     # v0.16.1 SR-D-39: usable 끝 모서리 조합 표본 수(SELECT_RANGE_COMBO), 0 = 끔
-    combo_samples: int = Field(default=16, ge=0, le=1024)
+    combo_samples: int = _doe("select.range.combo_samples", ge=0, le=1024)
 
     @model_validator(mode="after")
     def _max_rel(self) -> "BeadDoeSelectRangeCfg":
@@ -1439,108 +1439,108 @@ class BeadDoeSelectQualityCfg(_M):
     """기준값은 bead_doe.compare.quality 한 곳(복제 없음) — 여기는 차단 비율·뒤집힘 각만(BS-D-12). v0.16.1 fail_policy:
     warn = 새 Fail 비율 초과 안도 실행(경고 SELECT_QUALITY_WARN), skip = v0.16.0 대로 제외(뒤집힘은 정책과 무관하게 제외, SR-D-1·2)."""
 
-    max_fail_ratio: float = Field(default=0.01, ge=0, le=1)
-    flip_deg: float = Field(default=60.0, gt=0, le=180)
-    fail_policy: Literal["warn", "skip"] = "warn"
+    max_fail_ratio: float = _doe("select.quality.max_fail_ratio", ge=0, le=1)
+    flip_deg: float = _doe("select.quality.flip_deg", gt=0, le=180)
+    fail_policy: Literal["warn", "skip"] = _doe("select.quality.fail_policy")
     # v0.16.1 SR-D-40 요소별 극단값 → SELECT_QUALITY_WARN(warn 정책만, 0 = 그 조건 끔)
-    rot_warn_deg: float = Field(default=45.0, ge=0, le=180)
-    area_ratio_min: float = Field(default=0.2, ge=0, lt=1)
+    rot_warn_deg: float = _doe("select.quality.rot_warn_deg", ge=0, le=180)
+    area_ratio_min: float = _doe("select.quality.area_ratio_min", ge=0, lt=1)
     # v0.16.1 SR-D-37 비드 안 비선택 피처 왜곡 → FAILED_MESH(SELECT_FEATURE_DISTORTED)
-    distort_rel: float = Field(default=0.25, gt=0, le=10)
-    distort_min_mm: float = Field(default=0.1, ge=0)
+    distort_rel: float = _doe("select.quality.distort_rel", gt=0, le=10)
+    distort_min_mm: float = _doe("select.quality.distort_min_mm", ge=0)
 
 
 class BeadDoeSelectIslandCfg(_M):
     """v0.16.1 섬(딤플·버링) 평면 bbox 대각 상한(§5.2) — 넘으면 섬 아님(SELECT_ISLAND_TOO_LARGE). ring_frac(SR-D-26) = 주인 바닥에서
     판 쪽으로 ≥ ring_frac·D 솟은 둘러싸인 성분은 고리형 비드 안쪽 둔덕(섬 아님, SELECT_INNER_LOOP 정보)."""
 
-    max_mm: float = Field(default=40.0, gt=0)
-    ring_frac: float = Field(default=0.9, gt=0)
+    max_mm: float = _doe("select.island.max_mm", gt=0)
+    ring_frac: float = _doe("select.island.ring_frac", gt=0)
 
 
 class BeadDoeSelectHoldCfg(_M):
     """v0.16.1 비드별 '체결 구멍 둘레 고정'(hold_fixed, SR-D-9 — Q2 A): 고정 노드에서 ring_mm 안 제자리, blend_mm 블렌딩(보스)."""
 
-    ring_mm: float = Field(default=3.0, ge=0)
-    blend_mm: float = Field(default=8.0, gt=0)
+    ring_mm: float = _doe("select.hold.ring_mm", ge=0)
+    blend_mm: float = _doe("select.hold.blend_mm", gt=0)
 
 
 class BeadDoeSelectHoleCfg(_M):
     """v0.16.2 구멍 건너 잇기 상한(esl_bead_auto.md AD-D-7): 등가 지름 > bridge_max_mm 인 구멍은 건너 잇지 않음
     (SELECT_BRIDGE_SKIPPED). 코어 HASH_NEW_KEYS_V0162 — 기본값이면 select 해시에서 빠짐."""
 
-    bridge_max_mm: float = Field(default=20.0, gt=0)
+    bridge_max_mm: float = _doe("select.hole.bridge_max_mm", gt=0)
 
 
 class BeadDoeSelectAutoCfg(_M):
     """v0.16.2 자동 탐지 seed(AD-D-12): paicad 사면 폭이 유도 사면과 slope_diff_rel 넘게 다르면 info AUTO_SLOPE_DIFF(보고만 —
     해시 제외)."""
 
-    slope_diff_rel: float = Field(default=0.2, ge=0, le=10)
+    slope_diff_rel: float = _doe("select.auto.slope_diff_rel", ge=0, le=10)
 
 
 class BeadDoeSelectGraphIslandCfg(_M):
     """v0.17.0 BEADGRAPH 섬(esl_beadgraph.md BG-D-9·D8): PCA 장축 ≤ max_mm 인 부분 트리 = 섬(강체). 그래프 경로·schema 2 elems 비드만 —
     schema 1 은 select.island.max_mm(40) 그대로(O-BG-1)."""
 
-    max_mm: float = Field(default=60.0, gt=0)
-    straddle_frac: float = Field(default=0.15, gt=0, lt=1)
+    max_mm: float = _doe("select.graph.island.max_mm", gt=0)
+    straddle_frac: float = _doe("select.graph.island.straddle_frac", gt=0, lt=1)
 
 
 class BeadDoeSelectGraphBeadCfg(_M):
     """v0.17.0 세그먼트 골격(BG-D-11·13): 비드형 바닥 폭 상한, 가지치기, 접합 판정(L·W), 짧은 구간·띠 흡수."""
 
-    max_width_mm: float = Field(default=80.0, gt=0)
-    prune_k: float = Field(default=2.2, gt=0)
-    bend_deg: float = Field(default=50.0, gt=0, lt=180)
-    width_jump: float = Field(default=0.35, gt=0)
-    min_zone_mm: float = Field(default=12.0, ge=0)
-    open_ext_mm: float = Field(default=90.0, ge=0)
-    absorb_len_mm: float = Field(default=60.0, ge=0)
+    max_width_mm: float = _doe("select.graph.bead.max_width_mm", gt=0)
+    prune_k: float = _doe("select.graph.bead.prune_k", gt=0)
+    bend_deg: float = _doe("select.graph.bead.bend_deg", gt=0, lt=180)
+    width_jump: float = _doe("select.graph.bead.width_jump", gt=0)
+    min_zone_mm: float = _doe("select.graph.bead.min_zone_mm", ge=0)
+    open_ext_mm: float = _doe("select.graph.bead.open_ext_mm", ge=0)
+    absorb_len_mm: float = _doe("select.graph.bead.absorb_len_mm", ge=0)
 
 
 class BeadDoeSelectGraphCornerCfg(_M):
     """v0.17.0 코너 가드(BG-D-26): 평면 넓이 비 < area_ratio_min 이면 움직이는 노드 평면 성분 × shrink 를 ≤ iters 회."""
 
-    area_ratio_min: float = Field(default=0.35, gt=0, lt=1)
-    shrink: float = Field(default=0.8, gt=0, lt=1)
-    iters: int = Field(default=40, ge=1, le=200)
+    area_ratio_min: float = _doe("select.graph.morph.corner.area_ratio_min", gt=0, lt=1)
+    shrink: float = _doe("select.graph.morph.corner.shrink", gt=0, lt=1)
+    iters: int = _doe("select.graph.morph.corner.iters", ge=1, le=200)
 
 
 class BeadDoeSelectGraphMorphCfg(_M):
     """v0.17.0 세그먼트 모핑(BG-D-24·33·34): 램프 L = max(ramp_k·ΔD_ext, ramp_k·h), 바깥 이동·달성 깊이 허용차,
     W 바깥 방향장 완화 반복 w_smooth_iters(통합 v0.17.0 — 코어 구현 키 거울)."""
 
-    ramp_k: float = Field(default=3.0, ge=1)
-    outside_tol_mm: float = Field(default=1.0e-6, gt=0, le=1e-3)
-    achieved_tol_mm: float = Field(default=1.0e-6, gt=0)
+    ramp_k: float = _doe("select.graph.morph.ramp_k", ge=1)
+    outside_tol_mm: float = _doe("select.graph.morph.outside_tol_mm", gt=0, le=1e-3)
+    achieved_tol_mm: float = _doe("select.graph.morph.achieved_tol_mm", gt=0)
     corner: BeadDoeSelectGraphCornerCfg = BeadDoeSelectGraphCornerCfg()
-    w_smooth_iters: int = Field(default=3, ge=0, le=200)            # W 바깥 방향장 완화 반복(꺾임·연결부 연속, 0 = 끔) — 코어 구현 키
+    w_smooth_iters: int = _doe("select.graph.morph.w_smooth_iters", ge=0, le=200)   # W 바깥 방향장 완화 반복(꺾임·연결부 연속, 0 = 끔) — 코어 구현 키
 
 
 class BeadDoeSelectGraphLimitsCfg(_M):
     """v0.17.0 분류 상한(§7): 요소 수 초과 = GRAPH_FAILED{TOO_LARGE}, 시간 초과 = GRAPH_FAILED{TIMEOUT}, 래스터 픽셀 상한."""
 
-    max_elems: int = Field(default=600000, ge=1, le=2_000_000)
-    timeout_s: float = Field(default=180, gt=0)
-    max_raster_px: int = Field(default=4_000_000, ge=100_000)
+    max_elems: int = _doe("select.graph.limits.max_elems", ge=1, le=2_000_000)
+    timeout_s: float = _doe("select.graph.limits.timeout_s", gt=0)
+    max_raster_px: int = _doe("select.graph.limits.max_raster_px", ge=100_000)
 
 
 class BeadDoeSelectGraphCfg(_M):
     """v0.17.0 BEADGRAPH(esl_beadgraph.md §5.5): 메시 비드 네트워크 분류기·세그먼트 모핑 — esl.doe.DEFAULTS["select"]["graph"]·
-    beadgraph.DEFAULTS 거울. 코어 HASH_NEW_KEYS_V0170 — 기본값이면 select 해시에서 빠짐(BG-D-41). enabled false = 새 스터디도 schema
+    beadgraph.DEFAULTS 와 같은 뜻. 코어 HASH_NEW_KEYS_V0170 — 기본값이면 select 해시에서 빠짐(BG-D-41). enabled false = 새 스터디도 schema
     2 이지만 그래프 계산 안 함(GRAPH_FAILED{code: DISABLED}, elems 비드만)."""
 
-    enabled: bool = True
-    feature_angle_deg: float = Field(default=10.0, gt=0, le=45)     # BG-D-2(#53 param feature_angle) — select.feature_angle_deg 와 별개
-    level_tol_mm: float = Field(default=0.3, gt=0)
-    min_floor_area_mm2: float = Field(default=12.0, ge=0)
-    root_free_frac: float = Field(default=0.2, ge=0, le=1)
-    raster_mm: float = Field(default=1.0, gt=0)
+    enabled: bool = _doe("select.graph.enabled")
+    feature_angle_deg: float = _doe("select.graph.feature_angle_deg", gt=0, le=45)   # BG-D-2(#53 param feature_angle) — select.feature_angle_deg 와 별개
+    level_tol_mm: float = _doe("select.graph.level_tol_mm", gt=0)
+    min_floor_area_mm2: float = _doe("select.graph.min_floor_area_mm2", ge=0)
+    root_free_frac: float = _doe("select.graph.root_free_frac", ge=0, le=1)
+    raster_mm: float = _doe("select.graph.raster_mm", gt=0)
     island: BeadDoeSelectGraphIslandCfg = BeadDoeSelectGraphIslandCfg()
     bead: BeadDoeSelectGraphBeadCfg = BeadDoeSelectGraphBeadCfg()
     morph: BeadDoeSelectGraphMorphCfg = BeadDoeSelectGraphMorphCfg()
-    sym_tol_mm: float = Field(default=0.5, gt=0)                    # BG-D-17·21
+    sym_tol_mm: float = _doe("select.graph.sym_tol_mm", gt=0)   # BG-D-17·21
     limits: BeadDoeSelectGraphLimitsCfg = BeadDoeSelectGraphLimitsCfg()
 
 
@@ -1551,80 +1551,80 @@ class BeadDoeSelectStepGraphFixedTransferCfg(_M):
     아니면 ab_hole_snap(≤ snap_mm, null = boundary.fastener_warn_mm), 둘 다 0 = none.
     mode auto(xyz → hole → none) | xyz | hole 강제. enabled false = 파일 없음 + FIXED_XFER_NONE{DISABLED}."""
 
-    enabled: bool = True
-    mode: Literal["auto", "xyz", "hole"] = "auto"
-    frame_min_holes: int = Field(default=5, ge=1, le=10_000)
-    frame_match_mm: float | None = Field(default=None, gt=0)
-    frame_resid_mm: float | None = Field(default=None, gt=0)
-    tol_mm: float | None = Field(default=None, gt=0)
-    snap_mm: float | None = Field(default=None, gt=0)
+    enabled: bool = _doe("select.step_graph.fixed_transfer.enabled")
+    mode: Literal["auto", "xyz", "hole"] = _doe("select.step_graph.fixed_transfer.mode")
+    frame_min_holes: int = _doe("select.step_graph.fixed_transfer.frame_min_holes", ge=1, le=10_000)
+    frame_match_mm: float | None = _doe("select.step_graph.fixed_transfer.frame_match_mm", gt=0)
+    frame_resid_mm: float | None = _doe("select.step_graph.fixed_transfer.frame_resid_mm", gt=0)
+    tol_mm: float | None = _doe("select.step_graph.fixed_transfer.tol_mm", gt=0)
+    snap_mm: float | None = _doe("select.step_graph.fixed_transfer.snap_mm", gt=0)
 
 
 class BeadDoeSelectStepGraphRegionCfg(_M):
     """v0.18.0 평가 영역(SG-D-19·20): auto(A part bbox 겹침 최대 성분, A 없으면 최대 연결 성분) | a_bbox | largest | all(제한
     없음). pad_mm null = 2h, 영역 비율 < min_frac = 경고 STEP_GRAPH_REGION_SMALL."""
 
-    mode: Literal["auto", "a_bbox", "largest", "all"] = "auto"
-    pad_mm: float | None = Field(default=None, gt=0)
-    min_frac: float = Field(default=0.5, gt=0, le=1)
+    mode: Literal["auto", "a_bbox", "largest", "all"] = _doe("select.step_graph.region.mode")
+    pad_mm: float | None = _doe("select.step_graph.region.pad_mm", gt=0)
+    min_frac: float = _doe("select.step_graph.region.min_frac", gt=0, le=1)
 
 
 class BeadDoeSelectStepGraphCfg(_M):
-    """v0.18.0 STEP_GRAPH(esl_step_graph.md §4.3): select_base step 스터디만 읽음 — esl.doe.DEFAULTS["select"]["step_graph"] 거울.
+    """v0.18.0 STEP_GRAPH(esl_step_graph.md §4.3): select_base step 스터디만 읽음 — 기본값 = esl.doe.DEFAULTS["select"]["step_graph"].
     코어 HASH_NEW_KEYS_V0180 — step 기준 스터디에서 기본값이 아닐 때만 select 해시에 들어감(V-SG-10). 분류 상한 = max(graph.limits,
     이 값), tria 로 끝난 사다리 메시 = 경고(warn) | 준비 실패 STEP_GRAPH_TRIA_BLOCKED(block)."""
 
-    max_elems: int = Field(default=600000, ge=1, le=2_000_000)
-    timeout_s: float = Field(default=300, gt=0)
-    tria_warn_frac: float = Field(default=0.5, gt=0, le=1)
-    tria_policy: Literal["warn", "block"] = "warn"
+    max_elems: int = _doe("select.step_graph.max_elems", ge=1, le=2_000_000)
+    timeout_s: float = _doe("select.step_graph.timeout_s", gt=0)
+    tria_warn_frac: float = _doe("select.step_graph.tria_warn_frac", gt=0, le=1)
+    tria_policy: Literal["warn", "block"] = _doe("select.step_graph.tria_policy")
     fixed_transfer: BeadDoeSelectStepGraphFixedTransferCfg = BeadDoeSelectStepGraphFixedTransferCfg()
     region: BeadDoeSelectStepGraphRegionCfg = BeadDoeSelectStepGraphRegionCfg()
 
 
 class BeadDoeSelectThumbCfg(_M):
-    w: int = Field(default=320, ge=16, le=4096)
-    h: int = Field(default=240, ge=16, le=4096)
-    supersample: int = Field(default=2, ge=1, le=4)
-    view: Literal["auto"] | list[float] = "auto"
-    tilt_deg: float = Field(default=25.0, ge=-89, le=89)
-    margin: float = Field(default=1.15, ge=1, le=5)
-    ambient: float = Field(default=0.35, ge=0, le=1)
+    w: int = _doe("select.thumb.w", ge=16, le=4096)
+    h: int = _doe("select.thumb.h", ge=16, le=4096)
+    supersample: int = _doe("select.thumb.supersample", ge=1, le=4)
+    view: Literal["auto"] | list[float] = _doe("select.thumb.view")
+    tilt_deg: float = _doe("select.thumb.tilt_deg", ge=-89, le=89)
+    margin: float = _doe("select.thumb.margin", ge=1, le=5)
+    ambient: float = _doe("select.thumb.ambient", ge=0, le=1)
 
 
 class BeadDoeSelectCfg(_M):
-    """v0.15.0 select — 비드 직접 선택·규칙 모핑(esl_bead_select.md §10, esl.doe.DEFAULTS["select"] 거울). 섹션 없으면 기본값
+    """v0.15.0 select — 비드 직접 선택·규칙 모핑(esl_bead_select.md §10, 기본값 = esl.doe.DEFAULTS["select"]). 섹션 없으면 기본값
     (enabled true — 전역 bead_doe.enabled 필요, paicad 무관 BS-D-2)."""
 
-    enabled: bool = True
-    feature_angle_deg: float = Field(default=15.0, ge=1, le=45)
-    max_beads: int = Field(default=20, ge=1, le=99)            # 비드 id ^b[1-9][0-9]?$
-    max_tiers: int = Field(default=6, ge=1, le=9)
-    max_selection_kb: float = Field(default=4096, gt=0)
-    normal_radius_mm: float = Field(default=10.0, gt=0)
-    plane_rms_mm: float = Field(default=2.0, gt=0)
-    plate_tol_mm: float = Field(default=1.0, gt=0)
-    level_eps_mm: float = Field(default=0.5, gt=0)
-    slope_max_mm: float = Field(default=80.0, gt=0)
-    fixed_tol_mm: float = Field(default=0.01, ge=0)
+    enabled: bool = _doe("select.enabled")
+    feature_angle_deg: float = _doe("select.feature_angle_deg", ge=1, le=45)
+    max_beads: int = _doe("select.max_beads", ge=1, le=99)   # 비드 id ^b[1-9][0-9]?$
+    max_tiers: int = _doe("select.max_tiers", ge=1, le=9)
+    max_selection_kb: float = _doe("select.max_selection_kb", gt=0)
+    normal_radius_mm: float = _doe("select.normal_radius_mm", gt=0)
+    plane_rms_mm: float = _doe("select.plane_rms_mm", gt=0)
+    plate_tol_mm: float = _doe("select.plate_tol_mm", gt=0)
+    level_eps_mm: float = _doe("select.level_eps_mm", gt=0)
+    slope_max_mm: float = _doe("select.slope_max_mm", gt=0)
+    fixed_tol_mm: float = _doe("select.fixed_tol_mm", ge=0)
     width: BeadDoeSelectWidthCfg = BeadDoeSelectWidthCfg()
     blend: BeadDoeSelectBlendCfg = BeadDoeSelectBlendCfg()
     range: BeadDoeSelectRangeCfg = BeadDoeSelectRangeCfg()
     quality: BeadDoeSelectQualityCfg = BeadDoeSelectQualityCfg()
     thumb: BeadDoeSelectThumbCfg = BeadDoeSelectThumbCfg()
     # v0.16.1(esl_select_relax.md SR-D-2·§5.2·SR-D-9): 고정 침범 = warn(경고만 — 실행) | skip(v0.16.0 대로 제외), 섬, 보스
-    fixed_policy: Literal["warn", "skip"] = "warn"
+    fixed_policy: Literal["warn", "skip"] = _doe("select.fixed_policy")
     # v0.16.1 SR-D-38 다른 선택 비드 침범(W 변화가 다른 비드 경계·바닥을 움직임): warn = 경고만 | skip = 안 제외(SKIPPED_COLLISION)
-    cross_bead_policy: Literal["warn", "skip"] = "warn"
-    cross_bead_tol_mm: float = Field(default=0.1, ge=0)
+    cross_bead_policy: Literal["warn", "skip"] = _doe("select.cross_bead_policy")
+    cross_bead_tol_mm: float = _doe("select.cross_bead_tol_mm", ge=0)
     island: BeadDoeSelectIslandCfg = BeadDoeSelectIslandCfg()
     hold: BeadDoeSelectHoldCfg = BeadDoeSelectHoldCfg()
     hole: BeadDoeSelectHoleCfg = BeadDoeSelectHoleCfg()        # v0.16.2 AD-D-7 구멍 건너 잇기 상한
     auto: BeadDoeSelectAutoCfg = BeadDoeSelectAutoCfg()        # v0.16.2 AD-D-12 자동 탐지 사면 힌트 기준
     graph: BeadDoeSelectGraphCfg = BeadDoeSelectGraphCfg()     # v0.17.0 BEADGRAPH 분류기·세그먼트 모핑(esl_beadgraph.md §5.5)
     step_graph: BeadDoeSelectStepGraphCfg = BeadDoeSelectStepGraphCfg()     # v0.18.0 ③ select_base step(esl_step_graph.md §4.3)
-    derive_cache_n: int = Field(default=8, ge=0, le=1000)      # 백엔드 derive 결과 LRU(키 = 선택 sha256), 0 = 끔
-    derive_timeout_s: float = Field(default=20, gt=0, le=600)
+    derive_cache_n: int = _doe("select.derive_cache_n", ge=0, le=1000)   # 백엔드 derive 결과 LRU(키 = 선택 sha256), 0 = 끔
+    derive_timeout_s: float = _doe("select.derive_timeout_s", gt=0, le=600)
 
 
 def _check_virtual_bead(vb: dict[str, Any], flip_deg: float) -> None:
@@ -1641,11 +1641,11 @@ def _check_virtual_bead(vb: dict[str, Any], flip_deg: float) -> None:
 class BeadDoeCfg(_M):
     """비드 형상 DOE(esl_bead_doe.md §14). 섹션이 없으면 enabled false(GET /doe/settings reason DOE_DISABLED)."""
 
-    enabled: bool = False
-    part_title: str = Field(default="chassis rear", min_length=1, max_length=200)
-    max_entries: int = Field(default=50, ge=1, le=10000)
-    max_designs: int = Field(default=200, ge=3, le=10000)
-    step_max_mb: float = Field(default=200, gt=0)
+    enabled: bool = _doe("enabled")
+    part_title: str = _doe("part_title", min_length=1, max_length=200)
+    max_entries: int = _doe("max_entries", ge=1, le=10000)
+    max_designs: int = _doe("max_designs", ge=3, le=10000)
+    step_max_mb: float = _doe("step_max_mb", gt=0)
     same: BeadDoeSameCfg = BeadDoeSameCfg()
     fixed_scan: BeadDoeFixedScanCfg = BeadDoeFixedScanCfg()
     paicad: BeadDoePaicadCfg = BeadDoePaicadCfg()
@@ -1661,13 +1661,13 @@ class BeadDoeCfg(_M):
     fint: BeadDoeFintCfg = BeadDoeFintCfg()                      # v0.24.0 내력 ESL(esl_fint.md §9)
     case_jig: BeadDoeCaseJigCfg = BeadDoeCaseJigCfg()            # v0.24.4 Case 지그 tie 준비(esl_jig_case.md §5.1)
     rank: BeadDoeRankCfg = BeadDoeRankCfg()
-    settings_cache_s: float = Field(default=300, ge=0)
-    load_source_default: str | None = Field(default=None, min_length=1, max_length=32)   # v0.24.4 P3(esl_jig_case.md §9·§11)
+    settings_cache_s: float = _doe("settings_cache_s", ge=0)
+    load_source_default: str | None = _doe("load_source_default", min_length=1, max_length=32)   # v0.24.4 P3(esl_jig_case.md §9·§11)
     compare: BeadDoeCompareCfg = BeadDoeCompareCfg()
     load_transfer: BeadDoeLoadTransferCfg = BeadDoeLoadTransferCfg()   # v0.20.0 모든 모드 공통(esl_load_transfer.md §13.6)
     redrop: BeadDoeRedropCfg = BeadDoeRedropCfg()                      # v0.22.0 REDROP(esl_redrop_bundle.md §6)
     shape_rules: BeadDoeShapeRulesCfg = BeadDoeShapeRulesCfg()         # v0.21.0 BEAD_SHAPE(esl_bead_shape_v021.md §6)
-    depth_section: Literal["entry_fixed", "floor_fixed"] = "floor_fixed"   # v0.24.7 DM 새 select 스터디 깊이 단면 동작
+    depth_section: Literal["entry_fixed", "floor_fixed"] = _doe("depth_section")   # v0.24.7 DM 새 select 스터디 깊이 단면 동작
     depth_section_rules: BeadDoeDepthSectionRulesCfg = BeadDoeDepthSectionRulesCfg()
     pos_u: BeadDoePosUCfg = BeadDoePosUCfg()                 # v0.24.9 PU 비드 위치 변수 U(esl_bead_pos_u.md §3)
     load_follow: BeadDoeLoadFollowCfg = BeadDoeLoadFollowCfg()   # v0.24.9 PU 하중 공간 고정

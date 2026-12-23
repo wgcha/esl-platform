@@ -214,6 +214,7 @@ def golden_runs(tmp_path_factory):
 PICTURE_V0251 = ("report.html",)
 
 
+@pytest.mark.recorded_golden
 def test_v0244_jig_1_golden_bytes(golden_runs):
     """V-0244-JIG-1: 옛 스냅샷 스터디 지그 결과·Case 산출물 = v0.24.3 코드 기록값(모듈 이동·shell 추가 후에도)."""
     cur = golden_runs

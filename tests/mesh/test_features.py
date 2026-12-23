@@ -73,6 +73,7 @@ def test_moved_names_reexported():
     assert bs._node_graph is ft.node_graph and bs._loops is ft.boundary_loops
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("name", list(VARIANTS))
 def test_v0160_bytes_skip_policy(name):
     """V-SR-1·22: features 없는 메시 → derive 요약(v0.16.1 칸 제외)·기저·판정(skip 정책)이 v0.16.0 과 같음.

@@ -177,6 +177,7 @@ def test_e2_same_run_without_state_include_warns(cum, tmp_path, capsys):
 PICTURE_V0251 = ("report.html",)
 
 
+@pytest.mark.recorded_golden
 def test_b1_noncumulative_outputs_identical_to_v072(tmp_path):
     gold = _j(FIX, "golden_v072.json")
     got = make_golden.run_case(str(tmp_path))
@@ -192,6 +193,7 @@ def test_b1_noncumulative_outputs_identical_to_v072(tmp_path):
         pytest.skip(f"솔버 의존 산출물 비교는 골든 환경({gold['env']})에서만 — 현재 {env}")
 
 
+@pytest.mark.recorded_golden
 def test_b1_tcl_outputs_identical_without_request_keys(tmp_path):
     assert tcl_golden.tcl_digest(str(tmp_path)) == _j(FIX, "tcl_golden_v072.json")
 

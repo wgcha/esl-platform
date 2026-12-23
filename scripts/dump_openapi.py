@@ -1,6 +1,7 @@
 """FastAPI OpenAPI 를 docs/contracts/openapi_p1b.json 으로 덤프(프런트 계약 참조용).
 
 사용: python scripts/dump_openapi.py [--check]   (--check: 파일이 최신이 아니면 종료코드 1)
+info.version 은 고정 문구 — 버전만 올릴 때 이 파일이 바뀌지 않게(실행 중 서버의 /openapi.json 은 실제 버전).
 DB 에 연결하지 않는다(엔진은 만들기만 함). 설정은 config/esl_platform.example.yaml.
 """
 
@@ -15,6 +16,7 @@ for p in (os.path.join(ROOT, "backend"), os.path.join(ROOT, "worker"), ROOT):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+VERSION_NOTE = "see VERSION"
 OUT = os.path.join(ROOT, "docs", "contracts", "openapi_p1b.json")
 
 
@@ -30,7 +32,9 @@ def render() -> str:
         raise SystemExit("예시 설정 스키마 오류: " + ", ".join(cfg.error_keys()))
     engine = create_engine("postgresql+psycopg://openapi@127.0.0.1:1/none")
     app = create_app(build_context(cfg, engine))
-    return json.dumps(app.openapi(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    doc = dict(app.openapi())
+    doc["info"] = {**doc["info"], "version": VERSION_NOTE}
+    return json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
 def main(argv: list[str]) -> int:

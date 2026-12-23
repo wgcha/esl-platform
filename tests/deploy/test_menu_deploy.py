@@ -61,7 +61,11 @@ def test_resources_used_by_code_are_collected():
         assert _covered(rel, items), f"{rel} 이 $EslAppItems 에 없음"
 
 
-def test_version_is_0_15_0():
-    assert (ROOT / "VERSION").read_text(encoding="utf-8").strip() == "0.26.0"
+def test_version_matches_changelog_top():
+    """VERSION = X.Y.Z 한 줄이고 CHANGELOG 맨 위 절과 같다(버전은 이 두 파일만 고친다)."""
+    ver = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ver)
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    heads = re.findall(r"^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$", log, re.M)
+    assert heads[0] == ver and len(heads) == len(set(heads))
     assert "## [0.25.4]" in log and "## [0.25.3]" in log and "## [0.25.2]" in log and "## [0.25.1]" in log and "## [0.25.0]" in log and "## [0.24.9]" in log and "## [0.21.0]" in log and "## [0.20.0]" in log and "## [0.19.1]" in log and "## [0.19.0]" in log and "## [0.18.2]" in log and "## [0.18.1]" in log and "## [0.18.0]" in log and "## [0.17.4]" in log and "## [0.17.3]" in log and "## [0.17.2]" in log and "## [0.17.1]" in log and "## [0.17.0]" in log and "## [0.16.3]" in log and "## [0.16.2]" in log and "## [0.15.0]" in log and "## [0.14.1]" in log and "## [0.14.0]" in log and "## [0.13.0]" in log and "## [0.12.5]" in log and "## [0.12.4]" in log and "## [0.12.3]" in log and "## [0.12.2]" in log and "## [0.12.1]" in log and "## [0.12.0]" in log and "## [0.11.0]" in log and "## [0.10.1]" in log and "## [0.10.0]" in log

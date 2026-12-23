@@ -24,6 +24,7 @@ def _cmp(exp, got, unstable, allow=()):
     assert not diff, diff
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", sorted(G.CASES))
 def test_old_snapshot_bytes(tmp_path, monkeypatch, case):
     gold = G.load()
@@ -56,6 +57,7 @@ def _u_free(o):
     return o
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", sorted(G.CASES))
 def test_pos_u_block_without_u_vars_is_node_path(tmp_path, monkeypatch, case):
     """V-0249-PU-13: pos_u 블록 + U 변수 0개 = node 경로 — 안·순위·결과·prep·3D 산출물 = 골든, 선택 단위 파일은 pos_u 키·U 행을 뺀
@@ -86,6 +88,7 @@ def test_pos_u_block_without_u_vars_is_node_path(tmp_path, monkeypatch, case):
         assert _u_free(_strip_keys(a, keys)) == _u_free(_strip_keys(b, keys)), rel
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.slow
 def test_package_bases_unchanged():
     import beadgraph as bg

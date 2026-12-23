@@ -75,6 +75,7 @@ def _legacy_snapshot(c, s: Seed) -> dict:
 
 
 # ---------------------------------------------------------------- V-6 legacy 바이트 골든
+@pytest.mark.recorded_golden
 def test_legacy_view3d_bytes_equal_v0240_golden(mk, world, engine, monkeypatch, fixed_build):  # noqa: F811
     s1 = fixed_seed(world, engine, monkeypatch)
     cur = {"plain": _legacy_snapshot(mk(), s1)}
@@ -156,6 +157,7 @@ def seed(world, engine):  # noqa: F811
 
 
 # ---------------------------------------------------------------- V-6 ?src=full = legacy
+@pytest.mark.recorded_golden
 def test_src_full_equals_legacy_and_no_new_folders(mk, world, engine, monkeypatch, fixed_build):  # noqa: F811
     s = fixed_seed(world, engine, monkeypatch)
     c = mk()

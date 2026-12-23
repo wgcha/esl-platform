@@ -23,6 +23,7 @@ import v0252_digest  # noqa: E402
 CFG = os.path.join(os.path.dirname(os.path.dirname(HERE)), "config", "library.example.yaml")
 
 
+@pytest.mark.recorded_golden
 def test_v21_22_23_v0252_golden(tmp_path):
     """compare.json·버전 비교 보고서(V-21) · report_analysis.write(xc=None)(V-22) · analysis.json(created_at 제외)·
     mapped_loads.npz 배열·envelope.csv·representatives.csv(V-23) = 062dfd7c 코드로 만든 지문."""

@@ -208,6 +208,7 @@ def _scenario(name):
             "dump_bf_on": dict(mock_extra=dump_extra, extra_req="bf_on\t1\n")}[name]
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("name", sorted(GOLD_V0241))
 def test_v0242_bfd3_outputs_unchanged_without_bf_only(tmp_path, name):
     _m, _ref, drv, out = tm._setup(tmp_path, **_scenario(name))
@@ -216,6 +217,7 @@ def test_v0242_bfd3_outputs_unchanged_without_bf_only(tmp_path, name):
     assert _digest(out) == GOLD_V0241[name]
 
 
+@pytest.mark.recorded_golden
 def test_v0242_bfd3_bf_only_zero_is_default(tmp_path):
     """bf_only 0 을 명시해도 bf_only 없는 실행과 같은 출력(바이트 동일)."""
     kw = _scenario("bf_on")

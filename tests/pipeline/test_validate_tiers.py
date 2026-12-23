@@ -68,6 +68,7 @@ def back_hash(rel: str, out: str, root: str) -> str:
     return G.file_hash(p, root)
 
 
+@pytest.mark.recorded_golden
 def test_v0245_vt_6_golden_v0244_plus_intended_only(golden_runs):
     """V-0245-VT-6: 05_val(루트·출처 폴더·sources.json)·06_export·07_report·단계 요약 = v0.24.4 기록값 + 의도 차이만.
     보고서: 되돌린 문서로 다시 그린 보고서 = 옛 바이트(옛 결과 재생성 = 저장 판정 그대로), 새 보고서는 5절 판정 머리·출처 표만 다름."""
@@ -570,6 +571,7 @@ def _tree_sha(d):
     return out
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("name", ["jig", "never"])
 def test_v0245_vt_8_old_results_report_stage_reads_only(golden_runs, tmp_path, name):
     """옛 형식 05_val(v0.24.4 와 같은 문서)로 report 단계 → 05_val 파일 바이트 불변(다시 쓰지 않음), 보고서 = v0.24.4 골든

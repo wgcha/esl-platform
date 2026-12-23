@@ -80,6 +80,7 @@ def _struct_sha(img, colors):
     return hashlib.sha256(lab.tobytes()).hexdigest()
 
 
+@pytest.mark.recorded_golden
 def test_v0251_43_thumb_colors_only(G):
     from esl.io import colormaps as cm
     g, D, B = G

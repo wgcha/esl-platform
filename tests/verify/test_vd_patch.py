@@ -214,6 +214,7 @@ def _golden_run(tmp_path, stage_fn):
     return shas, json.dumps(res, sort_keys=True), np.load(tmp_path / "morph.npz")["x"].tolist()
 
 
+@pytest.mark.recorded_golden
 def test_vd_patch_refactor_byte_identical_to_golden(tmp_path):
     """V-RD-12: vd_patch 가 patch_design 을 부르도록 바꾼 뒤에도 산출 파일 바이트·result json 이 리팩터 전과 같다(골든 sha256)."""
     from esl.verify import stages

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -26,11 +27,11 @@ def test_version_from_version_file_and_build_json(client, tmp_path):
     import esl_platform
 
     ver = (REPO / "VERSION").read_text(encoding="utf-8").strip()
-    assert esl_platform.__version__ == ver == "0.26.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ver) and esl_platform.__version__ == ver
     assert client.get(f"{API}/health").json()["version"] == ver
     assert client.get(f"{API}/openapi.json").json()["info"]["version"] == ver
     oa = json.loads((REPO / "docs" / "contracts" / "openapi_p1b.json").read_text(encoding="utf-8"))
-    assert oa["info"]["version"] == ver
+    assert oa["info"]["version"] == "see VERSION"        # 고정 문구(scripts/dump_openapi.py) — 버전만 올릴 때 파일 불변
     # 설치 런타임: BUILD.json 우선, 없으면 VERSION, 둘 다 없으면 0.0.0
     (tmp_path / "VERSION").write_text("1.2.3\n", encoding="utf-8")
     assert esl_platform.read_version(tmp_path) == "1.2.3"

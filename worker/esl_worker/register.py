@@ -514,6 +514,8 @@ def _deck_summary(res: dict[str, Any]) -> dict[str, Any] | None:
 def register_lib_analyze(conn: Connection, job: dict[str, Any], case: Any, adir: str) -> dict[str, Any]:
     from esl_platform.core.repositories import library as lib_repo
 
+    from . import core_adapter
+
     an = lib_repo.get_analysis(conn, job["analysis_id"], for_update=True)
     if an is None:
         raise RegisterError("ANALYSIS_NOT_FOUND", "분석 행이 없습니다")
@@ -546,13 +548,12 @@ def register_lib_analyze(conn: Connection, job: dict[str, Any], case: Any, adir:
             xidx = co.read_json(ip)
             if not isinstance(xidx, dict) or not xidx.get("effective"):
                 xidx = None
-            elif xidx["effective"] == "full":
-                xeff = xc
-            elif re.fullmatch(r"[a-z][a-z0-9_]*", str(xidx["effective"])):
-                xeff = co.read_json(os.path.join(adir, f"xcompare_{xidx['effective']}.json"))
+            else:                        # 출처 → 파일 이름 = 코어 출처 표 한 곳(xcompare.file_names — 모르는 출처는 오류)
+                name = core_adapter._wrap(core_adapter._attr("esl.library.xcompare", "file_names"), str(xidx["effective"]))[0]
+                xeff = xc if name == os.path.basename(xp) else co.read_json(os.path.join(adir, name))
                 if not isinstance(xeff, dict):
                     xidx, xeff = None, None
-        except (OSError, ValueError):
+        except (core_adapter.CoreError, OSError, ValueError):
             xidx, xeff = None, None
     base = an["dir_rel"]
     summary = _jsonable(_analysis_summary(res, opt, xc, xidx, xeff))

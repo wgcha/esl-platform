@@ -14,6 +14,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 from esl import view3d
 
@@ -66,6 +67,7 @@ def _current(tmp_path) -> dict:
             "pack_values": {name: _pack(name) for name in CASES}}
 
 
+@pytest.mark.recorded_golden
 def test_build_view_bytes_equal_v0240_golden(tmp_path):
     cur = _current(tmp_path)
     if os.environ.get("ESL_GOLDEN_RECORD") == "1" and not os.path.isfile(GOLDEN):

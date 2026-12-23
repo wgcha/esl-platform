@@ -76,6 +76,7 @@ def test_outputs(tmp_path, run):
 MAIN_PLAN_MASK_SHA = "26e2b031b56afda1a2559a9787bf17b944a31877f3f4f3d06510f5491cf0eec5"
 
 
+@pytest.mark.recorded_golden
 def test_v0251_43_bead_map_colors_only(run):
     """L12: 값 0 칸 = rainbow t0 파랑·최대 칸 = t1 빨강, 색 막대 위 = 빨강·아래 = 파랑, 구조 픽셀은 main 과 같음, 결정성."""
     import hashlib

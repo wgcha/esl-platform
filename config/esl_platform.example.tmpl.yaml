@@ -1,0 +1,617 @@
+#! 설정 예시 2개의 틀 — 여기만 고치고 `python scripts/gen_config_examples.py` 로 생성한다(문법은 그 스크립트 설명).
+#! `키: @` = 코드 기본값(값은 코드 한 곳), `#- 키` = 예시에 싣지 않는 키, `#@dev`·`#@prod`·`#@all` = 다음 줄부터 그 예시에만·둘 다.
+#! 코드에 새 키를 더하면 그 절 끝에 자동으로 들어간다. 설명이 필요하면 원하는 자리에 `키: @   # 설명` 줄을 더한다.
+# 생성 파일 — 손으로 고치지 않는다(틀 config/esl_platform.example.tmpl.yaml + 코드 기본값, python scripts/gen_config_examples.py)
+#@dev
+# ESL 플랫폼(P1b·P2) 설정 예시 (계약 docs/contracts/esl_platform_p1b.md·esl_p2_library.md §11, 원형 esl.md §2).
+# 실제 사용: config/esl_platform.yaml(git 제외)로 복사하거나 env ESL_PLATFORM_CONFIG 로 경로 지정.
+# env ESL_PROFILE 이 profile 보다 우선. 모든 키 필수, 알 수 없는 키는 CONFIG_INVALID(쓰기 API 503).
+# 외부 프로그램 실행은 서버 h3d 추출(워커 LOCAL step H3D_EXTRACT, 계약 esl_p3_ux.md §6)뿐 — altair·commands 키.
+# 추출 TCL 은 설정이 아니라 코드 스냅샷 안 resources/tcl/esl_h3d_extract.tcl.
+#@prod
+# ESL 플랫폼 운영 설정 예시(profile: prod) — Windows 서버(대시보드 simulation_workbench·physicsai-platform 과 같은 PC).
+# 설치 스크립트(deploy/setup.ps1·install.ps1)가 이 파일로 <런타임>\config\esl_platform.yaml 을 만들고(없을 때만),
+# 같은 폴더에 코어 설정 esl.yaml(config/esl.example.yaml), 라이브러리 설정 library.yaml(config/library.example.yaml),
+# ISTA 6 표 ista6.yaml(config/ista6.yaml)을 없을 때만 복사한다. 이후 값은 그 파일에서 직접 고친다(다시 설치해도 덮어쓰지 않음).
+# 스키마는 config/esl_platform.example.yaml 과 같다(모든 키 필수, 알 수 없는 키는 CONFIG_INVALID — 쓰기 API 503, 워커 기동 거부).
+# 경로: 절대경로('/' 권장), 공백·& | < > ^ % ! " 금지. esl_root 는 input_roots·spdm_roots 와 겹치면 안 된다(SPDM 밖).
+#@all
+schema_version: 1
+#@dev
+profile: dev                          # dev | prod
+#@prod
+profile: prod                         # 운영. dev_static 인증 금지
+#@all
+server:
+  host: 127.0.0.1                     # 루프백 전용(외부 접속은 대시보드 주소 /esl/ 경유 — Vite 프록시 또는 Caddy)
+  port: 8110                          # physicsai(8100)·시연(8190·8191)과 겹치지 않게. 대시보드 .env VITE_ESL_TARGET(또는 Caddy ESL_PORT)과 같게
+  base_path: /esl                     # API = /esl/api, 프런트 = /esl/ (프런트 빌드 base 와 같아야 함 — 바꾸지 않는다)
+#@dev
+  #- frontend_root
+#@prod
+  frontend_root: @                    # 백엔드가 /esl/ 아래에 직접 서빙할 프런트 빌드 폴더(절대경로, 예 D:/esl-platform/.runtime/frontend).
+                                      # git 폴더 설치(setup.ps1)는 <git>/.runtime/frontend 로 채운다(키가 없을 때만). null = 서빙 안 함(Caddy 등 외부 서빙)
+#@all
+database:
+  url_env: ESL_DATABASE_URL           # 값이 아니라 환경변수 이름. 실행기(esl_service.py)가 <런타임>\secrets\database_url 을 이 이름으로 넣는다. DB 이름 esl
+  pool_size: 5
+auth:
+  mode: dashboard                     # dashboard(대시보드 세션 쿠키 introspection, 같은 origin) | dev_static(profile dev + 127.0.0.1 만)
+  dashboard_internal_url: "http://127.0.0.1:8000"    # 대시보드 백엔드(start.ps1 -BackendPort 기본 8000)
+#@dev
+  dashboard_public_login_url: "/"
+#@prod
+  dashboard_public_login_url: "/home/"               # 로그인·"대시보드로" 링크 — 설치 스크립트가 대시보드 .env WINDOWS_WEB_BASE_PATH 로 맞춤
+#@all
+  cookie_name: analysis_canvas_session
+  introspection_path: /api/auth/me
+  projects_path: /api/projects
+  cache_ttl_s: 30
+  timeout_s: 3
+#@dev
+  dev_static_principal: {user_id: dev-admin, username: dev, display_name: 개발자, is_global_admin: true, memberships: []}
+#@prod
+  #- dev_static_principal
+#@all
+storage:
+  esl_root: "E:/shared/ESL_WORK"      # Case 산출물 루트(쓰기, SPDM 밖). 설치 스크립트가 deploy.json esl_root 로 채우고 폴더를 만든다
+  input_roots: []                     # rad·결과 CSV 폴더를 고를 수 있는 루트(읽기 전용). 비어 있으면 Case 를 만들 수 없다
+  spdm_roots: []                      # SPDM master 루트(겹침 검사용 — esl_root 가 이 안에 있으면 거부)
+  upload_root: @                      # 브라우저 업로드 저장 위치(절대경로, SPDM 밖, esl_root 와 겹침 금지 — input_roots 에 자동 포함).
+                                      # 설치 스크립트가 <esl_root 부모>/esl-input 으로 채우고 폴더를 만든다(-UploadRoot 로 지정). null = 업로드 끔
+  browse_spdm: @                      # 서버 폴더 찾아보기에 spdm_roots 를 읽기 전용으로 보이기(기본 끔)
+worker:
+  limiter: auto                       # auto | none | posix | windows_job (Windows는 Job Object로 메모리·CPU·우선순위 제한)
+  max_logical_cores: 16
+#@dev
+  max_memory_gb: 32
+#@prod
+  max_memory_gb: 128                  # 워커 전체 메모리 예산(작업별 한도 = 이 값 / slots 또는 per_job_memory_gb. Windows: 작업마다 Job 커밋, 초과 시
+                                      # SOLVER_OUT_OF_MEMORY). 근거: 운영 서버 RAM 512 GB(decisions.md), 30만 요소 직접법 RSS 약
+                                      # 13 GB, 100만 요소 추정 45 GB(POSIX 는 × vm_headroom 1.5 ≈ 68 GB 가상)를 수용하고 대시보드·
+                                      # physicsai 와 나눠 쓸 여유를 남김. 서버 RAM 이 다르면 그 1/4 정도로
+#@all
+  slots: @                            # SLOT 레인 동시 작업 수(추출·ESL·검증 — 같은 Case 는 직렬). 작업별 코어 = max_logical_cores / slots
+  per_job_memory_gb: @                # 작업 1개 메모리 한도(GB). null = max_memory_gb / slots
+  vm_headroom: @                      # POSIX 전용: RLIMIT_AS(가상 주소 공간) = max_memory_gb × 이 값(VmPeak > RSS 여유).
+                                      # Windows Job 메모리는 커밋 기준이라 곱하지 않음(1.0)
+  priority: below_normal              # normal | below_normal | idle (Windows: Job 우선순위 클래스, POSIX: nice)
+  heartbeat_interval_s: 10
+  lease_ttl_s: 60
+  claim_interval_s: 2
+  cancel_check_interval_s: 2
+  terminate_grace_s: 5                # 취소 시 코어 프로세스 terminate 후 kill 까지 대기
+  # inproc_join_max_s: @              # (선택, v0.12.3) 워커 안 장시간 호출이 취소·오류로 멈출 때 작업 스레드 종료 대기 상한(s)
+  env_passthrough: []
+  state_dir: "./state"                # 작업 폴더(<런타임>) 기준 → <런타임>\state
+  xfer_lanes: @                       # v0.11.0 XFER 레인(SCX 전송·원격 대기) 루프 수(1~8) — SLOT·LIGHT 와 독립
+  # fs_retry: @                       # (선택) 파일 교체가 백신·인덱서 잠금(WinError 5/32)에 걸리면 지수 백오프 재시도, 끝내 실패 → FILE_LOCKED
+ui:
+  max_artifact_bytes: 20971520
+  max_preview_points: 20000           # 2D 산점·겹쳐보기(/validations/{id}/field) 최대 점 수(초과 시 다운샘플)
+  poll_job_ms: 2000
+  poll_queue_ms: 5000
+  max_bundle_bytes: @                 # 결과 받기(zip) 상한 5 GB — 넘으면 413 + 폴더 경로 안내
+  browse_page_max: @                  # 서버 폴더 찾아보기 한 번에 보이는 항목 수(넘으면 페이지)
+  upload_slim_hint_gb: @              # 브라우저 업로드 h3d 가 이 크기(GB)를 넘으면 압축 모드(PC 도구) 안내 한 줄. 0 = 안내 끔
+  hidden_sources: @                   # v0.24.5 화면에서 숨길 하중 출처(경계력·내력·지그 고정). 계산·API·보고서는 그대로, 화면 표시만. [] = 전부 표시
+  #- library_export_enabled
+upload:                               # 브라우저 분할 업로드(계약 esl_p3_ux.md §1.1)
+  chunk_mb: @                         # 새 세션의 청크 크기 C(MB, 세션에 고정) — 정렬 청크·청크별 sha256(X-Chunk-Sha256)·이어 올리기 단위
+  parallel: @                         # 업로드당 동시 청크 수(1..8, 초과 429) — 응답 max_parallel, 클라이언트는 min(자기 설정, 이 값)
+  write_buffer_kb: @                  # 청크 본문 스트리밍 쓰기 단위(요청당 메모리 ≈ 이 값의 2배)
+  preallocate: @                      # .part 사전 할당(ftruncate). v0.12.5 기본 false — Windows 는 0 을 써서 채우는 동안 같은 파일의 다른 청크 PUT 이 기다림(50 GB면 수 분)
+  max_file_bytes: @                   # 파일당 64 GB(h3d 30 GB 수용)
+  max_upload_bytes: @                 # 업로드당 100 GB
+  min_free_gb: @                      # 업로드 후에도 upload_root 드라이브에 남길 여유(부족하면 507)
+  max_files: @
+  max_concurrent_per_user: @
+  stale_hours: @                      # 미완료 업로드를 _backup 으로 옮기는 시간(삭제 없음)
+  allowed_ext: @                      # .fem = 비드 최적화 S2 템플릿, .sta·.str = 누적 낙하 씬 상태 파일, .step·.stp = 비드 DOE STEP
+  state_scan_kb: @                    # 업로드 complete 때 상태 파일 종류 판정에 읽는 앞부분(KB). 줄바꿈 없는 긴 줄도 이 이상 읽지 않음
+altair:                               # 서버 h3d 추출(계약 esl_p3_ux.md §6) — 워커가 hw 를 직접 실행(shell 없이, argv 템플릿)
+  version_label: "2026.1"
+  hw_exe_path: "C:/Program Files/Altair/2026.1/hwdesktop/hw/bin/win64/hw.exe"   # 공백 허용(실행 파일만). 환경 점검이 존재 확인
+  max_concurrent_hw: @                # 동시 hw 수(HyperWorks 라이선스 한도에 맞춰 조정) — DB 세마포어, 넘으면 대기
+  bf_on_demand_timeout_s: @           # v0.24.2 ③ ESL 때 경계력 원자료 보충(hw 1회) 시간 한도(초, ≥ 60). 넘으면 hw 트리 종료·BF_EXTRACT_FAILED(ESL 은 계속)
+  bf_on_demand_wait_s: @              # 보충 때 hw 동시 실행 한도를 기다리는 한도(초, 0 = 한 번만 시도). 넘으면 BF_EXTRACT_SKIPPED(ESL 은 계속)
+  frame_fill_timeout_s: @             # v0.25.2 ② 직접 고른 t* 가 추출 때 변위를 받은 프레임(D) 밖이면 ③ ESL 앞에서 그 프레임만 h3d 에서 읽는 hw 1회 시간 한도(초, ≥ 60, 계약 esl_tstar_manual_jig_force.md §2.4). 넘으면 hw 트리 종료·ESL 단계 실패 TSTAR_FRAME_FILL_FAILED
+  frame_fill_wait_s: @                # 채움 때 hw 동시 실행 한도를 기다리는 한도(초, 0 = 한 번만 시도). 넘으면 실패(WAIT)
+  optistruct_path: "C:/Program Files/Altair/2026.1/hwsolvers/scripts/optistruct.bat"   # 비드 최적화(v0.7.0). 없거나 파일이 없으면 503
+  max_concurrent_os: @                # 동시 OptiStruct 수(라이선스 한도) — DB 세마포어
+commands:                             # argv 템플릿(esl.md §4.4): argv[0] = {hw} 만. 허용 placeholder: hw, extract_tcl(_fwd), h3d(_fwd),
+                                      # request(_fwd), out_dir(_fwd), part, hot_k, top_n. 치환값에 & | < > ^ % ! " 가 있으면 실행 전 거부
+  h3d_extract: @
+  os_check: @                         # 비드 최적화 덱 검사. argv[0] = {optistruct} 만
+  os_solve: @                         # 허용 placeholder: optistruct, fem(_fwd), nt, work_dir, scratch, mem_mb
+  bead_post: @
+  # v0.9.0 비드 DOE paicad argv 템플릿(esl_bead_doe.md §6.1): argv[0] = {paicad} 만(→ bead_doe.paicad.exe). `{x?}` = 선택 자리
+  # (값이 null 이면 바로 앞 플래그와 함께 빠짐, 빈 문자열은 유지). 워커만 실행(shell 없이), 경로는 _doe/<id>/ 안·검사 통과 입력만
+  paicad_version: @
+  paicad_fixed_scan: @
+  paicad_extract: @
+  paicad_tag: @
+  paicad_grid: @
+  paicad_run: @
+  paicad_update: @
+client_token:                         # PC 연결(계약 esl_p3_ux.md §9.1): 연결 코드 → PC 토큰 esl_ct_…(서버엔 해시만)
+  ttl_days: @                         # 토큰 유효 기간
+  code_ttl_min: @                     # 연결 코드 유효 시간(1회용)
+  lock_per_source: @                  # 코드 교환 실패 잠금: 출발지(PC 주소)를 구분할 수 있으면 출발지별 허용 횟수
+  lock_global: @                      # 출발지를 구분할 수 없으면(신뢰하지 않는 루프백 프록시 뒤) 서버 전체 허용 횟수
+  lock_minutes: @                     # 실패를 세는 창·잠금 시간(분)
+  trusted_proxies: @                  # X-Forwarded-For 를 믿을 프록시 주소·CIDR. deploy/caddy(Caddy 2.5+ 는 받은 XFF 를 버리고
+                                      # 실제 주소를 붙임) 뒤라면 ["127.0.0.1", "::1"]. 비우면 루프백 peer 요청은 서버 전체 기준
+logging:
+  level: INFO
+  mask_patterns: ['(?i)(password|passwd|token|secret)\s*[=:]\s*\S+']
+core:                                 # 코어 설정: config_path(이 파일 기준 상대경로 가능) 또는 settings(코어 설정 그대로)
+#@dev
+  config_path: esl.example.yaml
+#@prod
+  config_path: esl.yaml               # = config/esl.example.yaml 복사본 — 판정 기준(validation·compare)은 사내 확인 후 교체
+#@all
+                                      # (선택, v0.26.0) 지그 변위·지그 스프링 판정의 |최대 변위 오차| 기준 = 그 파일의 validation.umax_err_max(0.10)·umax_err_cond_max(0.20)
+  #- settings
+report:
+  auto: @                             # VALIDATE 성공 시 Case 보고서(CASE_REPORT, LIGHT) 자동 큐 → <case>/07_report/report.html
+view3d:                               # ④ ESL 3D 하중 보기 파생 캐시(계약 esl_3d_load.md §10) — 섹션이 없어도 아래 기본값
+  enabled: @
+  max_nodes: @                        # 초과 시 413 VIEW3D_TOO_LARGE(캐시 안 함)
+  max_glb_bytes: @                    # 64 MiB — part.glb+part_lod.glb, values.bin 각각
+  lod_min_nodes: @                    # 초과 시 part_lod.glb 추가
+  lod_target_vertices: @
+  top_max: @                          # manifest 상위 행 수(= 화살표 최대)
+  cluster_k_max: @
+  kmeans_max_iter: @
+  build_wait_s: @                     # 생성 대기 초과 시 503 VIEW3D_BUSY
+  case_src_default: @                 # ③ 3D·④ 검증 공통 기본 출처(jig·jig_disp·jig_spring·full·bforce·fint — esl_simple_screens.md §2). 그 결과가 없으면 full
+library:                              # 라이브러리·종합분석·덱(esl.library.settings): config_path 또는 settings
+#@dev
+  config_path: library.example.yaml   # 항목 <esl_root>/_library/entries/<id>/, 분석 <esl_root>/_analysis/<id>/
+#@prod
+  config_path: library.yaml           # library.yaml 의 library.ista6 = ista6.yaml(같은 폴더). 블록을 지우면 라이브러리 쓰기 API 503
+#@all
+  #- settings
+opt_run:                              # v0.7.0 비드 최적화 서버 실행(계약 esl_opt_run.md §11). 섹션이 없으면 enabled: false
+  enabled: true                       # 실행에는 altair.optistruct_path(OptiStruct)·hw_exe_path(후처리 HyperView)가 필요(없으면 503)
+  max_entries: @                      # 한 실행에 넣을 수 있는 ESL 최대 수
+  size: @                             # S2: ESL 간 ±2 %, 템플릿 ±5 %, 같은 인치
+  template: @
+  bead_defaults: @                    # 화면 기본값(deg, mm, mm)
+  keepout: @
+  loads: @
+  mode:                               # 변형 모드 분류(§7.4) — 값 변경 시 rule_version 올림(auto 만 다시 계산, 사용자 수정 유지)
+    rule_version: @
+    dent_resid_min: @
+    dent_conc_min: @
+    dent_area_frac: @
+    min_energy_rel: @
+  solver: @                           # 초기 컴플라이언스 자체 솔버
+  solve:
+    nt: @
+    desmax: @
+    timeout_h: @
+    log_tail_lines: @
+    error_patterns: @
+    converged_patterns: @
+    license_patterns: @
+    license_retry: @                  # 라이선스 부족: 3회 × 300 초 자동 재시도 후 실패
+    #- iteration_pattern, objective_pattern, compliance_pattern, memory_patterns, error_detail_lines, error_context_lines
+    #- error_context_pattern, error_card_pattern, error_code_pattern, error_message_max
+    # iteration_pattern·objective_pattern·compliance_pattern·memory_patterns: 기본값은 서버 내장(backend core/config.py).
+    # 실기 .out 형식이 다르면 여기서 정규식으로 덮어쓴다 — docs/manual/opt_run_check.md V-OR-R1 ②
+    # OptiStruct 메모리 {mem_mb} = worker.per_job_memory_gb(없으면 max_memory_gb) × 1024 — os_solve 에 "-len", "{mem_mb}" 를 넣을 때만 쓰임
+    env: @                            # 허용 키 ALTAIR_LICENSE_PATH·ALTAIR_HOME·OMP_*
+  post: @
+  check: @
+  grid: @
+  ui: @                               # 평면도(plan-view) 요소 점 최대 수
+  load_source_default: @              # v0.24.4 P3 비드 최적화 하중 출처 기본(안내용 — 코어 DEFAULTS·pydantic 같은 이름). full = 지금 동작
+bead_doe:                             # v0.9.0 비드 형상 DOE(계약 esl_bead_doe.md §14). 섹션이 없으면 enabled: false
+  enabled: true                       # 실행에는 paicad(≥ min_version, OCP 포함)가 필요 — 워커가 점검해 기록(없으면 화면 비활성)
+  part_title: @                       # ② B 메시 기본 파트 제목(case.part_title 과 같은 규칙)
+  max_entries: @
+  max_designs: @                      # 공칭 d000 포함 안 수 상한
+  step_max_mb: @
+  same: @                             # ① 모델 전체(starter include 트리) rad/inc 합계 상한(넘으면 ASSEM_TOO_LARGE → ② 안내), engine_rad = prep/assem_full 에 엔진 rad 포함
+  fixed_scan: @                       # v0.12.1 paicad 스캔 사본만 집합 카드 정규화(원본·모핑 사본 불변)
+  paicad:
+    exe: @                            # setup_config 자동 감지(<런타임 venv>/Scripts 의 paicad 실행 파일이 있을 때만)
+    min_version: @
+    pinned_version: @                 # deploy/paicad.lock 과 같게(다르면 경고만)
+    threads: @
+    timeout_s: @
+    options: @                        # paicad shell options.json 내용(선택, 비면 --options 생략)
+    env: @
+    keep_files_top: @                 # 순위 상위 k + 베이스라인만 paicad 사본(out_files·morph/files) 보존
+    check_interval_s: @               # 워커 paicad/gmsh 점검 주기
+  mesh: @
+  doe: @
+  preview: @
+  grid: @                             # v0.17.2 미리보기 판정 셀(READY·충돌·고정) 비율 하한 — 미만·READY 0 이면 미리보기 실패
+  run: @
+  solve: @                            # 솔버 drill_factor·backend 는 opt_run.solver 재사용
+  boundary: @
+  view3d: @                           # v0.23.2 jig = 지그 계산된 스터디 3D 에 지그 응답(tie 고정) 변위장, jig_support_max = tie 마커 최대 수, v0.23.3 jig_diag = 지그 진단 3D·하중 정의 탭 자료, jig_tie_gap_mm = 지그 노드 상대 부품 찾기 거리(보고만), regen_keep_backups = 3D 다시 만들기 이전 진단 백업 유지 개수(0 = 백업 안 함), v0.24.1 recon = 노드 힘 출처 기준 3D 재현 진단(목표 sm_ref), v0.25.1 scene = 낙하 씬별 3D 묶음(enabled 끄면 만들지 않음, max_mb = 스터디당 추정 용량 한도 0 = 없음, diff_cell_h_mult = 차이 격자 셀 배율), v0.25.2 jig_force_marks_max = 3D 강제·못 붙임 체결부 표식 최대 수(해시 밖)
+  bforce: @                           # v0.24.5 기본 끔(§12 — 켜면 v0.24.4 와 같음) / v0.24.0 경계력 ESL(esl_bforce.md §9) — Case 에 접촉력 결과가 있으면 하중 정의 탭 [경계력 ESL]: grades = 순위에 쓸 데이터 등급(접촉력 전용, contact = tie 체결력 미포함), view3d = 응답 컨투어 + 하중 화살표
+  fint: @                             # v0.24.5 기본 끔(§12) / v0.24.0 내력 ESL(esl_fint.md §9) — Case 에 FINT(/H3D/NODA/FINT) 결과가 있으면 탭 [내력 ESL](F = s·FINT, 3-2-1 재풀이)
+  case_jig: @                         # v0.24.4 Case ③ ESL 지그 3방식 — 워커가 ESL 단계 전에 tie(paicad fixed-scan)를 Case 폴더 01_extract/jig_fixed 에 준비(esl_jig_case.md §5.1 — deck 표면 캐시 jig_surf.npz 는 코어가). enabled false = 준비·fixed-scan 호출 0. timeout_s null = bead_doe.paicad.timeout_s.fixed_scan
+  rank:                               # v0.10.0 ESL별 개선 지표 + v0.20.0 강성 지표(계약 esl_stiffness_metric.md §6)
+    ratio_tol: @                      # '변화 없음' 허용치(③ 은 noise_floor 반영)
+    per_esl_inline_max: @             # 순위 행 per_esl 상한(안 수 × ESL 수)
+    metric: @                         # jig(지그 순위 — v0.23.0 새 스터디 기본, 계약 esl_jig_rank.md) | solve(재풀이 C) | lin(재풀이 없는 1차 지표). 옛 스터디(스냅샷에 없음)는 solve
+    lin_form: @                       # ritz(C_ref/ρ, 사용자 확정 기본) | taylor(C_ref(2−ρ))
+    lin_valid: @                      # |ρ−1| 초과 → 경고 SM_LIN_RANGE(1차 근사 밖)
+    imbalance_warn: @                 # 불평형 imbalance_rel 초과 → 경고 SM_IMBALANCE(보조 값 흐림)
+    eval_region: @                    # v0.24.0 보조 지표 umax(평가 영역)(esl_fint.md §6.2): part(대상 파트 전체) | exclude_free_edges(자유 경계에서 eval_free_edge_mm 이내 제외) | box(eval_boxes 안만). 새 스터디 스냅샷에 고정
+    eval_free_edge_mm: @              # exclude_free_edges 거리(mm)
+    eval_boxes: @                     # box 모드 상자 목록 [{lo: [x, y, z], hi: [x, y, z]}](기준 좌표 mm, 합집합)
+    jig:                              # v0.23.0 지그 순위 — 새 스냅샷 doe.rank.jig 로 고정(metric 과 무관하게 항상 계산)
+      enabled: @
+      fix_kinds: @                    # 지그 노드 = 이 종류 체결 노드(FIXED_KINDS 이름)
+      contact_gap_mm: @               # 다른 부품 표면까지 거리 ≤ 이 값 = 가압 후보
+      knn: @                          # 거리 후보 삼각형 수
+      chunk_nodes: @                  # 거리 계산 노드 청크(메모리 상한)
+      max_surf_tris: @                # 상자 안 표면 삼각형 상한(넘으면 패치)
+      max_regions: @
+      min_regions: @                  # 접촉 영역이 이보다 적으면 패치로 부족분 보충
+      min_region_nodes: @
+      min_region_area_mm2: @
+      patch_count: @
+      body_force: @                   # 체적력 3성분 기저
+      basis_tangential: @             # 영역 접선 2성분(false = 법선만 — 비교용)
+      n_modes: @                      # 지그 구속 저차 모드 관성 기저 수(0 = 끔) — D-JIG-15
+      rho_t_mm3: @                    # 집중질량 밀도 [t/mm³] — Hz 환산 보고에만 영향(모드 형상·하중 불변, 해시 밖)
+      modes_sigma: @                  # shift-invert σ(ω² 단위). 0 = 지그 정적 분해 재사용(추가 분해 0)
+      modes_tol: @                    # eigsh tol
+      modes_maxiter: @                # eigsh maxiter
+      modes_ref321: @                 # 3-2-1 지지 고유진동수 비교 정보(켜면 베이스라인 전체 SuperLU 분해 1 추가 — 대형 모델 시간·메모리 주의, 해시 밖)
+      w_inplane: @                    # 맞춤 가중의 면내 성분 비(법선 성분 = 1) — D-JIG-16
+      reg_force: @                    # 접선력·체적력 계수 Tikhonov(ḡ_N 배)
+      reg_modes: @                    # 모드 계수 Tikhonov(ḡ_N 배, 0=정규화 없음)
+      ridge: @                        # 수치 안정 λ(열 정규화 후)
+      active_tol: @                   # 활성 영역 판정(최대 합력 대비)
+      mac_min: @                      # 미달 → JIG_FIT_POOR (해시 밖)
+      umax_err_max: @                 # 초과 → JIG_FIT_POOR (해시 밖)
+      tie_rel_warn: @                 # 초과 → JIG_TIE_RELATIVE (해시 밖)
+      cancel_warn: @                  # cancel_rel 정보 표시 임계(경고 아님 — D-JIG-18, 해시 밖)
+      work_eff_min: @                 # 일 효율 미달 → JIG_LOAD_CANCEL (D-JIG-18, 해시 밖)
+      tie_spread_min: @               # 지그 노드 분포(2번째 주축 표준편차 / 대상 파트 1번째 주축 표준편차) 미달 → JIG_SUPPORT_WEAK (해시 밖)
+      # v0.24.4 Case 지그 세 방식(esl_jig_case.md §11 — 코어 Case 절 jig.* 와 같은 이름·값). 옛 스냅샷(키 없음) = translation·fixed
+      tie_dofs: @                     # tie 구속 성분: normal(면외 법선 + 3-2-1 면내 — 새 기본) | translation(병진 123 — 옛 동작, 비교용)
+      methods: @                      # v0.24.5 기본에서 fixed 제외(§12 — 넣으면 v0.24.4 와 같음) / 계산할 방식(출처 행 jig·jig_disp·jig_spring) — 빼면 그 방식은 계산 안 함(spring 이 가장 무거움)
+      normal_kink_deg: @              # 노드 법선 산포 고유치 기준 꺾임각(넘으면 두 면 법선 모두 구속)
+      aux321_dup_deg: @               # 3-2-1 면내 행이 tie 구속 부분공간과 이 각도 이내로 겹치면 제거
+      aux_reaction_warn: @            # 3-2-1 면내 반력비 초과 → 정보 JIG_AUX_REACTION (해시 밖)
+      spring_k_mode: @                # auto(k = α × 노드 자기 병진 강성) | value(spring_k_value N/mm)
+      spring_alpha: @                 # auto 배율 α(≥ 1e-3). 기본 0.01 — α=1 은 prescribed 와 구분되지 않음(Q-JIGC-1)
+      spring_k_value: @               # value 모드에서 필수(N/mm, > 0)
+      spring_alpha_scan: @            # 현장 진단용 α 목록(예 [0.01, 0.1, 1]) — 출처 행 아님(해시 밖)
+    jig_grid:                         # v0.24.8 ④ 형상 직접 비교·옛 ③ 격자 지그(계약 esl_jig_grid_map.md §7.1) — Case 지그를 cell_mm 공통 격자로 형상마다 매핑. 새 스냅샷 doe.rank.jig_grid 로 고정(rank.jig 가 켜져 있을 때만). 같은 메시 모드는 무시
+      enabled: @                      # false = 새 스터디 스냅샷에 jig_grid 없음 = ④·옛 ③ 은 지금처럼 지그 ESL 안 계산
+      cell_mm: @                      # 격자 칸 크기(mm, load_transfer.cell_min_mm..200) — 하중 셀 칸과 같은 수식(해시 안)
+      conv_mm: @                      # d000 격자 크기 민감도 진단 크기(각 같은 범위, cell_mm 와 다름, ≤ 3개 — 해시 밖. [] = 진단 끔)
+      tie_capture_rel: @              # tie 골격 잡기 띠 반경 = 이 값 × max(h_T, h_S) ((0, 1], 해시 안)
+      tie_snap_rel: @                 # 띠에 노드가 없을 때 최근접 1노드 잡기 한도(tie_capture_rel..2, 해시 안)
+      tie_normal_deg: @               # 잡기 법선 허용각(0, 90) — 옆 플랜지·벽 노드 제외(해시 안)
+      tie_miss_frac_max: @            # 못 잡은 클러스터 비 초과 = 그 형상 그 방식 실패 [0, 1](해시 안)
+      sample_nbr: @                   # 복셀 표본 이웃 반경(칸 수 1..3, 해시 안)
+      sample_normal_deg: @            # 복셀 표본 법선 허용각(0, 90](해시 안)
+      area_ratio_warn: @              # tie 잡힌 면적비가 [1/r, r] 밖 → 정보 JIG_GRID_AREA_RATIO (> 1, 해시 밖)
+      conv_warn: @                    # d000 ΔΠ_5/E_0 초과 → 정보 JIG_GRID_CONV (> 0, 해시 밖)
+      frame_shift_warn: @             # 하중 칸·BC 표본 위치 차 > 이 값 × cell_mm → 정보 JIG_GRID_FRAME_SHIFT (> 0, 해시 밖)
+      load_resid_warn: @              # 하중 전달 후 합력·모멘트 상대 오차 초과 → 경고 JIG_GRID_LOAD_RESID (> 0, 해시 밖)
+      noise_floor_min: @              # 격자 순위 불확실 구간(noise_floor) 하한 [0, 0.2] — 표시 판정만, 정렬 불변(해시 밖)
+      noise_floor_mismatch: @         # 기준 d000 과 형상의 메시가 다르면(아래 두 기준) 격자 순위 noise_floor 를 이 값 이상으로 [0, 0.2] — 정보 JIG_GRID_MESH_MISMATCH(해시 밖)
+      mesh_h_ratio_warn: @            # 요소 변 길이 중앙값 비(형상/기준)가 [1/r, r] 밖 = 메시 크기 다름 (> 1, 해시 밖)
+      mesh_tri_frac_warn: @           # 삼각형 요소 비율 차 초과 = 요소 종류 다름 ((0, 1], 해시 밖)
+      tie_force:                      # v0.25.2 JF 체결부 아닌 곳 강제 부여(계약 esl_tstar_manual_jig_force.md §3.6) — 형상이 못 잡은 Case 체결부 묶음을 가장 가까운 형상 면에 붙임. 새 스냅샷 doe.rank.jig_grid.tie_force 로 고정(해시 안). 옛 스냅샷(키 없음) = 끔
+        enabled: @                    # false = 강제 부여 끔(v0.25.1 과 같은 잡기 — 못 잡으면 형상 제외)
+        max_dist_mm: @                # 강제 거리 한도(mm, null = 한도 없음 — 사용자 결정, 관리자가 값을 주면 max(값, snap 한도) 밖은 못 붙임 JIG_GRID_TIE_UNPLACED) (null 또는 > 0)
+        normal_deg: @                 # 강제 단계 법선 조건(0, 90] — 90 = 조건 없음
+      tie_force_far_warn_mm: @        # 먼 강제 표시 임계(mm, > 0) — 이 값 넘게 옮겨 붙인 묶음을 경고 JIG_GRID_TIE_FAR·참고용·3D 빨강 선으로 셈(붙이는 규칙·계산 값 불변, 해시 밖)
+  settings_cache_s: @                 # GET /doe/settings 의 워커 점검 기록 캐시(초)
+  load_source_default: @              # v0.24.4 P3 스터디 하중 출처 기본(안내용 — 코어 DEFAULTS·pydantic 같은 이름). null = 지금 동작(순위 지표 기준)
+  compare:                            # v0.14.0 ④ 형상 직접 비교(계약 esl_step_compare.md §4) — paicad 불필요, gmsh 필요
+    enabled: @
+    max_shapes: @                     # 형상(STEP) 수 상한
+    total_max_mb: @                   # STEP 합계 크기 상한(파일당 = step_max_mb)
+    align_tol: @                      # 형상 frame 원점의 기준 frame (ξ,η) 차 허용 — 넘으면 그 형상만 FAILED_SIZE
+    align_deg: @                      # 법선 각 허용(°)
+    min_ready_shapes: @               # v0.17.4 비교 형상 메시 성공이 이보다 적으면 준비 실패(COMPARE_NO_SHAPES, 0 = 안 막음)
+    mesh:                             # bead_doe.mesh 를 키별 덮어씀(모든 STEP 같은 설정)
+      size_mm: @
+      curvature_n: @
+      min_size_factor: @
+      extend_from_boundary: @
+      occ_fix_small: @
+      #- feature_angle
+      fallback:                       # v0.14.1 메시 실패 면만 2D 알고리즘 6→5→1 재시도, 그다음 그 면 제약 해제
+        enabled: @
+        algorithms: @
+        relax: @
+        max_faces: @
+        order: @                      # v0.15.1 형상 폴백 순서(빼면 끔) — Sphere 면은 periodic_order
+        periodic_types: @
+        periodic_order: @
+        nofix: @                      # OCC 정리 끔(그 면만 → 전체), 그 면 대체는 bbox·종류·넓이 같은 후보 1개일 때만
+        split: @                      # 면 분할: bbox 중심 평면 1~2개
+        fill: @                       # 채움 면 대체: 원 면 대비 편차 ≤ tol_factor × 요소 크기
+        small: @                      # 넓이 < area_mm2 면은 경계만으로 채움
+      mode: @                         # 메시 방식 cad | remesh | freeform | auto(실패 형상만 ladder 순서로 폴백 — 계약 esl_compare_mesh_options.md C2-D-9·26)
+      ladder: @                       # auto 폴백 순서(cad 맨 앞, 빼면 그 단계 끔, 중복 금지 — v0.16.3 freeform·tria, remesh 는 예전 순서용)
+      keep_tries: @                   # true = 사다리 시도 폴더 try_<n>/ 모두 남김(false = 실패 시 마지막 시도만)
+      face_fail:                      # v0.16.3 C2-D-27 특정 CAD 면 실패 판정
+        enabled: @
+        types: @
+        patterns: @
+        skip: @                       # 면 실패면 건너뛸 단계(요소 크기를 줄여도 안 풀림)
+      occ_import_labels: @            # v0.16.3 C2-D-31 STEP 라벨 안 읽음(수천 면 STEP 가져오기가 초선형으로 느려짐)
+      cad_relaxed: @                  # v0.17.4 C2-D-32 cad 면 실패 → ③ 옵션 전체 1세션, v0.18.2 C2-D-45 isolate = 부모가 자기 하위 프로세스·timeout_s 로(null = mesh.timeout_s), 충실도 표본 상한
+      large_faces: @                  # v0.17.4 C2-D-33 STEP 면 > 이 값 또는 large.periodic_types 면 있음 = 대형 모델
+      large: @                        # 면 폴백 세션 상한(0 = 없음)·cad 몫(auto)·v0.18.2 C2-D-46 대형 tria 제한(null = tria.timeout_s)
+      child_margin_s: @               # v0.17.4 C2-D-34 cad 자식 제한 = spawn 제한 − 이 값(제한의 10 % 이하) — 실패 면 기록을 먼저 씀
+      heartbeat_s: @                  # v0.17.4 C2-D-39 메시 하위 프로세스 대기 중 단계 로그 진행 줄 간격(초)
+    #- quality
+    remesh:                           # v0.16.0 삼각형 재메시(C2-D-11~14): OCC 삼각화 → 면 분류(특징각) → quad 우선 재메시
+      enabled: @
+      feature_angle_deg: @            # classifySurfaces 특징각(0..90 미만)
+      curve_angle_deg: @              # 곡선 분할각(0 초과..180) — 60 이면 판 모서리 꼭짓점 유지(180 은 0.8 mm 깎임)
+      linear_deflection_mm: @         # OCC 삼각화 선형 편차(> 0, ≤ fidelity.warn_mm)
+      angular_deflection_deg: @
+      merge_tol_mm: @
+      stl_max_tris: @
+      algorithms: @                   # 모델 전체 재시도 순서(gmsh 2D 알고리즘)
+      recombine: @                    # quad 우선
+      keep_stl: @                     # true 면 prep/shapes/<id>/mesh/remesh_stl.npz 보관
+      timeout_s: @                    # null = bead_doe.mesh.timeout_s
+      fidelity: @                     # Hausdorff > warn 경고, > fail 실패(null = 끔)
+      #   warn_rel_cad(v0.16.1): 경고 기준 = max(warn_mm, warn_rel_cad × h 크기 CAD 메시 현 편차 추정) — 곡면 형상 오경고 방지, 0 = 절대만
+    freeform:                         # v0.16.3 freeform(C2-D-26): remesh 설정으로 CAD 면 경계 무시 이산 재메시(gmsh OCC 면 메싱 안 씀)
+      enabled: @
+      hole_fill: @                    # true = 재메시 전 CAD 단계 작은 구멍 메움(remesh 와 같게)
+      small_hole_factor: @            # 지름 < 이 값 × h 구멍 수를 MESH_FREEFORM 경고에(번질 수 있음)
+      timeout_s: @                    # null = remesh.timeout_s
+      linear_deflection_mm: @         # v0.17.4 C2-D-42 freeform 삼각화 선 편차(null = remesh 값)
+      angular_deflection_deg: @       # 각 편차(°) — remesh 의 5° 는 곡면 많은 STEP 에서 삼각형 폭증(메모리·시간 초과)
+      surfaces: @                     # v0.18.2 C2-D-44 occ_faces = OCC 면마다 이산 면(공유 경계 = OCC 모서리, 면 분류 없음 — 비다양체 모서리 허용) | classify = v0.18.1 면 분류
+    tria:                             # v0.16.3 OCC 삼각형 폴백(C2-D-28): BRepMesh 삼각화를 그대로 삼각형 쉘로(크기 맞춤만)
+      enabled: @
+      deflection_factor: @            # BRepMesh 선형 편차 = 이 값 × h(0.9 mm ≈ 3 mm CAD 메시 자체 현 편차)
+      angular_deflection_deg: @
+      merge_tol_mm: @
+      split_factor: @                 # 변 > 이 값 × h 적합 분할
+      max_split_iters: @
+      max_tris: @
+      coplanar_deg: @                 # 같은 평면 판정(뒤집기·붕괴·평활은 평면 안에서만 — 형상 불변)
+      flip_passes: @
+      collapse_factor: @              # 변 < 이 값 × h 평면 안 붕괴
+      collapse_passes: @
+      collapse_deg: @                 # 붕괴는 둘레 법선 산포 ≤ 이 값인 매끈한 면 안에서만(경계·특징선 노드 고정)
+      smooth_rounds: @
+      smooth_iters: @
+      allow_missing_faces: @          # OCC 가 삼각화 못 한 면 = 경고 MESH_TRIA_HOLES(끊기면 CAD_INVALID)
+      timeout_s: @
+    mesh_input:                       # v0.16.0 메시 입력(C2-D-2~8): 형상마다 사용자 메시(Radioss .rad/.inc, 업로드 폴더 안 include)
+      enabled: @
+      formats: @
+      max_mb: @                       # 주 + include 합계(형상당)
+      include: @
+      max_include_depth: @
+      size_warn_ratio: @              # 모서리 길이 중앙값이 [h/r, h×r] 밖이면 경고 MESH_INPUT_SIZE_DIFF
+      diag: @                         # v0.16.1 메시 입력 진단(작은 구멍·섬 수 — 보고만, esl_select_relax.md SR-D-24)
+    defeature:                        # 작은 형상 처리(이슈 #53 BatchMesher holes table 근사 — cad 단계: 내부 고리 넓이 < min_hole_area_mm2 메움)
+      enabled: @
+      min_hole_area_mm2: @
+      hole_elems: @                   # 반지름 hole_r_mm 구멍 둘레 분할 = max(hole_elems, ceil(둘레/h))
+      hole_r_mm: @
+      min_bead_height_mm: @           # bead(딤플·비드) 억제 높이 기준 — v0.16.1 defeature 단계에서 적용
+      # ↓ v0.16.1 사다리 defeature 단계(esl_select_relax.md §5A — cad·세분화가 실패한 형상만, BatchMesher 기준)
+      kinds: @                        # 빼면 그 종류 끔, 이 순서로 실행
+      hole_max_d_mm: @                # 등가 지름 4A/P ≤
+      slot_max_w_mm: @                # 폭 ≤ 1.9 ∧ 길이 ≤ 14
+      slot_max_l_mm: @
+      flange_max_h_mm: @              # 버링 높이
+      fillet_max_r_mm: @              # 필렛 반경(0.5·h)
+      narrow_w_factor: @              # 좁은 띠 폭 < 이 값 × h
+      feature_max_mm: @               # bead·flange bbox 대각 상한
+      plane_tol_mm: @                 # 둘레 고리 평면 판정(넘으면 채움 면)
+      compound: @                     # 쉘 fillet·narrow 를 병합 메시
+      region_pad_factor: @            # 억제 영역 = 특징 bbox ± 이 값 × h(편차 따로 집계)
+      max_features: @                 # 인식 상한(넘으면 앞에서 자르고 경고 DEFEATURE_TOO_MANY)
+      list_max: @                     # mesh/defeature.json 행 상한
+    refine:                           # v0.16.0 세분화 폴백(C2-D-18~24): 기본 3 mm 메시 실패 형상만 더 잘게
+      enabled: @
+      min_size_mm: @
+      max_elems: @                    # 세분화 시도 요소 상한(bead_doe.mesh.max_elems 이상)
+      total_timeout_s: @              # 형상 1개 사다리 전체 시간 예산(s)
+      stage_share: @                  # v0.16.3 C2-D-29 단계 몫(예산 비율, 뒤 단계 몫은 예약)
+      min_attempt_s: @                # 남은 단계 몫이 이보다 작으면 시도하지 않음(stage_time)
+      elem_per_h2: @                  # 요소 수 예측 보정 기본(quad)
+      local: @                        # 실패 면 + 이웃 고리 크기 = h × factor
+      global: @                       # 3 → 2.4 → 2.0 mm
+      convergence: @                  # 기준 d000 을 세분화 h 로 다시 풀어 메시 편향 δ 표시(tol null = rank.ratio_tol)
+    double_sheet:                     # v0.25.2 DS 판 앞뒷면 두 장 경고(계약 esl_tstar_manual_jig_force.md §4.4) — 메시로 감지, 경고만(계산 불변, 해시·스냅샷 밖). enabled false = 호출 0
+      enabled: @
+      gap_min_t: @                    # 마주 보는 면 간격 하한 = 이 값 × 두께 t (> 0)
+      gap_max_t: @                    # 간격 상한 = 이 값 × t (> gap_min_t)
+      normal_deg: @                   # 법선 평행 허용각(0, 90)
+      frac_warn: @                    # 짝 있는 표본 비율이 이 값 이상이면 경고 SHAPE_DOUBLE_SHEET ((0, 1])
+      sample_max: @                   # 표본 요소 최대 수(≥ 1, 인덱스 등간격)
+    load_transfer:                    # v0.20.0 ④ 전용(계약 esl_load_transfer.md §13.6) — 방식·셀·진단은 위 bead_doe.load_transfer(최상위)
+      support: @                      # transfer(기준 d000 지지 → 형상 최근접 노드) | auto(형상마다 PCA 3-2-1, 예전)
+      support_tol_mm: @               # 이전 거리 허용(null = 2h) — 넘거나 rank < 6 이면 그 형상만 auto + LT_SUPPORT_FALLBACK
+      region: @                       # 평가 영역(③ SG-D-19 와 같은 규칙) auto | a_bbox | largest | all
+  load_transfer:                      # v0.20.0 하중 전달 — 강성 평가 모든 모드 ①②③④ 공통(계약 esl_load_transfer.md §13.6) — 섹션 없으면 아래 기본. 옛 스터디(스냅샷에 없음)는 영향 없음
+    method: @                         # work(일 등가 f_t = Tᵀ f_A) | cell(셀 매핑) — 새 스터디 기본(요청 load_transfer 로 덮어씀)
+    cell_size_mm: @                   # cell 셀 크기(null = 기존 ESL 요약 24×14 격자, 요청 cell_size_mm 로 덮어씀)
+    cell_choices_mm: @                # 화면 select 의 셀 선택지(null = 기존 격자, 길이 ≤ 8)
+    cell_min_mm: @                    # 셀 크기 하한(요청 검사, 상한 200)
+    work: @                           # proj_tol_mm null = 1.0 × h(초과 = 경고 LT_FAR), fail_dist_mm 초과 하중 비 > fail_frac = 실패
+    diag:                             # 하중 전달 진단(LT-10·20) — 해시 밖(진단 설정만 바꿔도 주 결과 재사용)
+      enabled: @
+      alt: @                          # 다른 방식 변이를 베이스라인 진단에 포함(work ↔ cell)
+      alt_cell_size_mm: @             # 주 방식이 work 일 때 alt cell 의 셀 크기(null = 기존 격자)
+      alt_designs: @                  # 안마다 다른 방식 점수 score_alt: auto(④ 켬·①②③ 끔) | on | off
+      cell_sweep_mm: @                # 베이스라인 셀 크기 훑기(참값 대비 변형만, 0 개 = 끔)
+  redrop:                             # v0.22.0 REDROP 재낙하 입력 묶음 받기(계약 esl_redrop_bundle.md §6) — 섹션 없으면 아래 기본
+    enabled: @                        # false = GET .../designs/{did}/redrop 503 REDROP_DISABLED
+    name_max_chars: @                 # zip 이름의 엔트리 slug 최대 글자 수(8..120)
+    tmp_ttl_s: @                      # _redrop/<token> 잔여 폴더 정리 기준(초, 1..86400)
+    base_coord_tol_mm: @              # 원본 입력 좌표 ↔ 스터디 기준 메시 허용 차(≥ 0, 0 = 정확히 같아야 함)
+  depth_section: @                    # v0.24.7 DM(계약 esl_bead_depth_mode.md §5.2) — 새 select 스터디 비드 깊이 단면 동작(floor_fixed = 깊이면 폭 유지·사면 각 고정·입구 넓어짐, entry_fixed = 입구 고정). 스냅샷에 고정, 옛 스터디 = 키 없음 = entry_fixed
+  depth_section_rules:
+    theta_min_deg: @                  # 선택(요소) 비드 사면 각 하한(°) — 미만이면 입구 고정 대체(DS_FALLBACK THETA_UNMEASURED)
+    theta_spread_deg: @               # 선택(요소) 비드 사면 각 퍼짐 정보(DS_THETA_SPREAD) 기준(°)
+    one_side_min_nodes: @             # 한쪽 입구 판정 최소 입구 노드 수(1..20)
+    entry_smooth_rel: @               # DF 입구 평활 반경 = 값 × 비드 높이(0..10, 0 = 평활 없음)
+    entry_gap_rel: @                  # DF 이웃 간격 κ_o 계수((0,1])
+  pos_u:                             # v0.24.9 PU 비드 위치 변수 U(계약 esl_bead_pos_u.md §3) — 새 select 스터디 스냅샷 doe.pos_u 로 복사(옛 스터디 = 키 없음 = U 행 없음)
+    enabled: @                        # false = 새 스터디도 pos_u 블록 없음
+    range_rel: @                      # 기본 범위 = ±range_rel × W_ref(0 초과 1 이하)
+    max_rel: @                        # feasible 상한 = max_rel × W_ref(range_rel 이상)
+    gap_rel: @                        # 이웃 형상까지 평면 거리 5% 분위 × gap_rel 이 feasible 상한
+    hold_frac_max: @                  # 입구 노드 중 hold(ψ<1) 비율이 이를 넘으면 U_HELD(0..1)
+    sat_ratio_min: @                  # range guard U 포화 판정 — 실제/요청 이동 비 < 이 값 = limited + 정보 U_SATURATED(0 초과 1 이하, 해시 밖)
+  load_follow:                        # v0.24.9 PU 하중 공간 고정(§2.2) — pos_u 블록이 있는 새 스냅샷에만
+    cell_mm: @                        # 전달 셀(mm) — load_transfer.cell_min_mm..cell_max
+    noise_floor_min: @                # 순위 noise 하한(해시 밖)
+  virtual_bead:                       # v0.25.0 VB 가상 비드 "추가 비드"(계약 esl_virtual_bead.md §7.1·§19) — 새 select 그래프 스터디 스냅샷 doe.virtual_bead 로 복사(옛 스터디 = 키 없음 = VB_SCOPE)
+    enabled: @                        # false = 새 스터디도 virtual_bead 블록 없음(해시 밖)
+    max_count: @                      # 스터디당 추가 비드 개수 상한(1..9, 해시 밖 — 넘으면 422 VB_MAX_COUNT)
+    min_wall_elems: @                 # 사면 요소 수 경고 기준(1..10 — 이 미만 VB_WALL_COARSE)
+    margin_mm: @                      # 이동 띠 밖 검사 여유(0..50 mm)
+    theta_default_deg: @              # 사면 각 기본(theta_range_deg 안)
+    theta_range_deg: @                # 사면 각 입력 범위(1 <= lo < hi <= 89, 상한은 select.quality.flip_deg 이하 — 어기면 CONFIG_INVALID)
+    r_default_h_mult: @               # 모서리 둥글기 r 기본 = min(값 x 요소 크기, r_cap)(0..4, 0 = 각진 모서리)
+    d_max_limit_mm: @                 # 최대 깊이 입력 상한(0 초과 200 이하, 해시 밖 — 넘으면 422)
+    default_on: @                     # 변수 기본 포함(해시 밖)
+    warp_max_deg: @                   # 뒤틀린 사각 요소를 세는 기준(정보 VB_WARP_INFO — 범위를 줄이지 않음, 0..90)
+    preview_max_nodes: @              # derive 미리보기 자료 노드 수 상한(1000..1000000, 해시 밖 — 넘으면 생략 + VB_PREVIEW_SKIPPED)
+  shape_rules:                        # v0.21.0 BEAD_SHAPE(계약 esl_bead_shape_v021.md §6) — 새 스터디 스냅샷 doe.shape_rules 원본(옛 스터디 = 키 없음 = v0.20.0 동작). 섹션 없으면 아래 기본
+    enabled: @                        # false = 새 스터디도 스냅샷을 쓰지 않음
+    w_partial: @                      # 항목 1 — 그래프 비드 W 를 폭 정보 있는 구간(S_W)에만
+    range_guard:                      # 항목 2 — 변수 기본 범위를 시험 모핑 + 요소 품질로 자동 축소(뒤집힘 각 flip_deg = select.quality.flip_deg 를 해석 때 복사)
+      enabled: @
+      jac_min: @                      # quad 새 나쁜 야코비안 기준(공칭 >= 이 값 → 안 < 이 값 = 위반, 0..1)
+      tria_angle_min_deg: @           # tria 새 나쁜 최소 내각(0..60)
+      area_ratio_min: @               # 영향 요소 넓이 비 최소(0..1)
+      max_new_fail_ratio: @           # compare.quality 기준 새 Fail 비율 상한(null = 안 봄, 0..1]
+      steps: @                        # 끝마다 이분 횟수(1..20)
+      min_keep_frac: @                # 한쪽 남은 폭 비 < 이 값 = 그쪽 막힘(양쪽 → RG_VAR_BLOCKED, [0,1))
+      combo: @                        # 조합 점검: k <= full_max_vars 면 2^k 전부, 아니면 시드 0 표본 samples, 묶음 > max_group 건너뜀
+      budget: @                       # 비용 상한(넘으면 RG_BUDGET — 남은 변수는 BD_MATRIX 가 점검)
+    mesh_route:                       # 항목 3
+      relaxed_direct: @               # STEP 면 수 >= min_faces(또는 크기 >= min_step_mb MB)면 cad 없이 cad_relaxed 직행(null = 그 기준 없음)
+      rank_quality: @                 # 메시 품질 순위 경고(MESH_QUALITY_RANK, 순위 유지) — tria_pct null = compare.quality.tria_pct.fail
+  select:                             # v0.15.0 비드 직접 선택·규칙 모핑(계약 esl_bead_select.md §10) — paicad 불필요(있으면 fixed-scan 만)
+    enabled: @
+    feature_angle_deg: @              # 브라우저 확장·사면 BFS 평행 판정 기본(°, 1..45)
+    max_beads: @
+    max_tiers: @
+    max_selection_kb: @               # 정규화 선택 JSON 상한(넘으면 413 SELECT_TOO_LARGE)
+    normal_radius_mm: @
+    plane_rms_mm: @
+    plate_tol_mm: @
+    level_eps_mm: @
+    slope_max_mm: @
+    fixed_tol_mm: @                   # 고정 노드 변위 허용 — 넘으면 고정 침범(fixed_policy)
+    fixed_policy: @                   # v0.16.1 고정 침범: warn = 경고만(실행·순위 포함) | skip = 안 제외(v0.16.0)
+    cross_bead_policy: @              # v0.16.1 다른 선택 비드 침범(W 변화가 다른 비드 경계·바닥 이동): warn = 경고만 | skip = 안 제외
+    cross_bead_tol_mm: @              # 침범 판정 이동량(mm)
+    width:                            # Q1 A: 폭 변경 시 바닥도 따라감
+      floor_follow: @
+      knn: @
+      #- end_ratio
+    blend: @
+    range: @                          # *_max_rel = feasible 상한(v0.16.1) · combo_samples = usable 조합 표본(0 = 끔)
+    quality: @                        # 기준값 = bead_doe.compare.quality(한 곳). fail_policy warn | skip(뒤집힘은 항상 제외) · rot_warn_deg·area_ratio_min = 요소 극단값 경고 · distort_* = 비드 안 피처 왜곡(FAILED_MESH)
+    island: @                         # v0.16.1 섬(딤플·버링) 평면 bbox 대각 상한 · 고리형 비드 안쪽 둔덕 비율(× D)
+    hold: @                           # v0.16.1 '체결 구멍 둘레 고정': 고정 노드에서 ring 제자리 + blend 블렌딩(보스)
+    hole: @                           # v0.16.2 구멍 건너 잇기 상한(등가 지름 mm) — 넘으면 건너 잇지 않음(SELECT_BRIDGE_SKIPPED)
+    auto: @                           # v0.16.2 자동 탐지 seed: paicad 사면 폭이 유도 사면과 이 비율 넘게 다르면 info AUTO_SLOPE_DIFF
+    graph:                            # v0.17.0 BEADGRAPH 메시 비드 네트워크 분류기·세그먼트 모핑(계약 esl_beadgraph.md §5.5) — 기본값이면 해시 제외
+      enabled: @                      # false = 새 스터디도 schema 2 이지만 그래프 계산 안 함(GRAPH_FAILED{code: DISABLED}, 요소 비드만)
+      feature_angle_deg: @            # 바닥 판정 각(#53 param feature_angle) — 위 feature_angle_deg(칠하기 확장)와 별개
+      level_tol_mm: @
+      min_floor_area_mm2: @
+      root_free_frac: @
+      raster_mm: @
+      island: @                       # D8 섬 상한(그래프 경로·schema 2 만 — schema 1 은 위 island.max_mm 40)
+      bead: @                         # absorb_len_mm = D7 짧은 띠 흡수
+      morph: @                        # w_smooth_iters = W 바깥 방향장 완화 반복(꺾임·연결부 연속, 0 = 끔)
+      sym_tol_mm: @                   # 묶음 공칭 차·대칭 묶기 허용(BG-D-17·21)
+      limits: @                       # 넘으면 GRAPH_FAILED{TOO_LARGE·TIMEOUT}(준비는 READY)
+    step_graph:                       # v0.18.0 ③ 다른 모델(STEP만) = select_base step 스터디만 읽음(계약 esl_step_graph.md §4.3) — 기본값이면 해시 제외
+      max_elems: @                    # 분류 요소 상한(= graph.limits 와 큰 값) — 넘으면 GRAPH_FAILED{TOO_LARGE}(요소 비드로 계속)
+      timeout_s: @                    # 분류 시간 상한(s)
+      tria_warn_frac: @               # 삼각형 비율 > 이 값(또는 사다리 끝 tria) = 경고 STEP_GRAPH_TRIA
+      tria_policy: @                  # warn = 경고만(분류·모핑 진행) | block = 준비 실패 STEP_GRAPH_TRIA_BLOCKED
+      fixed_transfer: @               # A 고정점 이전: auto(구멍 특징 frame 판정 — A·B 구멍 대응 ≥ max(frame_min_holes, A 구멍 50 %) ≤ frame_match_mm(null = 2h), 잔차 중앙값 ≤ frame_resid_mm(null = h/4)·최대 ≤ h/2 → 최근접 노드 ≤ tol(null = h, 강체 맞춤 가능 = xyz_fitted, 클러스터마다 검증), 아니면 B 구멍 스냅 ≤ snap(null = boundary.fastener_warn_mm)) | xyz | hole
+      region: @                       # 평가 영역(주 시트): auto(A part bbox 겹침, A 없으면 최대 연결 성분) | a_bbox | largest | all · pad null = 2h · 영역 < min_frac = STEP_GRAPH_REGION_SMALL
+    thumb: @
+    derive_cache_n: @                 # 백엔드 derive 결과 캐시(선택 sha256 키, 0 = 끔)
+    derive_timeout_s: @               # 백엔드 동기 derive 상한(넘으면 503 SELECT_DERIVE_TIMEOUT)
+  #- limits
+hpc:                                  # v0.11.0 대시보드 SCX 릴레이(계약 esl_scx_relay.md §6). 키 이름 = physicsai hpc.scx.*(블록 복사) + client_name
+  scx:                                # 섹션이 없으면 SCX 기능 전부 비활성. 값이 틀려도 기동은 하고 SCX 기능만 비활성(환경 점검 hpc.scx)
+    relay_url: @                      # 필수. http://127.0.0.1:<대시보드 백엔드 포트>(loopback·포트만 — 화면·프록시 포트 아님)
+    secret_file: @                    # 절대경로(대시보드 SIMDASH_SCX_RELAY_SECRET_FILE 과 같은 파일 — 복사 금지). "" = 대시보드 따라가기:
+                                      #   env SIMDASH_SCX_RELAY_SECRET_FILE → dashboard_root 의 .env·backend/.env → <런타임>/secrets/scx_relay_key
+    dashboard_root: @                 # v0.12.0 대시보드 설치 폴더 절대경로(secret_file "" 일 때 .env 의 그 키 줄만 읽음 — setup 이 자동 감지)
+    client_name: @                    # X-SCX-Relay-Client(^[a-z0-9_-]{1,32}$)
+    drive_base: @                     # 검증 낙하(v0.12.0) 쓰기 기준("~" | "~/<상대>") — 대시보드 relay_base 안
+    home_display: @                   # 표시 전용
+    appliance: @                      # 검증 낙하 필수(비면 그 기능만 비활성 SCX_APPLIANCE_MISSING)
+    version: @
+    ncpu: @
+    memory_gb: @
+    queue_type: @
+    run_type: @
+    mpi: @
+    single_precision: @
+    poll_interval_s: @
+    max_download_bytes: @             # 64 GiB(대시보드 SIMDASH_SCX_RELAY_MAX_DOWNLOAD_BYTES 도 맞춰야 함 — 기본 20 GiB)
+    stage_patterns: @
+    list_additional_paths: @
+    max_stage_bytes: @
+    stage_poll_s: @
+    stage_timeout_s: @
+    submit_replay_attempts: @
+    submit_replay_wait_s: @
+    http_timeout_s: @
+    transfer_timeout_s: @             # 30 GB h3d: 대시보드 임시 받기 + 스트리밍
+    collect_max_depth: @
+    health_ttl_s: @
+scx_drive:                            # v0.11.0 기능 A — 새 Case 'SCX 드라이브에서 고르기'(내려받기는 워커 XFER 작업, 드라이브 쓰기 없음)
+  enabled: @
+  roots:                              # 릴레이 홈 기준 상대(첫 구간 '.' 금지, SPDM 루트 밖). 0개면 A 비활성(SCX_NO_ROOTS)
+    - {key: "drop", label: "낙하해석 공유", rel: "share/drop", projects: []}   # projects [] = 모든 프로젝트
+  list_max_entries: @                 # 릴레이 max_entries(1~50000) — 화면 페이지는 ui.browse_page_max
+  max_files: @                        # rad + include + 엔진 rad 합계
+  engine_globs: @
+  file_retries: @                     # 재시도 가능한 오류(전송·SCX_BUSY·해시 불일치) 파일당 재시도
+  retry_wait_s: @
+verify_drop:                          # 기능 B — Radioss 검증 낙하(v0.12.0, 계약 esl_scx_relay.md §6)
+  enabled: @
+  max_scenes: @
+  default_worst_n: @
+  max_running: @
+  est_hours_per_scene: @
+  poll_s: @
+  max_wait_h: @
+  lost_after_polls: @
+  engine_globs: @
+  result_globs: @
+  out_ok_patterns: @
+  out_error_patterns: @
+  max_result_bytes: @
+  compare: @
+item_delete:                          # v0.19.0 목록 항목 삭제(계약 esl_item_delete.md §11) — 섹션을 빼면 이 기본값
+  enabled: @                          # false → 삭제·삭제 확인 503 ITEM_DELETE_DISABLED(화면 버튼 숨김)
+  purge_interval_s: @                 # 워커 리퍼(휴지통 _trash 영구 삭제) 주기
+  purge_batch: @                      # 한 주기 최대 휴지통 항목 수
+  purge_max_attempts: @               # 영구 삭제 재시도 상한(넘으면 중지 + check.py WARN)
+  summary_job_ids_max: @              # deletions.summary.job_ids 최대 개수
+#- history, library_export

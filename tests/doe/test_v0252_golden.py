@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gol
 import golden_tm as GT  # noqa: E402
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", GT.CASES)
 def test_v0252_golden_bytes(tmp_path, monkeypatch, case):
     gold = GT.load()

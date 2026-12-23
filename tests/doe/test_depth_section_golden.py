@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "golden_v0247_c1"))
 import golden as G  # noqa: E402
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", sorted(G.CASES))
 @pytest.mark.parametrize("ds", [None, "entry_fixed"])
 def test_old_bytes(tmp_path, case, ds):
@@ -22,6 +23,7 @@ def test_old_bytes(tmp_path, case, ds):
     assert not diff, diff
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.slow
 def test_package_bases_unchanged():
     import beadgraph as bg

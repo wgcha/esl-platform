@@ -381,6 +381,7 @@ def test_v0251_9_lod_pack(tmp_path):
 
 
 # ---------------------------------------------------------------- V-0251-10·13 기존 파일 바이트 불변 · enabled false
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", GV.CASES)
 def test_v0251_10_existing_files_bytes(tmp_path, monkeypatch, case):
     gold = GV.load()
@@ -397,6 +398,7 @@ def test_v0251_10_existing_files_bytes(tmp_path, monkeypatch, case):
     assert any(k.startswith("post/view3d_scene/sv/d000/") for k in new)
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", ["same_all6", "cmp_grid"])
 def test_v0251_13_disabled_file_set_equals_main(tmp_path, monkeypatch, case):
     gold = GV.load()

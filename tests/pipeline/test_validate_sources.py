@@ -162,6 +162,7 @@ def golden_runs(tmp_path_factory):
 PICTURE_V0251 = ("report.html",)
 
 
+@pytest.mark.recorded_golden
 def test_v0243_val_1_golden_full_bytes(golden_runs):
     """V-0243-VAL-1: full 결과(05_val 루트·06_export·07_report 기존 부분·단계 요약 기존 키) = v0.24.2 기록값."""
     cur = {name: snapshot(r["out"], r["root"]) for name, r in golden_runs.items()}
@@ -259,6 +260,7 @@ class _Capture:
 
 
 # ====================================================================== V-3·V-7 정의·분해
+@pytest.mark.recorded_golden
 def test_v0243_val_3_7_source_metrics_independent_and_one_factorization(golden_runs, tmp_path, monkeypatch):
     """출처 지표 = 같은 정의로 독립 재계산(bforce·fint), ESL 재현 정의 일치, 3-2-1 분해 1회, legacy = sm.solve 그대로."""
     from esl.mech import kabsch
@@ -369,6 +371,7 @@ def _mut_summary(out, **sub):
     _wj(p, rj)
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case,exp", [
     ("disabled", {"bforce": ("unavailable", "BF_DISABLED", "설정에서 꺼짐(bforce.enabled)"),
                   "fint": ("unavailable", "FINT_DISABLED", "설정에서 꺼짐(bforce.enabled · bforce.fint.enabled)")}),
@@ -421,6 +424,7 @@ def test_v0243_val_5_plain_case_no_data(golden_runs):
 
 
 # ====================================================================== V-6 실패 격리
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("how", ["id_mismatch", "nan_load", "solve_exc_first", "solve_exc_second", "write_exc",
                                  "diag_corrupt"])
 def test_v0243_val_6_failure_isolation(golden_runs, tmp_path, monkeypatch, how):
@@ -471,6 +475,7 @@ def test_v0243_val_6_failure_isolation(golden_runs, tmp_path, monkeypatch, how):
     assert st["summary"]["sources"][bad]["status"] == "failed"
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("scale,band", [(1e-4, "pass"), (4e-2, "pass"), (1e-1, "warn"), (2.5e-1, "fail")])
 def test_v0243_val_q1_fint_reaction_two_stage(golden_runs, tmp_path, scale, band):
     """Q1 수정(D-0.24.3-VAL 출처별 반력 허용치 — fint 주의 5 %·불합격 10 %): 불평형 하중 주입 → 반력 ≤5 % PASS,
@@ -505,6 +510,7 @@ def test_v0243_val_q1_fint_reaction_two_stage(golden_runs, tmp_path, scale, band
 
 
 # ====================================================================== V-8 설정
+@pytest.mark.recorded_golden
 def test_v0243_val_8_settings(golden_runs, tmp_path, monkeypatch):
     from esl import config as cfgm
 
@@ -595,6 +601,7 @@ def test_v0243_val_stress_substitute_sources_skip_strain(golden_runs, tmp_path):
 
 
 # ====================================================================== V-11 내보내기·소요 시간
+@pytest.mark.recorded_golden
 def test_v0243_val_11_export_unchanged_and_timing(golden_runs):
     out = golden_runs["bf"]["out"]
     gold = json.loads(_read(GOLDEN))["cases"]["bf"]["files"]

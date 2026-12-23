@@ -70,6 +70,7 @@ def vrun(tmp_path_factory):
     return {"out": out, "ids": ids}
 
 
+@pytest.mark.recorded_golden
 def test_existing_view3d_files_equal_v0240_golden(vrun):
     cur = view3d_hashes(vrun["out"])
     if os.environ.get("ESL_GOLDEN_RECORD") == "1" and not os.path.isfile(GOLDEN):

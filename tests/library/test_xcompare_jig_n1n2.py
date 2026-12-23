@@ -92,6 +92,7 @@ def _josa_only(a: str, b: str) -> bool:
     return True
 
 
+@pytest.mark.recorded_golden
 def test_v21_full_doc_vs_v0253_golden():
     """V-0254-21: 전 노드 xcompare.json = d3cc5d9f 기록과 같고 차이는 두 가지뿐 — 새 키 inputs.force_unit(N2) · 로마자 끝 라벨 뒤 조사
     글자(N1). npz 배열 전부 같음. 차이 목록을 열거한다."""

@@ -122,6 +122,7 @@ def runs(tmp_path_factory):
 
 
 # ---------------------------------------------------------------- V-17·18 골든(옛 스터디·고정 지그 3D·진단 바이트 동일)
+@pytest.mark.recorded_golden
 def test_golden_bytes_vs_main_8c4f3477(runs):
     """result.json·사이드카(새 키 제외)·고정 지그 3D·진단 폴더·안 result.json = main 8c4f3477 기록과 같음(BD_POST·다시 만들기 모두).
     옛 스냅샷(v0243)은 사이드카 새 키도 없음(다시 만들기 = v0.24.5 사이드카와 같음)."""
@@ -341,6 +342,7 @@ def test_src_3d_support_max_and_regen_adds_to_v0245_study(runs, tmp_path):
     _check_src_3d(out, r["post"], U.read_json(sp), smax=3)
 
 
+@pytest.mark.recorded_golden
 def test_src_3d_failure_isolated_bd_post(tmp_path, monkeypatch):
     """jd 재풀이만 예외(BD_POST): 그 안·기준만 경고 VIEW3D_FAILED: <did>_jd — 사이드카 jd 키 없음, js·고정 3D·보기 정상, result.json =
     골든과 같음(경고가 result.json 에 새지 않음)."""
