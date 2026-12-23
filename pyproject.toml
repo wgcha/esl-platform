@@ -21,4 +21,4 @@ pythonpath = [".", "packages/beadgraph/src"]
 testpaths = ["tests"]
 markers = ["perf: 성능 측정(기준 초과는 경고 + 측정값 기록, 큰 초과만 실패)",
            "slow: 수십 초 걸리는 H6 전체 시험(v0.17.0 BEADGRAPH)",
-           "recorded_golden: 저장된 산출물 바이트·해시 기록과 비교 — 환경(압축·수치 라이브러리 판)이 다르면 같은 코드도 실패할 수 있어 PR 판정에는 쓰지 않음(대신 scripts/compare_runs.py). 전체 시험에서는 그대로 돈다"]
+           "recorded_golden: 저장된 산출물 바이트·해시 기록과 비교 — 환경(압축·수치 라이브러리 판, CPU)이 다르면 같은 코드도 실패할 수 있어 PR 판정에는 쓰지 않음(대신 scripts/compare_runs.py). 동작 단언은 표식 없는 시험에 둔다. 전체 시험에서는 그대로 돈다"]

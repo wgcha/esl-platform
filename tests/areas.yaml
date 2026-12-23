@@ -1,7 +1,8 @@
 # 바뀐 파일 → 실행할 시험 (scripts/test_affected.py 가 읽는다. AGENTS.md "작업 절차").
 #
 # match  : 저장소 상대 경로 패턴. `*` 는 한 폴더 안, `**` 는 하위 폴더 전부. 한 파일이 여러 영역에 걸리면 합집합.
-# pytest : 실행할 폴더·파일(파일 이름에 * 가능). 여기 없어도 바뀐 모듈을 "직접 import 하는 시험"은 도구가 자동으로 더한다.
+# pytest : 실행할 폴더·파일(파일 이름에 * 가능). 여기 없어도 제품 코드의 import 관계로 이어지는 시험은 도구가 자동으로 더한다(아래 packages).
+#          그래서 여기에는 import 로 드러나지 않는 것(자료 파일·화면·배포·서버 전체 흐름)을 적는다.
 # vitest : related = 바뀐 화면 파일과 이어진 시험만(vitest related) · all = 화면 시험 전부 · 목록 = 그 파일들.
 # run    : 시험 말고 함께 돌릴 확인 명령(commands 의 이름).
 # full   : true 면 이 파일이 바뀌었을 때 전체 시험(scripts/test-all)을 요구한다.
@@ -23,6 +24,37 @@ commands:
   typecheck: ["npm", "--prefix", "frontend", "run", "--silent", "typecheck"]
   api_types: ["node", "frontend/scripts/gen-api.mjs", "--check"]
   check_api: ["npm", "--prefix", "frontend", "run", "--silent", "check:api"]
+
+# 계산 코어 코드 → 그 코드의 시험 폴더. 바뀐 모듈을 직접·간접으로 쓰는(지연 import 포함) 코드가 있으면 그쪽 폴더도 전부 실행한다.
+# 서버(backend·worker)는 거의 모든 시험이 모든 코어 모듈에 닿으므로 여기 적지 않는다: 바뀐 모듈을 직접 쓰는 서버 모듈의 시험만
+# 자동으로 더하고, 전체 흐름 시험은 areas 에 적는다. esl 에 새 폴더를 만들면 여기에 줄을 더한다(시험이 확인).
+packages:
+  "esl/doe/**": [tests/doe]
+  "esl/export/**": [tests/export]
+  "esl/geom/**": [tests/geom]
+  "esl/io/**": [tests/io]
+  "esl/library/**": [tests/library]
+  "esl/mech/**": [tests/mech]
+  "esl/mesh/**": [tests/mesh]
+  "esl/morph/**": [tests/morph]
+  "esl/opt/**": [tests/opt]
+  "esl/rad/**": [tests/rad]
+  "esl/report/**": [tests/report]
+  "esl/verify/**": [tests/verify]
+  esl/__init__.py: [tests/test_fsutil.py]
+  esl/__main__.py: [tests/pipeline]
+  esl/cli.py: [tests/pipeline]
+  esl/config.py: [tests/pipeline]
+  esl/cumulative.py: [tests/cumulative]
+  esl/display.py: [tests/export]
+  esl/errors.py: [tests/test_fsutil.py]
+  esl/fsutil.py: [tests/test_fsutil.py]
+  esl/pipeline.py: [tests/pipeline, tests/cumulative]
+  esl/val_metrics.py: [tests/pipeline]
+  esl/val_src.py: [tests/pipeline, tests/test_val_src.py]
+  esl/view3d.py: ["tests/test_view3d*.py"]
+  esl/view3d_src.py: ["tests/test_view3d*.py"]
+  "packages/beadgraph/src/**": [packages/beadgraph/tests]
 
 areas:
   # ---- 전체 시험이 필요한 것 ----
@@ -74,12 +106,13 @@ areas:
   core_library:
     why: 라이브러리 등록·종합분석·비교
     match: ["esl/library/**", config/library.example.yaml]
-    pytest: [tests/library, tests/export/test_from_entry.py, tests/opt/test_load_source.py,
+    pytest: [tests/library, tests/export/test_from_entry.py, tests/opt/test_load_source.py, worker/tests/test_doe_*e2e.py, backend/tests/test_doe_v024*_core_e2e.py,
              backend/tests/test_v025*_api.py, worker/tests/test_v025*.py, worker/tests/test_lib_export.py, worker/tests/test_load_source_e2e.py]
   core_opt:
     why: 최적화 덱과 후처리
     match: ["esl/opt/**"]
-    pytest: [tests/opt, tests/library/test_optdeck.py, backend/tests/test_opt*.py, worker/tests/test_opt*.py]
+    pytest: [tests/opt, tests/library/test_optdeck.py, backend/tests/test_opt*.py, worker/tests/test_opt*.py,
+             worker/tests/test_doe_*e2e.py, backend/tests/test_doe_v024*_core_e2e.py]
   core_verify:
     why: 재낙하 검증
     match: ["esl/verify/**"]
@@ -121,6 +154,10 @@ areas:
     pytest: [backend/tests/test_p3_ux_hardening.py]
     vitest: related
     run: [openapi, api_types, check_api, typecheck]
+  api_tools:
+    why: 타입 생성·대조 스크립트의 시험은 스크립트를 실행만 해서 import 관계로는 찾지 못한다
+    match: ["frontend/scripts/*-api*.mjs"]
+    vitest: [scripts/check-api.test.mjs]
   platform_config:
     why: 서버 설정 예시(틀 + 코드 기본값에서 생성)
     match: ["config/esl_platform*", scripts/gen_config_examples.py]
@@ -140,6 +177,11 @@ areas:
     why: 버전 표시와 배포 묶음
     match: [VERSION]
     pytest: [backend/tests/test_p3_ux.py, backend/tests/test_p3_ux_hardening.py, backend/tests/test_config_single_source.py, tests/deploy/test_menu_deploy.py, tests/deploy/test_deploy_collect.py, tests/test_windows_scripts.py]
+    vitest: [src/__tests__/p3.test.tsx]
+  changelog:
+    why: 맨 위 제목이 VERSION 과 같아야 하고 화면이 그대로 싣는다
+    match: [CHANGELOG.md]
+    pytest: [backend/tests/test_p3_ux.py, tests/deploy/test_menu_deploy.py]
     vitest: [src/__tests__/p3.test.tsx]
   windows_tools:
     why: 내 PC 추출·올리기 스크립트

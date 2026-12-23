@@ -63,7 +63,7 @@ def test_match(pat, path, want):
 
 
 def test_docs_only_runs_nothing(table):
-    p = _plan(table, "docs/decisions.md", "CHANGELOG.md", "work/x.png", "tests/doe/vbead_accuracy.md")
+    p = _plan(table, "docs/decisions.md", "AGENTS.md", "work/x.png", "tests/doe/vbead_accuracy.md")
     assert not p.full and ta.make_jobs(p, table, False, []) == [] and len(p.docs) == 4
 
 
@@ -80,8 +80,8 @@ def test_shared_core_is_broad_and_leaf_is_narrow(table):
     wide = _plan(table, "esl/pipeline.py").pytest
     for d in ("tests/pipeline/", "tests/doe/", "tests/library/", "worker/tests/", "backend/tests/"):
         assert any(x.startswith(d) for x in wide), d
-    leaf = _plan(table, "esl/verify/redrop.py").pytest
-    assert "tests/verify/test_redrop.py" in leaf and not any(x.startswith("tests/pipeline/") for x in leaf)
+    leaf = _plan(table, "esl/verify/patch.py").pytest
+    assert "tests/verify/test_redrop.py" in leaf and not any(x.startswith(("tests/pipeline/", "tests/doe/")) for x in leaf)
 
 
 def test_direct_importers_are_added(table):
@@ -89,6 +89,97 @@ def test_direct_importers_are_added(table):
     p = _plan(table, "esl/geom/defeature.py")
     assert "tests/geom/test_defeature.py" in p.pytest
     assert "tests/pipeline/test_source_exclusion.py" in _plan(table, "worker/esl_worker/bf_ondemand.py").pytest
+
+
+def test_every_core_file_has_a_test_folder(table):
+    """packages 에 빠진 코어 파일이 없다 — 새 폴더를 만들면 여기서 걸린다."""
+    src = [p for p in _tests().product.imports if p.startswith(("esl/", "packages/"))]
+    assert src and [p for p in src if not ta.match(p, table["packages"])] == []
+    for pat, dirs in table["packages"].items():
+        assert ta.match(pat.replace("**", "x.py"), [pat]) and all(_tests().expand(d) for d in dirs), pat
+        assert any(ta.match(p, [pat]) for p in src), f"{pat}: 해당하는 코드 없음"
+
+
+def test_folders_of_every_using_package_are_selected(table):
+    """모든 코어 모듈: 그 모듈을 직접·간접으로 쓰는 패키지의 시험 폴더가 계획에 통째로 있다. 관계는 도구와 따로(역방향이 아니라
+    각 모듈이 닿는 모듈을 앞으로 따라가서) 구한다."""
+    imports = _tests().product.imports
+    mod = {ta._module(p): p for p in imports}
+    reach: dict[str, set[str]] = {}
+    for p in imports:
+        seen, todo = set(), [p]
+        while todo:
+            for m in imports[todo.pop()]:
+                if (q := mod.get(m)) and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        reach[p] = seen
+    expand = functools.lru_cache(maxsize=None)(lambda d: frozenset(_tests().expand(d)))
+    folders = {p: [d for pat, ds in table["packages"].items() if ta.match(p, [pat]) for d in ds] for p in imports}
+    miss = []
+    for f in imports:
+        if not f.startswith(("esl/", "packages/")):
+            continue
+        plan = _plan(table, f).pytest
+        need = {d for user, got in reach.items() if f in got or user == f for d in folders[user]}
+        miss += [(f, d) for d in sorted(need) if not expand(d) <= plan]
+        if any(f in imports_of for user, imports_of in reach.items() if user.startswith("worker/")):
+            miss += [(f, "worker/tests")] if not any(t.startswith("worker/tests/") for t in plan) else []
+    assert miss == []
+
+
+def test_import_graph_covers_what_python_really_loads():
+    """정적 관계가 실제 import 를 빠뜨리지 않는다: 새 프로세스에서 모듈을 불러 올라온 esl 모듈이 모두 관계 안에 있다."""
+    pr = _tests().product
+    mod = {ta._module(p): p for p in pr.imports}
+    for m in ("esl.doe.stages", "esl.library.cli", "esl.opt.report_opt", "esl.verify.stages", "esl.pipeline"):
+        r = subprocess.run([sys.executable, "-c", f"import sys, {m}; print(*[x for x in sys.modules if x.startswith(('esl.', 'beadgraph'))])"],
+                           env=ta._env(ROOT), capture_output=True, text=True, check=True)
+        loaded = [x for x in r.stdout.split() if x in mod and x != m]
+        assert len(loaded) > 3 and [x for x in loaded if mod[m] not in pr.users(mod[x])] == [], m
+
+
+@pytest.mark.parametrize("path, dirs", [
+    ("esl/opt/identity.py", ["tests/opt", "tests/doe", "tests/library"]),
+    ("esl/opt/size.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/target.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/keepout.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/mesh_check.py", ["tests/opt", "tests/doe"]),
+    ("esl/library/normalize.py", ["tests/library", "tests/doe", "tests/opt", "tests/mech"]),
+    ("esl/library/mapping.py", ["tests/library", "tests/doe", "tests/opt"]),
+    ("esl/report/html.py", ["tests/report", "tests/doe", "tests/library", "tests/pipeline"]),
+])
+def test_known_cross_package_uses(table, path, dirs):
+    plan = _plan(table, path).pytest
+    assert [d for d in dirs if not set(_tests().expand(d)) <= plan] == []
+
+
+def test_import_graph_lazy_relative_and_through_helper(tmp_path):
+    """함수 안 import · 상대 import · 패키지 __init__ · 시험 도우미를 거친 관계."""
+    for f, s in {"esl/a/__init__.py": "", "esl/a/low.py": "", "esl/a/near.py": "def f():\n    from . import low\n",
+                 "esl/b/__init__.py": "", "esl/b/up.py": "def f():\n    from esl.a.near import f\n", "esl/c/__init__.py": "", "esl/c/other.py": "",
+                 "tests/a/test_a.py": "", "tests/b/test_b.py": "", "tests/c/test_c.py": "", "tests/d/helper.py": "from esl.a import low\n",
+                 "tests/d/test_d.py": "import helper\n", "tests/e/test_e.py": "import test_d\n",
+                 "worker/esl_worker/srv.py": "from esl.a.low import X\n", "worker/tests/test_srv.py": "from esl_worker import srv\n",
+                 "worker/tests/test_rest.py": ""}.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(s)
+    t = ta.Tests(tmp_path)
+    pk = {f"esl/{x}/**": [f"tests/{x}"] for x in "abc"}
+    assert t.product.users("esl/a/low.py") == {"esl/a/near.py", "esl/b/up.py", "worker/esl_worker/srv.py"}
+    assert t.auto("esl/a/low.py", pk) == {"tests/a/test_a.py", "tests/b/test_b.py", "tests/d/test_d.py", "tests/e/test_e.py", "worker/tests/test_srv.py"}
+    assert t.auto("esl/a/__init__.py", pk) >= {"tests/a/test_a.py", "tests/b/test_b.py"}
+    assert t.auto("esl/c/other.py", pk) == {"tests/c/test_c.py"}
+    (tmp_path / "esl/a/low.py").unlink()                                      # 지운 모듈을 아직 쓰는 곳도 찾는다
+    assert "tests/b/test_b.py" in ta.Tests(tmp_path).auto("esl/a/low.py", pk)
+
+
+def test_version_files_run_version_match_tests(table):
+    """VERSION 이나 CHANGELOG 만 바뀌어도 두 파일의 버전 일치 시험(backend·배포·화면)을 한다."""
+    for f in ("VERSION", "CHANGELOG.md"):
+        p = _plan(table, f)
+        assert {"backend/tests/test_p3_ux.py", "tests/deploy/test_menu_deploy.py"} <= p.pytest and "src/__tests__/p3.test.tsx" in p.vitest, f
+        assert not p.docs
 
 
 def test_changed_test_helper_conftest_and_data(table):

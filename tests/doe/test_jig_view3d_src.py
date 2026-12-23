@@ -124,8 +124,7 @@ def runs(tmp_path_factory):
 # ---------------------------------------------------------------- V-17·18 골든(옛 스터디·고정 지그 3D·진단 바이트 동일)
 @pytest.mark.recorded_golden
 def test_golden_bytes_vs_main_8c4f3477(runs):
-    """result.json·사이드카(새 키 제외)·고정 지그 3D·진단 폴더·안 result.json = main 8c4f3477 기록과 같음(BD_POST·다시 만들기 모두).
-    옛 스냅샷(v0243)은 사이드카 새 키도 없음(다시 만들기 = v0.24.5 사이드카와 같음)."""
+    """result.json·사이드카(새 키 제외)·고정 지그 3D·진단 폴더·안 result.json = main 8c4f3477 기록과 같음(BD_POST·다시 만들기 모두)."""
     rec = {"env": G.env_sig(), "scenarios": {n: {"post": r["snap_post"], "regen": r["snap_regen"]} for n, r in runs.items()}}
     if RECORD:
         os.makedirs(os.path.dirname(GOLDEN), exist_ok=True)
@@ -145,6 +144,17 @@ def test_golden_bytes_vs_main_8c4f3477(runs):
                 skip = INT5_MARKS_CHANGED.get(n)
                 diff = [k for k in g[phase] if got[k] != g[phase][k] and not (skip and skip.match(k))]
                 assert not diff, (n, phase, diff)
+    if not same_env:
+        pytest.skip(f"환경 서명이 골든과 다름({rec['env']} ≠ {gold['env']}) — 파일 목록만 비교함")
+
+
+def test_golden_file_set_and_old_sidecar_keys(runs):
+    """파일 목록 = 저장된 기록(환경과 무관). 옛 스냅샷(v0243)은 사이드카 새 키도 없음(다시 만들기 = v0.24.5 사이드카와 같음)."""
+    with open(GOLDEN, encoding="utf-8") as fh:
+        gold = json.load(fh)["scenarios"]
+    assert set(gold) == set(SCN)
+    for n, g in gold.items():
+        assert sorted(runs[n]["snap_post"]) == sorted(g["post"]) and sorted(runs[n]["snap_regen"]) == sorted(g["regen"]), n
     old = runs["v0243"]
     for side in (old["side_post"], old["side_regen"]):
         assert not set(NEW_SIDE_KEYS) & set(side)
@@ -342,19 +352,27 @@ def test_src_3d_support_max_and_regen_adds_to_v0245_study(runs, tmp_path):
     _check_src_3d(out, r["post"], U.read_json(sp), smax=3)
 
 
-@pytest.mark.recorded_golden
-def test_src_3d_failure_isolated_bd_post(tmp_path, monkeypatch):
-    """jd 재풀이만 예외(BD_POST): 그 안·기준만 경고 VIEW3D_FAILED: <did>_jd — 사이드카 jd 키 없음, js·고정 3D·보기 정상, result.json =
-    골든과 같음(경고가 result.json 에 새지 않음)."""
+@pytest.fixture(scope="module")
+def jd_failed(tmp_path_factory):
+    """jd 재풀이만 예외인 BD_POST(실행 1번을 두 시험이 나눠 씀)."""
+    tmp_path = tmp_path_factory.mktemp("jd_fail")
     f0 = stg._jig_resp_rows
 
     def boom(c, mesh, z, jidx, ld, **kw):                     # v0.25.1: keep(연 분해 — 씬 묶음 재사용) 그대로 넘김
         if "method" in z and str(np.asarray(z["method"]).ravel()[0]) == "prescribed":
             raise RuntimeError("synthetic jd 3D crash")
         return f0(c, mesh, z, jidx, ld, **kw)
-    monkeypatch.setattr(stg, "_jig_resp_rows", boom)
-    mesh, doe = T.build_same(tmp_path)
-    out, post, ids = T.run(str(tmp_path / "o"), doe, mesh, rank=T.rank_snap(jig=_jig_v0244()))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(stg, "_jig_resp_rows", boom)
+        mesh, doe = T.build_same(tmp_path)
+        out, post, _ids = T.run(str(tmp_path / "o"), doe, mesh, rank=T.rank_snap(jig=_jig_v0244()))
+    return {"out": out, "post": post, "root": str(tmp_path)}
+
+
+def test_src_3d_failure_isolated_bd_post(runs, jd_failed):
+    """jd 재풀이만 예외(BD_POST): 그 안·기준만 경고 VIEW3D_FAILED: <did>_jd — 사이드카 jd 키 없음, js·고정 3D·보기 정상, result.json =
+    예외 없는 실행과 같음(경고가 result.json 에 새지 않음 — 저장된 기록과의 비교는 아래 시험)."""
+    out, post = jd_failed["out"], jd_failed["post"]
     side = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
     shown = [d for d in post["view3d"] if d != stg.BASELINE]
     assert not {"view3d_jd", "view3d_jd_esl", "view3d_jd_ref"} & set(side)
@@ -362,11 +380,18 @@ def test_src_3d_failure_isolated_bd_post(tmp_path, monkeypatch):
     assert set(side["view3d_js"]) == set(shown) and set(side["view3d_src_seconds"]) == {"js"}
     assert {"jig", "jig_disp", "jig_spring", "full"} == set(side["rank_views"]) and side.get("jig_diag")
     assert not [w for w in post["warnings"] if "_jd" in str(w)]
+    assert G.file_hash(os.path.join(out, "post", "result.json"), jd_failed["root"]) == runs["v0244"]["snap_post"]["post/result.json"]
+
+
+@pytest.mark.recorded_golden
+def test_src_3d_failure_result_json_equals_recorded(jd_failed):
+    """jd 재풀이가 실패한 BD_POST 의 result.json = 저장된 기록."""
     with open(GOLDEN, encoding="utf-8") as fh:
         gold = json.load(fh)
-    if gold["env"] == G.env_sig():
-        assert G.file_hash(os.path.join(out, "post", "result.json"), str(tmp_path)) == \
-            gold["scenarios"]["v0244"]["post"]["post/result.json"]
+    if gold["env"] != G.env_sig():
+        pytest.skip(f"환경 서명이 골든과 다름({G.env_sig()} ≠ {gold['env']})")
+    assert G.file_hash(os.path.join(jd_failed["out"], "post", "result.json"), jd_failed["root"]) == \
+        gold["scenarios"]["v0244"]["post"]["post/result.json"]
 
 
 def test_src_3d_row_exception_isolated_regen(runs, tmp_path, monkeypatch):

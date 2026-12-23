@@ -6,10 +6,11 @@
 
 - 세계 = 저장소 골든 도구가 만드는 합성 스터디·Case(CASES 표). 기준 쪽은 기준 커밋의 도구, 현재 쪽은 현재 트리의 도구로 만든다.
 - 기준 코드 = 임시 git worktree(끝나면 이 스크립트가 만든 것만 제거). 사례·쪽마다 새 파이썬 프로세스.
-- npz·npy = 배열 이름·형·모양·내용, json = 값(시각·소요 시간 등 RULES 표의 키 제외), 글 파일 = 폴더 경로·시각을 바꾼 글자, 그 밖 = 바이트.
+- npz·npy = 배열 이름·형·모양·내용, json = 값(시각·소요 시간 등 RULES 표의 키는 값만 빼고 있는지·null 인지는 비교), 글 파일 = 폴더 경로·시각을 바꾼 글자, 그 밖 = 바이트.
 - 의도한 차이는 ``--expect <glob>``(또는 새 키만 ``--allow-new-keys``)로만 받고, 받은 차이도 출력에 적는다.
 
-사용: python scripts/compare_runs.py [--base <ref>] [--area doe,case,graph,library] [--case cmp_grid] [--jobs 3]
+사용: python scripts/compare_runs.py [--base <ref>] [--area doe,case,graph,library,mesh,verify,io,view3d] [--case cmp_grid] [--jobs 3]
+      (--area·--case 는 개발 중 확인용 — PR 판정에는 전체 실행)
       [--expect 'doe/*/post/result.json#summary.umax'] [--allow-new-keys] [--list]
 종료코드: 0 = 같음, 1 = 다름, 2 = 실행 실패(산출물이 비었거나 한쪽이라도 실행하지 못함 — "같음"으로 보지 않는다).
 """
@@ -78,6 +79,19 @@ CASES = (
     # H5 비드 그래프 스터디(선택 준비·변수 행렬)
     Case("graph", "graph_legacy", G + "v0247_c1", "golden", "compute_plain"),
     Case("graph", "graph_rules", G + "v0247_c1", "golden", "compute_plain"),
+    # 비드 그래프 패키지의 기저·표(D·W·DF·W1)와 메시 모핑 기저
+    Case("graph", "package_bases", G + "v0249_c1", "golden_pu", "call", "package_bases"),
+    Case("graph", "morph_bases", G + "v0250_c1", "golden_vb", "call", "morph_shas"),
+    # 재낙하 노드 좌표 패치(vd_patch 단계)
+    Case("verify", "vd_patch", "tests/verify", "test_vd_patch", "vd_patch"),
+    # CAD → 메시(④ 형상 비교 c4·③ 스터디 c3 설정), 메시에서 비드 고르기(기저·판정)
+    Case("mesh", "cad_c4", "tests/geom", "test_defeature", "cad_mesh", "c4"),
+    Case("mesh", "cad_c3", "tests/geom", "test_defeature", "cad_mesh", "c3"),
+    Case("mesh", "select_basis", "tests/mesh", "test_features", "select_basis"),
+    # h3d 추출 TCL(가짜 HyperView 로 전체·경계력·덤프 경로)
+    Case("io", "tcl", "tests/io", "test_tcl_bforce_only", "tcl"),
+    # 3D 자료 만들기(서버 API 가 부르는 함수 — API 응답 자체는 backend/tests/test_view3d_src_api.py)
+    Case("view3d", "build_view", "tests", "test_view3d_golden", "build_view"),
 )
 AREAS = tuple(dict.fromkeys(c.area for c in CASES))
 
@@ -85,7 +99,7 @@ AREAS = tuple(dict.fromkeys(c.area for c in CASES))
 # ---------------------------------------------------------------- 비교에서 빼는 것(이 표 한 곳)
 @dataclass(frozen=True)
 class Rule:
-    kind: str                              # file(파일) · key(json 키) · npz(배열 일부) · text(글자 바꾸기)
+    kind: str                              # file(파일 내용) · key(json 키의 값 — 있는지·null 인지·안쪽 키는 비교) · npz(배열 일부) · text(글자 바꾸기)
     match: str                             # file·key·npz = glob, text = 정규식
     reason: str
     where: str = "*"                       # 적용 파일 glob(<영역>/<사례>/<상대 경로>)
@@ -103,6 +117,8 @@ RULES = (
          "실행 시각(created_at·started_at·at 등 값, 내보내기 머리말, STEP 파일 머리) — 시각이라는 꼴은 비교함", repl="<시각>"),
     Rule("text", STAMP, "백업 폴더 이름의 실행 시각", repl="<시각>"),
     Rule("key", "mtime", "입력 파일을 쓴 시각"),
+    Rule("key", "input_mtime", "입력 파일을 쓴 시각", where="io/*/done.json"),
+    Rule("text", r"\besl_(page|win)_\d+_\d+_", "TCL 창 이름의 프로세스 번호·시각", where="io/*/done.json", repl=r"esl_\1_<번호>_"),
     Rule("key", "seconds", _SEC),
     Rule("key", "seconds_*", _SEC),
     Rule("key", "*_seconds", _SEC),
@@ -182,12 +198,12 @@ class Comparer:
         fa, fb = _files(a), _files(b)
         for rel in sorted(set(fa) | set(fb)):
             r = self._file_rule(rel)
-            if r is not None:
-                self.res.dropped[r] += 1
-            elif rel not in fb:
+            if rel not in fb:
                 self.add(rel, "", "missing_file", "기준에 있던 파일이 없음")
             elif rel not in fa:
                 self.add(rel, "", "extra_file", "기준에 없던 파일")
+            elif r is not None:
+                self.res.dropped[r] += 1
             else:
                 self.res.compared += 1
                 self.res.bytes += os.path.getsize(fa[rel])
@@ -229,17 +245,19 @@ class Comparer:
     # ---- json
     def json(self, rel, where, a, b):
         if isinstance(a, dict) and isinstance(b, dict):
-            ka, kb = self._keys(rel, a), self._keys(rel, b, count=False)
-            for k in ka:
+            for k in a:
                 w = f"{where}.{k}" if where else str(k)
-                if k in b:
+                if k not in b:
+                    self.add(rel, w, "missing_key", "기준에 있던 키가 없음")
+                elif (r := self._key_rule(rel, k)) is None:
                     self.json(rel, w, a[k], b[k])
                 else:
-                    self.add(rel, w, "missing_key", "기준에 있던 키가 없음")
-            for k in kb:
+                    self.res.dropped[r] += 1
+                    self._shape(rel, w, a[k], b[k])
+            for k in b:
                 if k not in a:
                     self.add(rel, f"{where}.{k}" if where else str(k), "new_key", f"기준에 없던 키 = {_short(b[k])}")
-            if [k for k in ka if k in b] != [k for k in kb if k in a]:
+            if [k for k in a if k in b] != [k for k in b if k in a]:
                 self.add(rel, where, "key_order", "키 순서가 다름")
         elif isinstance(a, list) and isinstance(b, list):
             if len(a) != len(b):
@@ -252,16 +270,27 @@ class Comparer:
             if type(a) is not type(b) or repr(a) != repr(b):     # repr: nan = nan, 1 ≠ 1.0, 0.0 ≠ -0.0
                 self.add(rel, where, "value", f"{_short(a)} → {_short(b)}")
 
-    def _keys(self, rel, d, count=True):
-        rs = self._rules("key", rel)
-        out = []
-        for k in d:
-            r = next((r for r in rs if fnmatch.fnmatchcase(k, r.match)), None)
-            if r is None:
-                out.append(k)
-            elif count:
-                self.res.dropped[r] += 1
-        return out
+    def _key_rule(self, rel, k):
+        return next((r for r in self._rules("key", rel) if fnmatch.fnmatchcase(k, r.match)), None)
+
+    def _shape(self, rel, where, a, b):
+        """값을 빼는 키: 숫자·글자 값은 보지 않되 종류(숫자·글자·null …)와 안쪽 키·길이는 같아야 한다."""
+        if isinstance(a, dict) and isinstance(b, dict):
+            for k in [*a, *(k for k in b if k not in a)]:
+                w = f"{where}.{k}"
+                if k not in b:
+                    self.add(rel, w, "missing_key", "기준에 있던 키가 없음")
+                elif k not in a:
+                    self.add(rel, w, "new_key", f"기준에 없던 키 = {_short(b[k])}")
+                else:
+                    self._shape(rel, w, a[k], b[k])
+        elif isinstance(a, list) and isinstance(b, list):
+            if len(a) != len(b):
+                self.add(rel, where, "value", f"목록 길이 {len(a)} → {len(b)}")
+            for i, (x, y) in enumerate(zip(a, b)):
+                self._shape(rel, f"{where}.{i}", x, y)
+        elif _kind(a) != _kind(b):
+            self.add(rel, where, "value", f"{_short(a)} → {_short(b)}")
 
     # ---- 배열
     def arrays(self, rel, pa, pb):
@@ -336,6 +365,13 @@ def _layout(s: str) -> tuple:
     return len(lines), [len(x) - len(x.lstrip()) for x in lines[:50]]
 
 
+def _kind(v) -> str:
+    """값을 빼고 볼 때의 종류. 0 은 0.0 과 같은 숫자, nan 은 숫자가 아닌 것으로 본다."""
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return "number" if v == v else "nan"
+    return type(v).__name__
+
+
 def _short(v, n=80) -> str:
     s = json.dumps(v, ensure_ascii=False, default=str)
     return s if len(s) <= n else s[:n] + "…"
@@ -390,7 +426,73 @@ def _run_values(mod, c, out, mp):
     return v
 
 
-_RUNNERS = {"compute": _run_compute, "compute_plain": _run_compute_plain, "pipe": _run_pipe, "build_case": _run_build_case,
+def _dump(out, name, v):
+    with open(os.path.join(out, name), "w", encoding="utf-8") as fh:
+        json.dump(v, fh, ensure_ascii=False, indent=1, default=str)
+
+
+def _run_call(mod, c, out, mp):
+    """파일을 쓰지 않고 이름 → 지문을 돌려주는 도구 함수(arg)."""
+    v = getattr(mod, c.arg)()
+    _dump(out, "values.json", v)
+    return v
+
+
+def _run_vd_patch(mod, c, out, mp):
+    from pathlib import Path
+
+    from esl.verify import stages
+    return mod._golden_run(Path(out), stages.vd_patch)
+
+
+def _run_cad_mesh(mod, c, out, mp):
+    """실행마다 결과가 바뀌는 것으로 기록된 형상(mesh_nondeterministic)은 노드 수·구멍 처리 기록만 남긴다."""
+    from pathlib import Path
+    if not mod.mg.available()[0]:
+        raise SystemExit("gmsh 없음 — CAD 메시를 비교할 수 없음")
+    cfg = mod._c4() if c.arg == "c4" else mod._c3()
+    loose, got = {}, {}
+    for name, make in mod.STEPS.items():
+        step = os.path.join(os.environ["TMPDIR"], f"{name}.step")
+        make(step)
+        flaky = f"{c.arg}/{name}" in mod.GOLD["mesh_nondeterministic"]
+        got[name] = r = mod._mesh(step, cfg, Path(os.environ["TMPDIR"] if flaky else out) / name)
+        loose[name] = {"err": r["err"], "defeature": r["defeature"], "n_nodes": (r["doc"] or {}).get("n_nodes")}
+    _dump(out, "summary.json", loose)
+    return got
+
+
+def _run_select_basis(mod, c, out, mp):
+    got = {}
+    for name in mod.VARIANTS:
+        r = mod.golden_values(name, mod.SKIP)
+        got[name] = {**{k: r[k] for k in ("summary", "basis_npz", "basis_bin", "norm_sha", "states", "params")},
+                     "summary_doc": r["D"].summary()}
+    _dump(out, "values.json", got)
+    return got
+
+
+def _run_tcl(mod, c, out, mp):
+    from pathlib import Path
+    got = {}
+    for name in sorted(mod.GOLD_V0241):
+        d = Path(out) / name
+        d.mkdir()
+        _m, _ref, drv, o = mod.tm._setup(d, **mod._scenario(name))
+        r = mod.tm._run(drv)
+        if r.returncode:
+            raise SystemExit(f"TCL {name}: {r.stderr[-400:]}")
+        got[name] = sorted(os.listdir(o))
+    return got
+
+
+def _run_build_view(mod, c, out, mp):
+    _dump(out, "pack_values.json", {name: mod._pack(name) for name in mod.CASES})
+    return {name: mod._build(out, name) for name in mod.CASES}
+
+
+_RUNNERS = {"call": _run_call, "vd_patch": _run_vd_patch, "cad_mesh": _run_cad_mesh, "select_basis": _run_select_basis, "tcl": _run_tcl,
+            "build_view": _run_build_view, "compute": _run_compute, "compute_plain": _run_compute_plain, "pipe": _run_pipe, "build_case": _run_build_case,
             "digest": _run_digest, "values": _run_values}
 
 
@@ -558,6 +660,8 @@ def main(argv=None) -> int:
                 failed[c] = "\n    ".join(bad)
         unused = apply_expect([d for r in results.values() for d in r.diffs], a.expect, a.allow_new_keys)
         rc = report(results, failed, unused, a.show)
+        if len(cases) < len(CASES):
+            print(f"일부 사례만 비교({len(cases)}/{len(CASES)}) — PR 판정에는 전체 실행")
         slow = max(secs, key=secs.get)
         print(f"걸린 시간 {time.monotonic() - t0:.0f}초(가장 긴 실행 {slow[0].area}/{slow[0].name} {secs[slow]:.0f}초)"
               + (f", 산출물 {work}" if a.keep else ""))

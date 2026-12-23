@@ -62,6 +62,36 @@ def test_json_change_found(two, change, where, kind):
     assert [(d.where, d.kind) for d in _cmp(*two)] == [(where, kind)]
 
 
+@pytest.mark.parametrize("key,old,new,found", [
+    ("seconds", 1.5, 9, []),                                       # 값은 보지 않음(정수·실수 구분도)
+    ("seconds", 1.5, None, [("seconds", "value")]),
+    ("seconds", None, 1.5, [("seconds", "value")]),
+    ("seconds", 1.5, float("nan"), [("seconds", "value")]),
+    ("seconds", 1.5, "1.5", [("seconds", "value")]),
+    ("solve_s", {"full": 1.0, "fint": 2.0}, {"full": 3.0, "fint": 4.0}, []),
+    ("solve_s", {"full": 1.0, "fint": 2.0}, {"full": 3.0}, [("solve_s.fint", "missing_key")]),
+    ("solve_s", {"full": 1.0}, {"full": None, "x": 1.0}, [("solve_s.full", "value"), ("solve_s.x", "new_key")]),
+    ("eval_s", [1.0, 2.0], [3.0], [("eval_s", "value")]),
+    ("mtime", 1, None, [("mtime", "value")]),
+])
+def test_volatile_key_value_ignored_but_presence_compared(two, key, old, new, found):
+    """시각·소요 시간·메모리 키: 값은 빼되 있는지·null 인지·안쪽 키는 비교한다."""
+    _edit(two[0], **{key: old})
+    _edit(two[1], **{key: new})
+    assert [(d.where, d.kind) for d in _cmp(*two)] == found
+
+
+def test_volatile_key_or_log_file_removed(two):
+    for d, drop in zip(two, ((), ("seconds",))):
+        p = d / "post" / "result.json"
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        p.write_text(json.dumps({k: v for k, v in doc.items() if k not in drop}, indent=1), encoding="utf-8")
+    assert [(d.where, d.kind) for d in _cmp(*two)] == [("seconds", "missing_key")]
+    assert [(d.where, d.kind) for d in _cmp(two[1], two[0])] == [("seconds", "new_key")]
+    os.remove(two[1] / "run.log")
+    assert ("doe/x/run.log", "missing_file") in [(d.file, d.kind) for d in _cmp(*two)]
+
+
 def test_json_missing_key_order_and_layout(two):
     p = two[1] / "post" / "result.json"
     d = json.loads(p.read_text(encoding="utf-8"))
@@ -150,6 +180,19 @@ def test_failure_is_never_same(tmp_path, capsys):
     assert C.main(["--base", "no-such-ref-xyz", "--case", CASE.name]) == C.EXIT_FAILED
 
 
+def test_partial_run_says_so(monkeypatch, capsys):
+    """--case·--area 로 일부만 돌리면 PR 판정용이 아니라고 적는다. 전체면 적지 않는다."""
+    monkeypatch.setattr(C, "_git", lambda *a: "0" * 40)
+    monkeypatch.setattr(C, "run_side", lambda *a: ("", 0.0))
+    monkeypatch.setattr(C, "compare_case", lambda c, trees, work: C.Result([], 1, 1))
+    monkeypatch.setattr(C.subprocess, "run", lambda *a, **k: None)
+    note = "일부 사례만 비교"
+    for argv, want in ((["--case", CASE.name], True), (["--area", "doe"], True), ([], False)):
+        assert C.main(argv) == C.EXIT_SAME
+        out = capsys.readouterr().out
+        assert (note in out) is want and ("PR 판정에는 전체 실행" in out) is want
+
+
 def test_empty_output_is_failure(tmp_path):
     """도구가 끝났어도 산출물이 없으면 실패 — 양쪽이 똑같이 비어도 같음이 아니다."""
     tree = tmp_path / "tree"
@@ -170,6 +213,6 @@ def test_cases_point_to_real_tools():
     assert len({(c.area, c.name) for c in C.CASES}) == len(C.CASES)
     for c in C.CASES:
         assert os.path.isfile(os.path.join(ROOT, c.folder, c.module + ".py")) and c.how in C._RUNNERS
-    assert {"doe", "case"} <= set(C.AREAS)
+    assert {"doe", "case", "library", "graph", "verify", "mesh", "io", "view3d"} == set(C.AREAS)
     with pytest.raises(ValueError):
         C.select(["nope"], [])

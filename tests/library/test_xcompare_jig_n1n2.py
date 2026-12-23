@@ -92,15 +92,35 @@ def _josa_only(a: str, b: str) -> bool:
     return True
 
 
-@pytest.mark.recorded_golden
-def test_v21_full_doc_vs_v0253_golden():
-    """V-0254-21: 전 노드 xcompare.json = d3cc5d9f 기록과 같고 차이는 두 가지뿐 — 새 키 inputs.force_unit(N2) · 로마자 끝 라벨 뒤 조사
-    글자(N1). npz 배열 전부 같음. 차이 목록을 열거한다."""
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+@pytest.fixture(scope="module")
+def v21():
+    """(기록, 지금 값, 문서 차이 목록)"""
     with open(G.GOLDEN, encoding="utf-8") as fh:
         gold = json.load(fh)
     now = G.compute()
+    return gold, now, _walk(gold["doc"], json.loads(json.dumps(now["doc"], ensure_ascii=False)))
+
+
+@pytest.mark.recorded_golden
+def test_v21_numbers_equal_recorded(v21):
+    """V-0254-21: npz 배열·문서의 숫자가 d3cc5d9f 기록과 바이트까지 같음."""
+    gold, now, diffs = v21
     assert now["npz"] == gold["npz"]
-    diffs = _walk(gold["doc"], json.loads(json.dumps(now["doc"], ensure_ascii=False)))
+    assert not [d for d in diffs if d[0] == "chg" and _is_num(d[2]) and _is_num(d[3])]
+
+
+def test_v21_full_doc_vs_v0253_golden(v21):
+    """V-0254-21: 전 노드 xcompare.json = d3cc5d9f 기록과 같고 차이는 두 가지뿐 — 새 키 inputs.force_unit(N2) · 로마자 끝 라벨 뒤 조사
+    글자(N1). 차이 목록을 열거한다. 숫자는 상대 1e-9 안(끝자리까지 같은지는 위 기록 시험)."""
+    gold, now, diffs = v21
+    assert set(now["npz"]) == set(gold["npz"])
+    num = [d for d in diffs if d[0] == "chg" and _is_num(d[2]) and _is_num(d[3])]
+    assert not [d for d in num if type(d[2]) is not type(d[3]) or d[3] != pytest.approx(d[2], rel=1e-9, abs=1e-12)]
+    diffs = [d for d in diffs if d not in num]
     adds = [p for k, p, _a, _b in diffs if k == "add"]
     assert adds == ["inputs.force_unit"] and now["doc"]["inputs"]["force_unit"] == "N"
     assert not [d for d in diffs if d[0] == "del"]

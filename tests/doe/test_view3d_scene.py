@@ -381,15 +381,40 @@ def test_v0251_9_lod_pack(tmp_path):
 
 
 # ---------------------------------------------------------------- V-0251-10·13 기존 파일 바이트 불변 · enabled false
+@pytest.fixture(scope="module")
+def study_files(tmp_path_factory):
+    """study_files(사례, 씬 묶음 켬/끔) → 산출물 해시(실행마다 바뀌는 파일 제외). 같은 실행을 여러 시험이 나눠 씀."""
+    unstable, done = GV.load()["unstable"], {}
+
+    def get(case, scene=True):
+        if (case, scene) not in done:
+            over = None if scene else {"view3d": {"scene": {"enabled": False}}}
+            with pytest.MonkeyPatch.context() as mp:
+                got = GV.compute(case, str(tmp_path_factory.mktemp("sf")), mp, **({"cfg_over": over} if over else {}))
+            done[case, scene] = {k: v for k, v in got.items() if k not in unstable.get(case, [])}
+        return dict(done[case, scene])
+    return get
+
+
+@pytest.mark.parametrize("case", ["same_all6", "cmp_grid"])
+def test_v0251_10_13_scene_adds_only_new_files(study_files, case):
+    """씬 묶음을 켜면 새 경로의 파일만 늘고(V-0251-10), 끄면 새 파일이 없음(V-0251-13) — 나머지 파일은 켬·끔이 같음."""
+    old, new = GV.split_new(study_files(case))
+    off = study_files(case, scene=False)
+    assert "post/scene_view.json" in new and any(k.startswith("post/view3d_scene/sv/d000/") for k in new)
+    assert GV.split_new(off)[1] == []
+    assert sorted(study_files(case)) == sorted([*off, *new])
+    off = GV.split_new(off)[0]
+    # STEP 은 파일 머리에 쓴 시각이 들어가 실행마다 다름 — 내용은 scripts/compare_runs.py 가 시각만 빼고 비교
+    assert old and [k for k in old if old[k] != off[k] and not k.endswith(".step")] == []
+
+
 @pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", GV.CASES)
-def test_v0251_10_existing_files_bytes(tmp_path, monkeypatch, case):
+def test_v0251_10_existing_files_bytes(study_files, case):
     gold = GV.load()
     exp = gold["cases"][case]
-    got = GV.compute(case, str(tmp_path), monkeypatch)
-    for k in gold["unstable"].get(case, []):
-        got.pop(k, None)
-    old, new = GV.split_new(got)
+    old, new = GV.split_new(study_files(case))
     exp = {k: v for k, v in exp.items() if not GV.is_picture(k)}       # 개정 1: 그림 3종은 목록 밖(V-0251-43)
     assert sorted(old) == sorted(exp)
     diff = [k for k in exp if old[k] != exp[k]]
@@ -400,12 +425,9 @@ def test_v0251_10_existing_files_bytes(tmp_path, monkeypatch, case):
 
 @pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", ["same_all6", "cmp_grid"])
-def test_v0251_13_disabled_file_set_equals_main(tmp_path, monkeypatch, case):
-    gold = GV.load()
-    got = GV.compute(case, str(tmp_path), monkeypatch, cfg_over={"view3d": {"scene": {"enabled": False}}})
-    for k in gold["unstable"].get(case, []):
-        got.pop(k, None)
-    exp = gold["cases"][case]
+def test_v0251_13_disabled_file_set_equals_main(study_files, case):
+    got = study_files(case, scene=False)
+    exp = GV.load()["cases"][case]
     assert sorted(got) == sorted(exp)                                   # 파일 집합 = main(그림 포함 — 같은 이름)
     assert not [k for k in got if got[k] != exp[k] and not GV.is_picture(k)]
 

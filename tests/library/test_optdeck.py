@@ -53,7 +53,6 @@ def _read(d, n):
     return open(os.path.join(d, n), encoding="ascii").read()
 
 
-@pytest.mark.recorded_golden
 def test_golden_small_deck(tmp_path):
     s = od.write(small_mesh(), load_cases(), SUP, DESIGN, str(tmp_path))
     assert s["files"] == ["esl_bead.fem", "esl_loads.inc", "run_optistruct.bat", "README.txt"]

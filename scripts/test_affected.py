@@ -2,7 +2,10 @@
 """바뀐 파일에 관련된 시험만 실행한다(AGENTS.md "작업 절차").
 
 바뀐 파일(기준 브랜치와 갈라진 뒤의 커밋 + 미커밋 + 새 파일) → 영역 표 ``tests/areas.yaml`` → pytest·vitest·확인 명령.
-표의 경로에 더해, 바뀐 파이썬 모듈을 직접 import 하는 시험을 자동으로 더한다.
+표의 경로에 더해, 제품 코드의 import 관계(함수 안 지연 import 포함)를 따라 자동으로 더한다:
+- 바뀐 모듈을 직접·간접으로 쓰는 계산 코어 패키지(표의 packages)의 시험 폴더 전부,
+- 바뀐 모듈을 직접 쓰는 서버 모듈(backend·worker)을 import 하는 시험,
+- 바뀐 모듈을 직접, 또는 시험 도우미를 거쳐 import 하는 시험.
 표에 없는 코드 파일이 하나라도 바뀌면 전체 시험(``bash scripts/test-all``)을 요구하고 실행하지 않는다.
 저장된 바이트 기록 시험(``recorded_golden``)은 환경에 따라 실패하므로 기본 제외한다(``--with-recorded`` 로 포함).
 옛 결과 동일 확인은 ``scripts/compare_runs.py`` 로 한다.
@@ -33,6 +36,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = "tests/areas.yaml"
 TEST_ROOTS = ("tests", "backend/tests", "worker/tests", "packages/beadgraph/tests")
+PROD_ROOTS = ("esl", "packages/beadgraph/src", "backend/esl_platform", "worker/esl_worker")
 SRC_ROOTS = ("packages/beadgraph/src", "backend", "worker", "scripts", "deploy", "")   # 앞이 우선(긴 접두)
 CHUNK = 20                       # 한 pytest 실행에 담는 시험 파일 수(넘으면 나눠 병렬)
 AREA_KEYS = {"why", "match", "pytest", "vitest", "run", "full", "self"}
@@ -77,6 +81,7 @@ def load_table(root: Path = ROOT) -> dict:
         for c in a.get("run", []):
             if c not in t["commands"]:
                 raise ToolError(f"{TABLE} {name}: commands 에 없는 이름 {c}")
+    t.setdefault("packages", {})
     return t
 
 
@@ -106,19 +111,56 @@ def _module(path: str) -> str:
     return p.replace("/", ".").removesuffix(".__init__")
 
 
-def _imports(file: Path) -> set[str]:
-    """이 파일이 import 하는 점 이름. `from a import b` 는 a 와 a.b. importlib·monkeypatch 용 문자열 'esl.x.y' 도 센다."""
+def _imports(file: Path, module: str = "") -> set[str]:
+    """이 파일이 import 하는 점 이름(지연 import 포함). `from a import b` 는 a 와 a.b, 상대 import 는 module 기준으로 푼다.
+    importlib·monkeypatch 용 문자열 'esl.x.y' 도 센다."""
     out: set[str] = set()
+    pkg = module if file.name == "__init__.py" else module.rpartition(".")[0]
     for n in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
         if isinstance(n, ast.Import):
             out |= {a.name for a in n.names}
-        elif isinstance(n, ast.ImportFrom) and not n.level:
-            out.add(n.module)
-            out |= {f"{n.module}.{a.name}" for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            base = n.module or ""
+            if n.level:
+                up = pkg.split(".")
+                base = ".".join(up[:len(up) - n.level + 1] + ([base] if base else []))
+            out.add(base)
+            out |= {f"{base}.{a.name}" for a in n.names}
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[a-z]\w*(\.\w+)+", n.value):
             out.add(n.value)
             out.add(n.value.rpartition(".")[0])
     return out
+
+
+class Product:
+    """제품 코드의 import 관계."""
+
+    def __init__(self, root: Path):
+        self.imports: dict[str, set[str]] = {}                                  # 경로 → 점 이름
+        for r in PROD_ROOTS:
+            for f in sorted((root / r).rglob("*.py")):
+                if "__pycache__" not in f.parts:
+                    p = f.relative_to(root).as_posix()
+                    self.imports[p] = _imports(f, _module(p))
+
+    def direct(self, path: str) -> set[str]:
+        """path 를 import 하는 파일. 패키지 __init__ 은 하위 모듈을 부를 때도 실행되므로 그 아래를 쓰는 파일도 센다."""
+        m = _module(path)
+        inner = path.endswith("/__init__.py")
+        return {p for p, im in self.imports.items() if p != path and (m in im or (inner and any(x.startswith(m + ".") for x in im)))}
+
+    def users(self, path: str) -> set[str]:
+        """path 를 직접·간접으로 쓰는 파일. 거쳐 가는 패키지 __init__ 은 이름을 실제로 부르는 파일만 따라간다."""
+        m0 = _module(path)
+        seen = self.direct(path)
+        todo = list(seen)
+        while todo:
+            m = _module(todo.pop())
+            for p, im in self.imports.items():
+                if p not in seen and _module(p) != m0 and m in im:
+                    seen.add(p)
+                    todo.append(p)
+        return seen
 
 
 class Tests:
@@ -131,6 +173,9 @@ class Tests:
             for f in sorted((root / r).rglob("*.py")):
                 if "__pycache__" not in f.parts:
                     self.py[f.relative_to(root).as_posix()] = _imports(f)
+        self.product = Product(root)
+        for f in ("expand", "importers", "_via"):                                # 같은 폴더·모듈을 여러 번 물음
+            setattr(self, f, functools.cache(getattr(self, f)))
 
     @staticmethod
     def is_test(p: str) -> bool:
@@ -140,9 +185,27 @@ class Tests:
         """표의 폴더·파일·패턴 → 시험 파일."""
         return [p for p in self.py if self.is_test(p) and (match(p, [pat]) or p.startswith(pat.rstrip("/") + "/"))]
 
-    def importers(self, path: str) -> list[str]:
+    def importers(self, path: str) -> set[str]:
+        """이 제품 모듈을 직접, 또는 시험 도우미(다른 시험 파일 포함)를 거쳐 import 하는 시험."""
         m = _module(path)
-        return [p for p, im in self.py.items() if self.is_test(p) and m in im]
+        out: set[str] = set()
+        for p, im in self.py.items():
+            if m in im:
+                out.update(self.users(p) if not self.is_test(p) else [p, *self._via(p)])
+        return out
+
+    def auto(self, path: str, packages: dict[str, list[str]]) -> set[str]:
+        """import 관계로 더하는 시험(머리말 참고)."""
+        out = self.importers(path)
+        for p in {path, *self.product.users(path)}:
+            for pat, dirs in packages.items():
+                if match(p, [pat]):
+                    for d in dirs:
+                        out.update(self.expand(d))
+        for p in self.product.direct(path):
+            if not match(p, packages):                       # 서버 모듈: 거의 모든 서버 시험이 모든 모듈에 닿으므로 직접 쓰는 것만
+                out |= self.importers(p)
+        return out
 
     def users(self, path: str) -> list[str]:
         """시험 폴더의 파일 하나가 바뀌었을 때: 시험이면 자신, conftest·자료면 그 폴더, 도우미면 쓰는 시험."""
@@ -154,6 +217,10 @@ class Tests:
             while not (got := self.expand(d.as_posix())) and d.as_posix() not in TEST_ROOTS + (".",):
                 d = d.parent
             return got
+        return self._via(path)
+
+    def _via(self, path: str) -> list[str]:
+        """시험 폴더의 파이썬 파일 하나를 직접·간접으로 import 하는 시험."""
         seen, todo = {path}, [path]
         while todo:
             stem = PurePosixPath(todo.pop()).stem
@@ -161,7 +228,7 @@ class Tests:
                 if q not in seen and any(stem in x.split(".") for x in im):
                     seen.add(q)
                     todo.append(q)
-        return [q for q in seen if self.is_test(q)]
+        return [q for q in seen if q != path and self.is_test(q)]
 
 
 # ---------------------------------------------------------------- 계획
@@ -213,7 +280,7 @@ def make_plan(files: list[str], table: dict, root: Path = ROOT, tests: Tests | N
                 p.vitest.update(v)
             p.commands += [c for c in a.get("run", []) if c not in p.commands]
         if f.endswith(".py"):
-            p.pytest.update(tests.importers(f))
+            p.pytest.update(tests.auto(f, table["packages"]))
     return p
 
 

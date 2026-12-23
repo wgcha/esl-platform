@@ -18,6 +18,6 @@
 
 - 어느 쪽인지 애매하면 큰 변경으로 본다.
 - 계약은 100줄 이내: 바뀌는 것, 바꾸지 않는 것, 완료 기준만. 구현 메모·과정은 적지 않는다.
-- 관련 시험 = `python scripts/test_affected.py`(바뀐 파일 → 영역 표 `tests/areas.yaml`). 표에 없는 파일이 바뀌면 전체 시험. 전체 시험(`scripts/test-all`)은 큰 변경과 서버 배포 전에 한다.
-- 옛 결과 동일 원칙은 그대로다. 확인은 저장된 바이트 기록이 아니라 `python scripts/compare_runs.py`(같은 환경에서 main 과 현재를 각각 실행해 산출물 비교)로 한다. 저장된 기록 시험(`recorded_golden` 표식)은 지우지 않지만 환경에 따라 실패할 수 있어 PR 판정에는 쓰지 않는다.
+- 관련 시험 = `python scripts/test_affected.py`(바뀐 파일 → 영역 표 `tests/areas.yaml` + 바뀐 모듈을 직접·간접으로 쓰는 코드의 시험). 표에 없는 파일이 바뀌면 전체 시험. 전체 시험(`scripts/test-all`)은 큰 변경과 서버 배포 전에 한다.
+- 옛 결과 동일 원칙은 그대로다. 확인은 저장된 바이트 기록이 아니라 `python scripts/compare_runs.py`(같은 환경에서 main 과 현재를 각각 실행해 산출물 비교)로 한다. PR 판정은 사례를 고르지 않은 전체 실행 결과로 한다. 저장된 기록 시험(`recorded_golden` 표식)은 지우지 않지만 환경에 따라 실패할 수 있어 PR 판정에는 쓰지 않는다. 표식은 기록과의 비교만 담은 시험에 단다(동작 단언은 표식 없는 시험으로 나눈다).
 - 손으로 고치지 않는 파일: `frontend/src/api/generated.ts`(API 명세에서 생성), `config/esl_platform*.example.yaml`(틀 + 코드 기본값에서 생성), `docs/contracts/openapi_p1b.json`. 버전은 `VERSION` 과 CHANGELOG 제목만 고친다.

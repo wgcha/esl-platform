@@ -1,6 +1,6 @@
 // openapi 스키마(docs/contracts/openapi_p1b.json components.schemas) ↔ src/api 타입 대조.
 // 1) 생성물(generated.ts)이 openapi 와 같은지(gen-api.mjs). 2) 손 파일의 타입이 스키마와 맞는지.
-// 손 타입 형태: Gen.X · WithRequired<Gen.X, 키> · Narrow<…, { 좁힌 필드 }> (narrow.ts) · interface · 객체 type.
+// 손 타입 형태: Gen.X · Known<Gen.X> · WithRequired<Gen.X, 키> · Narrow<…, { 좁힌 필드 }> (narrow.ts) · interface · 객체 type.
 // 규칙: 스키마마다 같은 이름의 타입이 있어야 하고,
 //   - 속성 키 집합이 같을 것(TS 에만/스키마에만 있는 키 = 오류),
 //   - 스키마 required 키는 TS 에서 선택(?)이 아닐 것,
@@ -52,7 +52,7 @@ function topNullable(t) {
   if (ts.isUnionTypeNode(t)) return t.types.some(topNullable);
   return false;
 }
-/** 이름 → {members, bases} 또는 {type: 파생 별칭(Gen.X·Narrow·WithRequired)} */
+/** 이름 → {members, bases} 또는 {type: 파생 별칭(Gen.X·Known·Narrow·WithRequired)} */
 function collect(file, prefix) {
   ts.forEachChild(file, (n) => {
     if (ts.isInterfaceDeclaration(n)) {
@@ -62,7 +62,7 @@ function collect(file, prefix) {
       const name = prefix + n.name.text;
       const t = n.type;
       const ref = ts.isTypeReferenceNode(t) ? t.typeName.getText() : null;
-      if (ref === "Narrow" || ref === "WithRequired" || (ref?.startsWith("Gen.") && !isEnumRef(ref))) {
+      if (ref === "Known" || ref === "Narrow" || ref === "WithRequired" || (ref?.startsWith("Gen.") && !isEnumRef(ref))) {
         decls.set(name, { type: t }); // interface 처럼 이름으로 남긴다(별칭 해석 안 함)
         return;
       }
@@ -92,6 +92,7 @@ function derived(t, seen) {
   if (!ts.isTypeReferenceNode(t)) return null;
   const n = t.typeName.getText();
   const [base, arg] = t.typeArguments ?? [];
+  if (n === "Known") return derived(base, seen); // 색인 시그니처만 뗌 — 이름 있는 속성은 그대로
   if (n !== "Narrow" && n !== "WithRequired") return resolved(n, new Set(seen));
   const m = derived(base, seen);
   if (!m) return null;

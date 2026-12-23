@@ -137,7 +137,6 @@ def test_v0252_9_tcl_static_unchanged_without_fr_only():
     assert s.count("# >>> v0.25.2 fr_only") == s.count("# <<< v0.25.2 fr_only") >= 5
 
 
-@pytest.mark.recorded_golden
 @pytest.mark.parametrize("name", ["default", "bf_on"])
 def test_v0252_9_fr_only_zero_outputs_unchanged(tmp_path, name):
     kw = tbo._scenario(name)

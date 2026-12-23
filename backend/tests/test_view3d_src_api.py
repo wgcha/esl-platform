@@ -157,7 +157,6 @@ def seed(world, engine):  # noqa: F811
 
 
 # ---------------------------------------------------------------- V-6 ?src=full = legacy
-@pytest.mark.recorded_golden
 def test_src_full_equals_legacy_and_no_new_folders(mk, world, engine, monkeypatch, fixed_build):  # noqa: F811
     s = fixed_seed(world, engine, monkeypatch)
     c = mk()
@@ -167,11 +166,18 @@ def test_src_full_equals_legacy_and_no_new_folders(mk, world, engine, monkeypatc
     for name in ("part.glb", "values.bin"):
         assert c.get(s.url(f"/{name}"), params={"src": "full", "key": a.json()["key"]}, headers=R).content == \
             c.get(s.url(f"/{name}"), headers=R).content
-    gold = json.loads(GOLDEN.read_text(encoding="utf-8"))["plain"]
-    assert a.headers["etag"] == gold["etag"] and _sha(a.content) == gold["json_sha"]
     assert sorted(p.name for p in (s.dir / "runs" / s.run_id).iterdir()) == ["03_bc", "04_esl", "view3d"]
     assert c.get(f"{API}/esl-runs/{s.run_id}/view3d/sources", headers=R).status_code == 200
     assert sorted(p.name for p in (s.dir / "runs" / s.run_id).iterdir()) == ["03_bc", "04_esl", "view3d"]
+
+
+@pytest.mark.recorded_golden
+def test_src_full_equals_recorded(mk, world, engine, monkeypatch, fixed_build):  # noqa: F811
+    """?src=full 응답 JSON·ETag = 저장된 v0.24.0 기록."""
+    s = fixed_seed(world, engine, monkeypatch)
+    a = mk().get(s.url(), params={"src": "full"}, headers=R)
+    gold = json.loads(GOLDEN.read_text(encoding="utf-8"))["plain"]
+    assert a.headers["etag"] == gold["etag"] and _sha(a.content) == gold["json_sha"]
 
 
 # ---------------------------------------------------------------- V-7 ?src=bforce

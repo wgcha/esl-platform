@@ -77,19 +77,31 @@ def test_reexported_names():
     assert callable(mg.defeature) and callable(mg._key_in)
 
 
+@pytest.fixture(scope="module", params=["c4", "c3"])
+def cad_meshes(request, steps, tmp_path_factory):
+    tag, d = request.param, tmp_path_factory.mktemp("cad")
+    cfg = _c4() if tag == "c4" else _c3()
+    return {f"{tag}/{name}": _mesh(src, cfg, d / f"{tag}_{name}") for name, src in steps.items()}
+
+
 @pytest.mark.recorded_golden
 @needs_gmsh
-@pytest.mark.parametrize("tag", ["c4", "c3"])
-def test_cad_mesh_bytes_v0160(steps, tmp_path, tag):
+def test_cad_mesh_bytes_v0160(cad_meshes):
     """V-SR-16: ④ cad·③ 메시 바이트 = v0.16.0 기대값."""
-    cfg = _c4() if tag == "c4" else _c3()
-    for name, src in steps.items():
-        got = _mesh(src, cfg, tmp_path / f"{tag}_{name}")
-        key = f"{tag}/{name}"
+    for key, got in cad_meshes.items():
         if key in GOLD["mesh"]:
             exp = GOLD["mesh"][key]
-            assert (got["npz"], got["json"], got["err"], got["defeature"]) == \
-                (exp["npz"], exp["json"], exp["err"], exp["defeature"]), key
+            assert (got["npz"], got["json"]) == (exp["npz"], exp["json"]), key
+
+
+@needs_gmsh
+def test_cad_mesh_result_v0160(cad_meshes):
+    """V-SR-16: 메시를 만들었는지·오류 코드·구멍 처리 기록 = v0.16.0 기대값(바이트가 실행마다 다른 형상은 노드 수도)."""
+    for key, got in cad_meshes.items():
+        if key in GOLD["mesh"]:
+            exp = GOLD["mesh"][key]
+            assert (got["npz"] is None, got["json"] is None, got["err"], got["defeature"]) == \
+                (exp["npz"] is None, exp["json"] is None, exp["err"], exp["defeature"]), key
         else:
             exp = GOLD["mesh_nondeterministic"][key]
             assert got["doc"]["n_nodes"] == exp["n_nodes"] and got["defeature"] == exp["defeature"], key

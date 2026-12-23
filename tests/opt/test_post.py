@@ -76,28 +76,36 @@ def test_outputs(tmp_path, run):
 MAIN_PLAN_MASK_SHA = "26e2b031b56afda1a2559a9787bf17b944a31877f3f4f3d06510f5491cf0eec5"
 
 
-@pytest.mark.recorded_golden
-def test_v0251_43_bead_map_colors_only(run):
-    """L12: 값 0 칸 = rainbow t0 파랑·최대 칸 = t1 빨강, 색 막대 위 = 빨강·아래 = 파랑, 구조 픽셀은 main 과 같음, 결정성."""
-    import hashlib
-
-    from esl.doe.select_render import png_rgb
-    from esl.io import colormaps as cm
+def _draw_plan(run, vmax, W=800, H=450):
     t, kres, des, _shape, _p = run
     m = t.mesh
     he = 10.0 * np.clip(np.sin(np.pi * m["x0"][m["conn"][:, 0], 0] / 75.0), 0, 1)
-    W, H = 800, 450
+    return png.render_plan(m, t.frame, values=he, vmax=vmax, hatch_mask=~des, rects=kres["rects"], supports=t.supports, size=(W, H))
 
-    def draw(vmax):
-        return png.render_plan(m, t.frame, values=he, vmax=vmax, hatch_mask=~des, rects=kres["rects"],
-                               supports=t.supports, size=(W, H))
-    b10 = draw(10.0)                                                       # main 골든과 같은 입력(색 막대 글자 10)
+
+def test_v0251_43_bead_map_structure_equals_recorded(run):
+    """구조 픽셀(바탕·외곽선·빗금·기호·글자) 마스크 = 저장된 main 기록."""
+    import hashlib
+
+    from esl.doe.select_render import png_rgb
+    W, H = 800, 450
+    b10 = _draw_plan(run, 10.0)                                            # main 골든과 같은 입력(색 막대 글자 10)
     lab = np.zeros((H, W), np.uint8)
     for k, c in enumerate([png.BG, png.EDGE_GRAY, png.HATCH_BG, png.HATCH_FG, png.ORANGE, png.GREEN, png.BLACK], 1):
         lab[np.all(png_rgb(b10) == np.asarray(c, np.uint8), axis=2)] = k
     assert hashlib.sha256(lab.tobytes()).hexdigest() == MAIN_PLAN_MASK_SHA
-    b = draw(None)                                                         # vmax 자동 = 최대값 → 최대 칸 t = 1
-    assert b == draw(None) and png.decode_png_size(b) == (W, H)            # 두 번 같은 바이트
+
+
+def test_v0251_43_bead_map_colors_only(run):
+    """L12: 값 0 칸 = rainbow t0 파랑·최대 칸 = t1 빨강, 색 막대 위 = 빨강·아래 = 파랑, 구조 색이 모두 있음, 결정성."""
+    from esl.doe.select_render import png_rgb
+    from esl.io import colormaps as cm
+    W, H = 800, 450
+    b10 = png_rgb(_draw_plan(run, 10.0))
+    for c in (png.BG, png.EDGE_GRAY, png.HATCH_BG, png.HATCH_FG, png.ORANGE, png.GREEN, png.BLACK):
+        assert np.all(b10 == np.asarray(c, np.uint8), axis=2).any(), c
+    b = _draw_plan(run, None)                                                         # vmax 자동 = 최대값 → 최대 칸 t = 1
+    assert b == _draw_plan(run, None) and png.decode_png_size(b) == (W, H)            # 두 번 같은 바이트
     img = png_rgb(b)
     seq = cm.map_for("seq")
     lo, hi = cm.rgb(seq, 0.0), cm.rgb(seq, 1.0)

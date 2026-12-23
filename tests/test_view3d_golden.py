@@ -78,4 +78,11 @@ def test_build_view_bytes_equal_v0240_golden(tmp_path):
         gold = json.load(fh)
     assert cur["build_view"] == gold["build_view"]
     assert cur["pack_values"] == gold["pack_values"]
-    assert set(gold["build_view"]["lod"]) == {"manifest.json", "part.glb", "part_lod.glb", "values.bin"}
+
+
+def test_build_view_file_set(tmp_path):
+    with open(GOLDEN, encoding="utf-8") as fh:
+        gold = json.load(fh)["build_view"]
+    for name in CASES:
+        assert set(_build(str(tmp_path), name)) == set(gold[name]), name
+    assert set(gold["lod"]) == {"manifest.json", "part.glb", "part_lod.glb", "values.bin"}

@@ -23,14 +23,24 @@ import v0252_digest  # noqa: E402
 CFG = os.path.join(os.path.dirname(os.path.dirname(HERE)), "config", "library.example.yaml")
 
 
-@pytest.mark.recorded_golden
-def test_v21_22_23_v0252_golden(tmp_path):
-    """compare.json·버전 비교 보고서(V-21) · report_analysis.write(xc=None)(V-22) · analysis.json(created_at 제외)·
-    mapped_loads.npz 배열·envelope.csv·representatives.csv(V-23) = 062dfd7c 코드로 만든 지문."""
+@pytest.fixture(scope="module")
+def v0252(tmp_path_factory):
     with open(os.path.join(HERE, "golden", "v0252_digest.json"), encoding="utf-8") as fh:
         gold = json.load(fh)
-    now = v0252_digest.digest(str(tmp_path))
+    return gold, v0252_digest.digest(str(tmp_path_factory.mktemp("v0252")))
+
+
+def test_v21_22_23_v0252_outputs_complete(v0252):
+    """산출물·배열 이름 목록 = 062dfd7c 기록."""
+    gold, now = v0252
     assert set(now) == set(gold)
+
+
+@pytest.mark.recorded_golden
+def test_v21_22_23_v0252_golden(v0252):
+    """compare.json·버전 비교 보고서(V-21) · report_analysis.write(xc=None)(V-22) · analysis.json(created_at 제외)·
+    mapped_loads.npz 배열·envelope.csv·representatives.csv(V-23) = 062dfd7c 코드로 만든 지문."""
+    gold, now = v0252
     diff = sorted(k for k in gold if gold[k] != now[k])
     assert not diff, diff
 

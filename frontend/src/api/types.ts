@@ -4,7 +4,7 @@
 // (backend/esl_platform/api/services, core/core_outputs.py, worker/esl_worker/register.py) 기준으로 옮겼다.
 
 import type * as Gen from "./generated";
-import type { Narrow, WithRequired } from "./narrow";
+import type { Known, Narrow, WithRequired } from "./narrow";
 
 // ---------------------------------------------------------------- 오류
 /** 오류 본문 {detail:{code,message,...}}. 413 ARTIFACT_TOO_LARGE 는 rel·path·size·limit 를 더 준다. */
@@ -997,7 +997,7 @@ export interface XcompareSourceBrief {
   status: XcompareStatus;
 }
 
-export type XcompareReason = Gen.XcompareReason;
+export type XcompareReason = Known<Gen.XcompareReason>;
 
 /** 칸 비운 사유(코어 xcompare._skip): text = 사용자 문구(자원 REASON_*), detail = 개발자용 원문(화면은 data 속성만) */
 export interface XcompareSkip {
@@ -1210,6 +1210,7 @@ export interface XcompareWarning {
 
 /** GET /library/analyses/{id}/xcompare = xcompare.json 그대로 */
 export type XcompareOut = Narrow<WithRequired<Gen.XcompareOut, "base_design" | "created_at" | "source">, {
+  reason?: XcompareReason | null;
   /** units_label = 모델 단위계(rad /BEGIN "Mg mm s"), length_unit = 그 길이 단위(변위 단위 — 코어 narrate.length_unit) */
   inputs: { entry_ids: string[]; mesh_sha256: string[]; cfg_sha256: string | null; units_label?: string | null; length_unit?: string | null; /** v0.25.4 §11.2 힘 단위(kN·N…) — 못 정하면 null·키 없음 = 단위 없이 */ force_unit?: string | null; jig?: { cell_mm?: number | null; tie_force?: boolean | null; methods?: string[] } };
   designs: XcompareDesign[];
@@ -1241,7 +1242,9 @@ export interface XcompareSourceAgree {
 
 /** xcompare_sources.json 그대로(esl/xcompare_sources/1) — GET …/xcompare/sources */
 //  .npz: status ≠ ok = null(배열 없음)
-export type XcompareSourceItem = WithRequired<Gen.XcompareSourceItem, "npz">;
+export type XcompareSourceItem = Narrow<WithRequired<Gen.XcompareSourceItem, "npz">, {
+  reason?: XcompareReason | null;
+}>;
 export type XcompareSourcesOut = Narrow<WithRequired<Gen.XcompareSourcesOut, "created_at" | "order">, {
   items: XcompareSourceItem[];
   agree: (XcompareSourceAgree & { a: string; b: string })[];
