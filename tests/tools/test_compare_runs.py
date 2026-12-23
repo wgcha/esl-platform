@@ -216,3 +216,13 @@ def test_cases_point_to_real_tools():
     assert {"doe", "case", "library", "graph", "verify", "mesh", "io", "view3d"} == set(C.AREAS)
     with pytest.raises(ValueError):
         C.select(["nope"], [])
+
+
+def test_string_array_width_is_not_a_difference_but_text_is(two):
+    """글 배열의 폭은 글 길이로 정해짐: 뺀 항목(출력 폴더 경로)의 길이만 다르면 같음, 글이 다르면 다름."""
+    a, b = two
+    np.savez(a / "s.npz", s=np.array([f"{a}/x"]))
+    np.savez(b / "s.npz", s=np.array([f"{b}/x"]))
+    assert _cmp(a, b) == []
+    np.savez(b / "s.npz", s=np.array([f"{b}/xy"]))
+    assert [(d.where, d.kind) for d in _cmp(a, b)] == [("s", "array")]

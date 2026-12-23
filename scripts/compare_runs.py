@@ -314,10 +314,11 @@ class Comparer:
                 if fnmatch.fnmatchcase(k, r.match):
                     x, y = x[:r.keep], y[:r.keep]
                     self.res.dropped[r] += 1
-            if x.dtype != y.dtype or x.shape != y.shape:
+            strs = x.dtype.kind == y.dtype.kind and x.dtype.kind in "US"      # 글 배열의 폭은 글 길이(시각·소요 시간 자릿수)로 정해짐
+            if (x.dtype != y.dtype and not strs) or x.shape != y.shape:
                 self.add(rel, k, "array", f"{x.dtype}{list(x.shape)} → {y.dtype}{list(y.shape)}")
-            elif np.ascontiguousarray(x).tobytes() != np.ascontiguousarray(y).tobytes():
-                if x.dtype.kind in "US" and [self._text(str(v), 0, rel) for v in x.ravel()] == \
+            elif x.dtype != y.dtype or np.ascontiguousarray(x).tobytes() != np.ascontiguousarray(y).tobytes():
+                if strs and [self._text(str(v), 0, rel) for v in x.ravel()] == \
                         [self._text(str(v), 1, rel) for v in y.ravel()]:
                     continue
                 self.add(rel, k, "array", _array_diff(np, x, y))
