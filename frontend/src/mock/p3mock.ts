@@ -143,11 +143,12 @@ export class P3Mock {
   ) {}
 
   /** 시연·시험용: 연결된 PC 하나 추가(PC 도구가 코드를 교환한 것과 같음) */
-  addToken(projectId: string, device: string, state: ClientTokenOut["state"] = "ACTIVE"): ClientTokenOut {
+  addToken(projectId: string, device: string, state: ClientTokenOut["state"] = "ACTIVE", kind: ClientTokenOut["kind"] = "upload"): ClientTokenOut {
     this.seq += 1;
     const t: ClientTokenOut = {
       id: `ct-${this.seq}`,
-      token_prefix: `esl_ct_${String(this.seq).padStart(5, "x")}`,
+      token_prefix: `${kind === "mcp" ? "esl_at_" : "esl_ct_"}${String(this.seq).padStart(5, "x")}`,
+      kind,
       project_id: projectId,
       project_name: this.ctx.projectName(projectId),
       device_name: device,

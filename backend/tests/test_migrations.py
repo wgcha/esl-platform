@@ -1,16 +1,15 @@
 """V-OR-16 migration 0010_opt_runs(계약 esl_opt_run.md §12, OR-D-22) + V-BD-13 0011_bead_doe(esl_bead_doe.md §13,
 BD-D-21) + V-SR-12 0012_scx_relay(esl_scx_relay.md §11, SR-D-17): 빈 DB·0008/0010/0011 DB 업그레이드, 멱등, tables.py 일치,
-기존 행과 새 CHECK, 0011 고정 상수, 0009(MCP 예약 — 0012 뒤) 존재/부재 두 체인."""
+기존 행과 새 CHECK, 0011 고정 상수, 0009 미사용(MCP 예약 해제 — 0018 이 대신), 0018_mcp(esl_mcp.md §3.1)."""
 
 from __future__ import annotations
 
 import importlib.util
-import shutil
 import uuid
 
 import pytest
-from esl_test_support import REPO, with_db
-from sqlalchemy import create_engine, text
+from esl_test_support import REPO
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 OPT_TABLES = {"opt_templates", "opt_keepouts", "opt_runs"}
@@ -22,7 +21,9 @@ SCX_TABLES = {"verify_drops", "scx_submissions"}
 SCX_INDEXES = {"ix_verify_drops_doe", "ix_verify_drops_batch", "ux_verify_drops_active", "ix_jobs_upload", "ux_jobs_upload_active",
                "ix_jobs_verify_drop", "ux_jobs_verify_drop_active"}
 RUN_ALL_INDEXES = {"ux_run_alls_case_running", "ix_run_alls_case_created", "ix_jobs_run_all"}
-HEAD = "0017"
+HEAD = "0018"
+MCP_TABLES = {"mcp_plans", "api_audit"}
+MCP_INDEXES = {"ix_jobs_client_token", "ix_mcp_plans_expires", "ix_api_audit_occurred"}
 
 
 def _cfg(db_url, script_location: str | None = None):
@@ -446,7 +447,7 @@ def test_upgrade_from_0013_db_step_compare(engine, db_url):
     assert col_len() == 4 and _state(engine)[4] == "0013"
     command.upgrade(_cfg(db_url), "head")
     after = _state(engine)
-    assert after[4] == HEAD == "0017" and after[2]["ck_bead_does_scenario"] == full[2]["ck_bead_does_scenario"]
+    assert after[4] == HEAD and after[2]["ck_bead_does_scenario"] == full[2]["ck_bead_does_scenario"]
     assert col_len() == 8 == tables.bead_does.c.scenario.type.length and after[0] == full[0] and after[1] == full[1]
     assert "compare" in tables.DOE_SCENARIOS
     with engine.begin() as c:
@@ -562,10 +563,12 @@ def test_0011_uses_fixed_constants():
 
 
 def test_chain_without_0009():
+    """단일 head, 0009 는 쓰지 않는다(MCP 예약 해제 — esl_mcp.md §3.1)."""
     from alembic.script import ScriptDirectory
 
     sd = ScriptDirectory(str(REPO / "migrations"))
     assert sd.get_current_head() == HEAD
+    assert sd.get_heads() == [HEAD] and sd.get_revision("0018").down_revision == "0017"
     assert sd.get_revision("0017").down_revision == "0016"
     assert sd.get_revision("0016").down_revision == "0015"
     assert sd.get_revision("0015").down_revision == "0014"
@@ -577,55 +580,82 @@ def test_chain_without_0009():
     assert "0009" not in {r.revision for r in sd.walk_revisions()}
 
 
-MCP_0009 = '''"""MCP 예약 migration 대역(시험): revision 0009, down_revision 0017(SR-D-17 — 구현 시점 HEAD 뒤)."""
-from alembic import op
-from sqlalchemy import text
-
-revision = "0009"
-down_revision = "0017"
-branch_labels = None
-depends_on = None
-
-
-def upgrade() -> None:
-    op.get_bind().execute(text("CREATE TABLE IF NOT EXISTS mcp_probe (id int)"))
+def _to_0017(engine):
+    """0018 이전(0017) 스키마로: MCP 테이블·열 제거."""
+    with engine.begin() as c:
+        c.execute(text("DROP TABLE api_audit, mcp_plans"))
+        c.execute(text("ALTER TABLE jobs DROP COLUMN client_token_id"))
+        c.execute(text("ALTER TABLE client_tokens DROP COLUMN kind"))
+        c.execute(text("UPDATE alembic_version SET version_num = '0017'"))
 
 
-def downgrade() -> None:
-    raise RuntimeError("no")
-'''
+TOKEN = ("INSERT INTO client_tokens (id, token_hash, token_prefix, project_id, user_id, username, display_name, role, device_name, "
+         "expires_at{c}) VALUES (:i, :i, 'esl_ct_x', 'p-1', 'u', 'u', 'u', 'power', 'PC', now() + interval '1 day'{v})")
 
 
-def test_chain_with_0009_after_0015(pg_server, tmp_path):
-    """0009(MCP)가 나중에 revision 0009·down_revision 0017(HEAD) 으로 붙어도 0008 DB → 0010 → … → 0014 → 0015 → 0016 → 0017 → 0009 순서로
-    올라간다(단일 head)."""
+def test_upgrade_from_0017_db_mcp(engine, db_url):
+    """esl_mcp.md §5-5(0018): 0017 DB(PC 토큰·작업 행 포함) → 0018 — 기존 행 불변(kind upload·client_token_id NULL), tables.py 와 같은
+    정의, 멱등, CHECK."""
     from alembic import command
-    from alembic.script import ScriptDirectory
+    from alembic.autogenerate import compare_metadata
+    from alembic.migration import MigrationContext
+    from esl_platform.core.db.tables import metadata
 
-    mig = tmp_path / "migrations"
-    shutil.copytree(REPO / "migrations", mig, ignore=shutil.ignore_patterns("__pycache__"))
-    (mig / "versions" / "0009_mcp_probe.py").write_text(MCP_0009, encoding="utf-8")
-    sd = ScriptDirectory(str(mig))
-    assert sd.get_current_head() == "0009" and len(sd.get_heads()) == 1
-    assert [r.revision for r in sd.walk_revisions()][:10] == ["0009", "0017", "0016", "0015", "0014", "0013", "0012", "0011", "0010", "0008"]
-    name = f"esl_chain_{uuid.uuid4().hex[:8]}"
-    with pg_server["admin"].connect() as c:
-        c.execute(text(f'CREATE DATABASE "{name}"'))
-    url = with_db(pg_server["admin_url"], name)
-    try:
-        command.upgrade(_cfg(url, str(mig)), "head")
-        eng = create_engine(url)
-        try:
-            tabs, _, _, _, ver = _state(eng)
-            assert ver == "0009" and OPT_TABLES <= tabs and DOE_TABLES <= tabs and SCX_TABLES <= tabs and "mcp_probe" in tabs
-            _to_0008(eng)
-            with eng.begin() as c:
-                c.execute(text("DROP TABLE mcp_probe"))
-            command.upgrade(_cfg(url, str(mig)), "head")
-            tabs, _, _, _, ver = _state(eng)
-            assert ver == "0009" and OPT_TABLES <= tabs and DOE_TABLES <= tabs and "mcp_probe" in tabs
-        finally:
-            eng.dispose()
-    finally:
-        with pg_server["admin"].connect() as c:
-            c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    full = _state(engine)
+    assert MCP_TABLES <= full[0] and MCP_INDEXES <= full[1]
+    _seed_old_rows(engine)
+    _to_0017(engine)
+    with engine.begin() as c:
+        c.execute(text(TOKEN.format(c="", v="")), {"i": "t1"})
+        old = [dict(c.execute(text(f"SELECT * FROM {t}")).mappings().one()) for t in ("client_tokens", "jobs")]
+    assert not (MCP_TABLES & _state(engine)[0])
+    command.upgrade(_cfg(db_url), "head")
+    after = _state(engine)
+    assert after[4] == HEAD and after[0] == full[0] and after[1] == full[1] and after[3] == full[3]
+    for n in ("ck_client_tokens_kind", "ck_mcp_plans_used"):
+        assert after[2][n] == full[2][n], n
+    with engine.connect() as c:
+        new = [dict(c.execute(text(f"SELECT * FROM {t}")).mappings().one()) for t in ("client_tokens", "jobs")]
+        flat = repr(compare_metadata(MigrationContext.configure(c), metadata))
+    assert new == [{**old[0], "kind": "upload"}, {**old[1], "client_token_id": None}]
+    for name in (*MCP_TABLES, *MCP_INDEXES, "client_token_id", "'kind'"):
+        assert name not in flat, (name, flat)
+    with engine.begin() as c:
+        c.execute(text("UPDATE alembic_version SET version_num = '0017'"))
+    command.upgrade(_cfg(db_url), "head")
+    command.upgrade(_cfg(db_url), "head")
+    assert _state(engine)[1:] == after[1:]
+    with pytest.raises(DBAPIError):
+        with engine.begin() as c:
+            c.execute(text(TOKEN.format(c=", kind", v=", 'other'")), {"i": "t2"})
+
+
+def test_downgrade_0018_only_without_mcp_data(engine, db_url):
+    """0017 관례: MCP 자료가 있으면 중단(그대로 보존), 없으면 0017 로 되돌리고 다시 올릴 수 있다."""
+    from alembic import command
+
+    full = _state(engine)
+    _seed_old_rows(engine)
+    with engine.begin() as c:
+        c.execute(text(TOKEN.format(c="", v="")), {"i": "keep"})
+    for put, undo in ((TOKEN.format(c=", kind", v=", 'mcp'"), "DELETE FROM client_tokens WHERE id = :i"),
+                      ("UPDATE jobs SET client_token_id = :i", "UPDATE jobs SET client_token_id = NULL"),
+                      ("INSERT INTO mcp_plans (id, confirm_hash, client_token_id, project_id, kind, params_sha256, expires_at) "
+                       "VALUES (:i, 'h', 't', 'p-1', 'validate', 's', now())", "DELETE FROM mcp_plans"),
+                      ("INSERT INTO api_audit (id, user_id, username, tool, result_code) VALUES (:i, 'u', 'u', 'run_job', 'OK')",
+                       "DELETE FROM api_audit")):
+        with engine.begin() as c:
+            c.execute(text(put), {"i": "m1"})
+        with pytest.raises(RuntimeError, match="downgrade 중단"):
+            command.downgrade(_cfg(db_url), "0017")
+        assert _state(engine) == full
+        with engine.begin() as c:
+            c.execute(text(undo), {"i": "m1"} if ":i" in undo else {})
+    command.downgrade(_cfg(db_url), "0017")
+    st = _state(engine)
+    assert st[4] == "0017" and not (MCP_TABLES & st[0]) and ("client_tokens", "kind") not in st[3]
+    command.upgrade(_cfg(db_url), "head")
+    after = _state(engine)
+    assert after[:2] == full[:2] and after[3:] == full[3:]
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM client_tokens WHERE id = 'keep' AND kind = 'upload'")).scalar_one() == 1

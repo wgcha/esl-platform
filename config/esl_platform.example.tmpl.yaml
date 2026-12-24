@@ -608,6 +608,14 @@ verify_drop:                          # 기능 B — Radioss 검증 낙하(v0.12
   out_error_patterns: @
   max_result_bytes: @
   compare: @
+mcp:                                  # MCP 연결(계약 esl_mcp.md): Claude·Gemini CLI 에서 조회·작업 실행. 제한은 연결한 PC(토큰)별
+  enabled: @                          # false → POST /mcp/stream 404 MCP_DISABLED
+  requests_per_min: @                 # 분당 요청 수
+  plans_per_min: @                    # 분당 실행 계획(plan_job) 수
+  case_creates_per_min: @             # 분당 Case 생성 수
+  max_active_jobs: @                  # 동시에 진행할 수 있는 작업 수
+  confirm_ttl_s: @                    # 실행 확인 토큰 유효 시간(초)
+  audit_retention_days: @             # 사용 기록 보존 일수
 item_delete:                          # v0.19.0 목록 항목 삭제(계약 esl_item_delete.md §11) — 섹션을 빼면 이 기본값
   enabled: @                          # false → 삭제·삭제 확인 503 ITEM_DELETE_DISABLED(화면 버튼 숨김)
   purge_interval_s: @                 # 워커 리퍼(휴지통 _trash 영구 삭제) 주기

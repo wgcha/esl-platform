@@ -22,7 +22,7 @@ from test_val_src_api import FULL_ROW, rows_full_bf_fint_unavail, seed_sources, 
 
 R = H("tok-power")
 W = H("tok-power", True)
-HEAD = "0017"
+HEAD = "0018"
 
 
 @pytest.fixture()

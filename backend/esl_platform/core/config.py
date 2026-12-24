@@ -1927,6 +1927,18 @@ class ItemDeleteCfg(_M):
     summary_job_ids_max: int = Field(default=50, ge=0, le=100000)   # deletions.summary.job_ids 최대 개수
 
 
+class McpCfg(_M):
+    """MCP 연결(계약 esl_mcp.md): POST /mcp/stream — MCP 토큰(esl_at_)의 프로젝트에서 조회·작업 실행. 제한은 토큰별."""
+
+    enabled: bool = True        # false → 404 MCP_DISABLED
+    requests_per_min: int = Field(default=60, ge=1, le=100000)
+    plans_per_min: int = Field(default=10, ge=1, le=100000)
+    case_creates_per_min: int = Field(default=5, ge=1, le=100000)
+    max_active_jobs: int = Field(default=3, ge=1, le=1000)          # 끝나지 않은 작업 수
+    confirm_ttl_s: int = Field(default=600, ge=30, le=3600)         # 확인 토큰(plan_job → run_job) 유효 시간
+    audit_retention_days: int = Field(default=180, ge=1, le=3650)   # 사용 기록(api_audit) 보존
+
+
 class Settings(_M):
     schema_version: Literal[1]
     profile: Literal["dev", "prod"]
@@ -1946,6 +1958,7 @@ class Settings(_M):
     altair: AltairCfg = AltairCfg()
     commands: CommandsCfg = CommandsCfg()
     client_token: ClientTokenCfg = ClientTokenCfg()
+    mcp: McpCfg = McpCfg()                                  # v0.27.0 MCP 연결
     opt_run: OptRunCfg | None = None    # v0.7.0 비드 최적화. 없으면 enabled false
     bead_doe: BeadDoeCfg | None = None  # v0.9.0 비드 형상 DOE. 없으면 enabled false
     library_export: LibraryExportCfg = LibraryExportCfg()   # v0.10.0 라이브러리 다중 내보내기

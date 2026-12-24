@@ -108,7 +108,7 @@ def require_job_view(principal: Principal, job: dict[str, Any]) -> None:
 
 
 def job_out(conn: Connection, job: dict[str, Any], *, with_steps: bool = False) -> dict[str, Any]:
-    d = {k: v for k, v in job.items() if k not in LEASE_COLUMNS and k not in ("queue_seq", "holds_slot",
+    d = {k: v for k, v in job.items() if k not in LEASE_COLUMNS and k not in ("queue_seq", "holds_slot", "client_token_id",
                                                                                  "env_snapshot")}
     d["cancel_requested"] = job.get("cancel_requested_at") is not None
     d.pop("cancel_requested_at", None)

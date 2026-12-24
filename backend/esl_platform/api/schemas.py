@@ -1526,6 +1526,7 @@ class ClientCodeOut(_Out):
 class ClientExchange(_Req):
     code: str = Field(min_length=1, max_length=32)
     device_name: str = Field(min_length=1, max_length=100)
+    purpose: Literal["upload", "mcp"] = Field(default="upload", description="받을 토큰 종류: upload(업로드) | mcp(AI CLI 연결)")
 
 
 class ClientUser(_Out):
@@ -1549,6 +1550,7 @@ class ClientExchangeOut(_Out):
 
 class ClientTokenOut(_Out):
     id: str
+    kind: Literal["upload", "mcp"]
     token_prefix: str
     project_id: str
     project_name: str | None = None

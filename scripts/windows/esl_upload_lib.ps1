@@ -174,7 +174,7 @@ function New-EslContext([string]$ServerUrl, $Client, [int]$Parallel = 4) {
     if (-not $Client) { $Client = New-EslHttpClient $ServerUrl $EslHttpTimeoutSec $Parallel }
     return [pscustomobject]@{
         ServerUrl = $ServerUrl; ApiBase = ($ServerUrl + '/api'); Client = $Client
-        Token = ''; ProjectId = ''; User = ''; TokenPath = (Join-Path (Get-EslHome) 'client_token.bin')
+        Token = ''; ProjectId = ''; ProjectName = ''; User = ''; TokenPath = (Join-Path (Get-EslHome) 'client_token.bin')
         StatePath = (Join-Path (Get-EslHome) 'uploads.json')
         Retries = $EslRetries; RetryBaseMs = $EslRetryBaseMs
         Parallel = $Parallel; ToolVersion = ''
@@ -311,17 +311,28 @@ function Get-EslProjectId($Project) {
     return ''
 }
 
+# AI 도구(MCP) 연결은 올리기용 client_token.bin 과 다른 파일에 둔다(계약 esl_mcp.md M-5)
+function Set-EslMcpTokenPath($Ctx) { $Ctx.TokenPath = Join-Path (Get-EslHome) 'mcp_token.bin' }
+
 # 연결 코드 -> POST /client-tokens/exchange -> 토큰을 DPAPI 로 암호화해 저장
-function Connect-EslClient($Ctx, [switch]$Force) {
+#   -Purpose 'mcp' 면 MCP 전용 토큰(esl_at_). 생략 = 올리기용(요청 본문 그대로)
+function Connect-EslClient($Ctx, [switch]$Force, [string]$Purpose = '') {
+    $isMcp = ($Purpose -eq 'mcp')
+    $oldServer = '서버가 이 연결 방식을 지원하지 않습니다. 서버를 v0.27.0 이상으로 업데이트한 뒤 ESL_mcp.bat 을 다시 실행하세요.'
     if (-not $Force) {
         $info = Read-EslToken $Ctx
         if ($info) {
             $Ctx.Token = [string]$info.token; $Ctx.ProjectId = [string]$info.project_id; $Ctx.User = [string]$info.user
+            $Ctx.ProjectName = [string]$info.project_name      # MCP 파일에만 있음(없으면 '')
             return $Ctx
         }
     }
     Say ''
-    Say '  이 PC 를 ESL 에 연결합니다(처음 한 번, 만료·폐기 시 다시).' 'Cyan'
+    if ($isMcp) {
+        Say '  Claude Code·Gemini CLI 용 연결을 만듭니다(처음 한 번, 만료·폐기 시 다시).' 'Cyan'
+        Say '  올리기 도구의 연결과 별개라, 이미 연결한 PC 도 새 코드를 한 번 입력합니다.'
+    }
+    else { Say '  이 PC 를 ESL 에 연결합니다(처음 한 번, 만료·폐기 시 다시).' 'Cyan' }
     Say "  ESL 화면 새 Case -> 'PC에서 추출해 올리기' -> 'PC 연결 코드 만들기' 의 6자리 코드를 입력하세요."
     Say "  서버: $($Ctx.ServerUrl)" 'DarkGray'
     $device = $env:COMPUTERNAME
@@ -331,8 +342,16 @@ function Connect-EslClient($Ctx, [switch]$Force) {
         if ($null -eq $code) { $code = '' }
         $code = $code.Trim()
         if (-not $code) { throw '연결 코드를 입력하지 않았습니다.' }
-        $r = Invoke-EslHttp $Ctx 'POST' '/client-tokens/exchange' @{ code = $code; device_name = $device } -NoAuth
+        $body = @{ code = $code; device_name = $device }
+        if ($Purpose) { $body['purpose'] = $Purpose }
+        try { $r = Invoke-EslHttp $Ctx 'POST' '/client-tokens/exchange' $body -NoAuth }
+        catch {
+            if (-not $isMcp) { throw }
+            throw 'ESL 서버에 연결하지 못했습니다. 네트워크와 서버 주소를 확인하고 서버가 켜져 있는지 확인한 뒤 ESL_mcp.bat 을 다시 실행하세요.'
+        }
+        if ($isMcp -and $r.Status -eq 422 -and $r.Text -match 'purpose') { throw $oldServer }
         if ($r.Status -eq 200 -or $r.Status -eq 201) {
+            if ($isMcp -and -not ([string]$r.Json.token).StartsWith('esl_at_', [StringComparison]::Ordinal)) { throw $oldServer }
             $pid2 = Get-EslProjectId $r.Json.project
             if (-not $r.Json.token -or -not $pid2) { throw '서버 응답에 token·project 가 없습니다: ' + $r.Text }
             $user = $r.Json.user
@@ -341,13 +360,25 @@ function Connect-EslClient($Ctx, [switch]$Force) {
             }
             $save = [ordered]@{ server_url = $Ctx.ServerUrl; token = [string]$r.Json.token; project_id = $pid2
                 user = [string]$user; expires_at = [string]$r.Json.expires_at; device = $device; saved_at = (Get-Date).ToString('o') }
+            $label = $pid2
+            if ($isMcp) {
+                $name = ''
+                if ($r.Json.project -and ($r.Json.project.PSObject.Properties.Name -contains 'name')) { $name = [string]$r.Json.project.name }
+                $save['project_name'] = $name
+                $Ctx.ProjectName = $name
+                if ($name) { $label = $name }
+            }
             $plain = $save | ConvertTo-Json -Compress
             Write-EslTextFile $Ctx.TokenPath (Protect-EslSecret $plain)
             $Ctx.Token = $save.token; $Ctx.ProjectId = $pid2; $Ctx.User = $save.user
-            Say ("  연결됨: 프로젝트 {0}, 사용자 {1}, 만료 {2}" -f $pid2, $save.user, $save.expires_at) 'Green'
+            Say ("  연결됨: 프로젝트 {0}, 사용자 {1}, 만료 {2}" -f $label, $save.user, $save.expires_at) 'Green'
             return $Ctx
         }
-        Say ('  ' + (Format-EslError $r '연결')) 'Red'
+        if (-not $isMcp) { Say ('  ' + (Format-EslError $r '연결')) 'Red' }
+        elseif ($r.Status -ge 400 -and $r.Status -lt 500 -and $r.Status -ne 404 -and $r.Status -ne 429) {
+            Say '  연결 코드를 확인할 수 없습니다. ESL 화면에서 새 코드를 만들어 입력하세요.' 'Red'
+        }
+        elseif ($r.Status -ne 429) { throw 'ESL 서버에 연결하지 못했습니다. 서버 주소를 확인한 뒤 ESL_mcp.bat 을 다시 실행하고, 계속되면 서버 관리자에게 알려 주세요.' }
         if ($r.Status -eq 429) { throw '연결 코드를 여러 번 잘못 입력해 잠시 잠겼습니다. 잠시 뒤 ESL 화면에서 새 코드를 만들어 다시 실행하세요.' }
     }
     throw '연결하지 못했습니다. ESL 화면에서 새 코드를 만들어 다시 실행하세요.'

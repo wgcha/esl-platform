@@ -22,7 +22,9 @@ LAUNCH_PS1 = os.path.join(WIN, "esl_launch.ps1")
 UPLOAD_PS1 = os.path.join(WIN, "esl_upload_lib.ps1")
 SLIM_PS1 = os.path.join(WIN, "esl_slim_lib.ps1")
 EXAMPLE = os.path.join(ROOT, "config", "esl_deploy.example.json")
-PS1_FILES = [UPDATE_PS1, RUN_PS1, LIB_PS1, LAUNCH_PS1, UPLOAD_PS1, SLIM_PS1]
+MCP_SETUP_PS1 = os.path.join(WIN, "esl_mcp_setup.ps1")
+MCP_BRIDGE_PS1 = os.path.join(WIN, "esl_mcp_bridge.ps1")
+PS1_FILES = [UPDATE_PS1, RUN_PS1, LIB_PS1, LAUNCH_PS1, UPLOAD_PS1, SLIM_PS1, MCP_SETUP_PS1, MCP_BRIDGE_PS1]
 
 
 def _read(p: str) -> str:
@@ -430,6 +432,8 @@ def _publish_harness(tmp_path):
     (sd / "esl_launch.ps1").write_bytes(open(LAUNCH_PS1, "rb").read())
     (sd / "esl_upload_lib.ps1").write_bytes(open(UPLOAD_PS1, "rb").read())
     (sd / "esl_slim_lib.ps1").write_bytes(open(SLIM_PS1, "rb").read())
+    for p in (MCP_SETUP_PS1, MCP_BRIDGE_PS1):
+        (sd / os.path.basename(p)).write_bytes(open(p, "rb").read())
     (sd / "esl_run.ps1").write_text(       # 실행기 대역: 자기 폴더·인자를 출력하고 7 로 종료
         "param([string]$Mode,[Parameter(ValueFromRemainingArguments=$true)][string[]]$Items=@())\n"
         "Write-Output \"RUN $PSScriptRoot $Mode $($Items -join '|')\"\nexit 7\n")
@@ -467,10 +471,10 @@ def test_publish_migrates_legacy_layout_with_pwsh(tmp_path):
     assert r.returncode == 0 and "RESULT 1111111" in r.stdout + r.stderr, (r.stdout, r.stderr)
     assert (dep / "current_version.txt").read_text().strip() == "1111111"
     v = dep / "versions" / "1111111"
-    assert sorted(os.listdir(v)) == ["README.md", "VERSION.txt", "esl_h3d_extract.tcl", "esl_h3d_probe.tcl", "esl_run.ps1",
-                                     "esl_slim_lib.ps1", "esl_upload_lib.ps1"]
+    assert sorted(os.listdir(v)) == ["README.md", "VERSION.txt", "esl_h3d_extract.tcl", "esl_h3d_probe.tcl", "esl_mcp_bridge.ps1",
+                                     "esl_mcp_setup.ps1", "esl_run.ps1", "esl_slim_lib.ps1", "esl_upload_lib.ps1"]
     assert "tool_version=0.6.0" in (v / "VERSION.txt").read_text()       # 업로드 메타 tool_version 의 출처(저장소 VERSION)
-    assert sorted(os.listdir(cur)) == ["ESL_extract.bat", "ESL_probe.bat", "ESL_upload.bat", "big.h3d", "esl_launch.ps1", "sub"]
+    assert sorted(os.listdir(cur)) == ["ESL_extract.bat", "ESL_mcp.bat", "ESL_probe.bat", "ESL_upload.bat", "big.h3d", "esl_launch.ps1", "sub"]
     up_bat = (cur / "ESL_upload.bat").read_bytes()
     up_bat.decode("ascii")
     assert b"-Mode upload %*" in up_bat and up_bat.count(b"\n") == up_bat.count(b"\r\n")
@@ -576,13 +580,13 @@ def test_runner_upload_modes():
     # 추출(hw) 다음에 올리기
     loop = run[run.index("foreach ($h3d in $h3ds)"):]
     assert loop.index("Start-Process -FilePath $hwExe") < loop.index("Publish-Results $ctx $outDir")
-    assert "[ValidateSet('probe', 'extract', 'upload')]" in _read(LAUNCH_PS1)
+    assert "[ValidateSet('probe', 'extract', 'upload', 'mcp', 'mcp-bridge')]" in _read(LAUNCH_PS1)
     lib = _read(LIB_PS1)
-    assert "$LauncherNames = @('ESL_probe.bat', 'ESL_extract.bat', 'ESL_upload.bat', 'esl_launch.ps1')" in lib
+    assert "$LauncherNames = @('ESL_probe.bat', 'ESL_extract.bat', 'ESL_upload.bat', 'ESL_mcp.bat', 'esl_launch.ps1')" in lib
     pub = _function_body(_read(UPDATE_PS1), "Publish-Deployment")
     assert "[Text.Encoding]::ASCII.GetBytes((Get-LauncherBat 'upload'))" in pub
-    assert "$runner, $uploadLib, $slimLib))" in pub
-    assert "'esl_slim_lib.ps1')) {" in _function_body(_read(UPDATE_PS1), "Test-Environment")
+    assert "$runner, $uploadLib, $slimLib, $mcpSetup, $mcpBridge))" in pub
+    assert "'esl_slim_lib.ps1', 'esl_mcp_setup.ps1', 'esl_mcp_bridge.ps1')) {" in _function_body(_read(UPDATE_PS1), "Test-Environment")
     assert ". (Join-Path $PSScriptRoot 'esl_slim_lib.ps1')" in run
 
 

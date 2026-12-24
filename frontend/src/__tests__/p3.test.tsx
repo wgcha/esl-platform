@@ -355,6 +355,23 @@ describe("PC에서 추출해 올리기(§9.1)", () => {
     expect(server.p3.tokens.find((x) => x.id === t.id)!.state).toBe("REVOKED");
   });
 
+  it("연결된 PC 목록: MCP 토큰만 'MCP' 배지, 업로드 토큰은 그대로", async () => {
+    const server = new MockServer({ user: "power" });
+    server.p3.addToken("p-body", "UP-PC");
+    server.p3.addToken("p-body", "AI-PC", "ACTIVE", "mcp");
+    globalThis.fetch = createMockFetch(server);
+    render(
+      <MemoryRouter initialEntries={[`${NEW}?tab=pc`]}>
+        <App />
+      </MemoryRouter>,
+    );
+    const table = await screen.findByRole("table", { name: "연결된 PC" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(rows[0]).getByText("MCP")).toBeTruthy();
+    expect(within(rows[1]).queryByText("MCP")).toBeNull();
+    expect(screen.getByTestId("pc-panel").textContent).toContain("ESL_mcp.bat");
+  });
+
   it("조회 사용자: 코드 만들기 비활성(권한 사유)", async () => {
     renderApp(`${NEW}?tab=pc`, "general");
     const b = (await screen.findByRole("button", { name: PC_CODE_BUTTON })) as HTMLButtonElement;

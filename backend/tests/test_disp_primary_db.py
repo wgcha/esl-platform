@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 R = H("tok-power")
-HEAD = "0017"      # migration head(0017 ④ 검증 단계화·MAC)
+HEAD = "0018"      # migration head(0018 MCP 연결)
 
 NEW_COLS = ("scheme", "disp_max_rel", "disp_noise_rel", "undetermined_reason", "disp", "strain_ref")
 NEW_CKS = ("ck_validations_scheme", "ck_validations_undetermined")

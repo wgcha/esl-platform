@@ -14,7 +14,7 @@ import yaml
 from conftest import ROOT
 from esl_platform import check
 
-ALEMBIC_HEAD = "0017"
+ALEMBIC_HEAD = "0018"
 
 
 def _cfg(tmp_path: Path, **storage) -> Path:

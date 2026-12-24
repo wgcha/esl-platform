@@ -2,13 +2,15 @@
 
 - 코드: 6자리 숫자, `client_token.code_ttl_min`(기본 15분) 유효, 1회용, 발급한 사용자·현재 프로젝트·역할(power 이상)에 묶임.
   DB 에는 sha256 만 저장.
-- 교환: 코드 → 토큰 `esl_ct_<random>`(원문은 교환 응답에 한 번만, DB 는 sha256), 기본 30일(`client_token.ttl_days`).
+- 교환: 코드 → 토큰 `esl_ct_<random>`(업로드) 또는 `esl_at_<random>`(purpose "mcp" — 계약 esl_mcp.md M-2). 원문은 교환 응답에
+  한 번만, DB 는 sha256, 기본 30일(`client_token.ttl_days`). MCP 토큰의 발급·폐기는 사용 기록(api_audit)에 남긴다.
   실패(없음·만료·사용됨·형식 오류) 잠금(계약 §10): 출발지를 구분할 수 있으면(peer 가 루프백이 아님, 또는 peer 가
   `client_token.trusted_proxies` 이고 그 프록시가 붙인 X-Forwarded-For 가 있음) 출발지별 `lock_per_source`(기본 5)회,
   구분할 수 없으면(신뢰하지 않는 루프백 프록시 뒤 등) 서버 전체 키 하나로 `lock_global`(기본 30)회 — 넘으면
   `lock_minutes`(기본 15분) 동안 그 키의 교환을 거부(429 `CLIENT_CODE_LOCKED`). 전체 키는 구분 불가 요청만 센다.
 - 토큰 인증: 해시 조회 → 만료·폐기면 401 `CLIENT_TOKEN_INVALID`(PC 도구는 코드를 다시 묻는다). 주체 = 토큰 사용자,
-  역할 = 발급 시점 역할(그 프로젝트만). 범위 = 그 프로젝트의 `/uploads*` 와 `GET /version`(그 밖 403 `CLIENT_TOKEN_SCOPE`).
+  역할 = 발급 시점 역할(그 프로젝트만). 범위(client_tokens.kind): upload = 그 프로젝트의 `/uploads*` 와 `GET /version`,
+  mcp = `POST /mcp/stream` 만 — 그 밖 403 `CLIENT_TOKEN_SCOPE`.
 - 목록·폐기: 내 토큰(전역 관리자는 폐기만 남의 것도). 폐기는 삭제 없이 revoked_at.
 """
 
@@ -29,10 +31,12 @@ from ...core.auth import Principal
 from ...core.db.tables import client_code_failures, client_codes, client_tokens
 from ...core.errors import DomainError, not_found
 from ..context import AppContext
-from ..deps import CLIENT_TOKEN_PREFIX
+from ..deps import CLIENT_TOKEN_PREFIX, MCP_TOKEN_PREFIX
+from . import mcp_audit
 from .common import require_execute
 
 CODE_DIGITS = 6
+TOKEN_PREFIXES = {"upload": CLIENT_TOKEN_PREFIX, "mcp": MCP_TOKEN_PREFIX}      # client_tokens.kind → 접두
 _CODE_RE = re.compile(r"^\d{6}$")
 
 
@@ -158,7 +162,8 @@ def _locked_error(source: str, cfg) -> DomainError:
                        "동안 잠겼습니다. 잠시 뒤 ESL 화면에서 새 코드를 만들어 다시 시도하세요", status=429)
 
 
-def exchange(ctx: AppContext, source: str | None, code: str, device_name: str) -> dict[str, Any]:
+def exchange(ctx: AppContext, source: str | None, code: str, device_name: str,
+             purpose: str = "upload") -> dict[str, Any]:
     cfg = ctx.settings.client_token
     source = source or GLOBAL_SOURCE
     norm = re.sub(r"[\s\-]", "", code or "")
@@ -181,10 +186,10 @@ def exchange(ctx: AppContext, source: str | None, code: str, device_name: str) -
                 err = DomainError("CLIENT_CODE_INVALID", "연결 코드가 맞지 않거나 만료되었습니다(이미 쓴 코드는 다시 쓸 수 "
                                   f"없음). 남은 시도 {left}회", status=401, remaining=left)
         else:
-            raw = CLIENT_TOKEN_PREFIX + secrets.token_urlsafe(32)
+            raw = TOKEN_PREFIXES[purpose] + secrets.token_urlsafe(32)
             tid = str(uuid.uuid4())
             conn.execute(insert(client_tokens).values(
-                id=tid, token_hash=secret_hash(raw), token_prefix=raw[:12], project_id=row["project_id"],
+                id=tid, kind=purpose, token_hash=secret_hash(raw), token_prefix=raw[:12], project_id=row["project_id"],
                 project_name=row["project_name"], user_id=row["user_id"], username=row["username"],
                 display_name=row["display_name"], role=row["role"], device_name=device_name.strip()[:100] or "PC",
                 expires_at=func.now() + literal(timedelta(days=float(cfg.ttl_days)))))
@@ -196,6 +201,9 @@ def exchange(ctx: AppContext, source: str | None, code: str, device_name: str) -
             exp = conn.execute(select(client_tokens.c.expires_at).where(client_tokens.c.id == tid)).scalar_one()
     if err is not None:
         raise err   # 실패 기록은 위 트랜잭션에서 이미 커밋
+    if purpose == "mcp":
+        mcp_audit.record(ctx, user_id=row["user_id"], username=row["username"], client_token_id=tid,
+                         project_id=row["project_id"], tool="token_issue")
     return {"token": raw, "token_id": tid,
             "user": {"user_id": row["user_id"], "username": row["username"], "display_name": row["display_name"]},
             "project": {"id": row["project_id"], "name": row["project_name"]}, "expires_at": exp}
@@ -218,12 +226,16 @@ def authenticate(ctx: AppContext, raw: str) -> Principal:
             raise _invalid()
         conn.execute(update(client_tokens).where(client_tokens.c.id == row["id"]).values(last_used_at=func.now()))
     return Principal(row["user_id"], row["username"], row["display_name"], False, {row["project_id"]: row["role"]},
-                     client_token_id=row["id"], token_project_id=row["project_id"])
+                     client_token_id=row["id"], token_project_id=row["project_id"], token_kind=row["kind"])
 
 
-def check_scope(ctx: AppContext, method: str, path: str) -> None:
+def check_scope(ctx: AppContext, kind: str | None, method: str, path: str) -> None:
     prefix = ctx.settings.api_prefix
     rel = path[len(prefix):] if path.startswith(prefix) else None
+    if kind == "mcp":
+        if rel != "/mcp/stream" or method != "POST":
+            raise DomainError("CLIENT_TOKEN_SCOPE", "MCP 연결 토큰으로는 MCP(/mcp/stream)만 쓸 수 있습니다", status=403)
+        return
     ok = rel is not None and ((rel == "/version" and method in ("GET", "HEAD"))
                               or rel == "/uploads" or rel.startswith("/uploads/"))
     if not ok:
@@ -234,7 +246,7 @@ def check_scope(ctx: AppContext, method: str, path: str) -> None:
 # ---------------------------------------------------------------- 목록·폐기
 def _out(r: dict[str, Any]) -> dict[str, Any]:
     state = "REVOKED" if r["revoked_at"] else ("EXPIRED" if r["expired"] else "ACTIVE")
-    keys = ("id", "token_prefix", "project_id", "project_name", "device_name", "user_id", "username", "created_at",
+    keys = ("id", "kind", "token_prefix", "project_id", "project_name", "device_name", "user_id", "username", "created_at",
             "expires_at", "last_used_at", "revoked_at")
     return {**{k: r[k] for k in keys}, "state": state}
 
@@ -258,8 +270,12 @@ def revoke(ctx: AppContext, principal: Principal, token_id: str) -> dict[str, An
                          ).mappings().first()
         if r is None or (r["user_id"] != principal.user_id and not principal.is_global_admin):
             raise not_found("CLIENT_TOKEN_NOT_FOUND", "연결된 PC 토큰을 찾을 수 없습니다")
-        if r["revoked_at"] is None:
+        newly = r["revoked_at"] is None
+        if newly:
             conn.execute(update(client_tokens).where(client_tokens.c.id == token_id)
                          .values(revoked_at=func.now(), revoked_by=principal.user_id))
         r = conn.execute(select(*_cols()).where(client_tokens.c.id == token_id)).mappings().first()
+    if newly and r["kind"] == "mcp":
+        mcp_audit.record(ctx, user_id=principal.user_id, username=principal.username, client_token_id=token_id,
+                         project_id=r["project_id"], tool="token_revoke")
     return _out(dict(r))

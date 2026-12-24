@@ -45,7 +45,7 @@ def core_settings_for(ctx: AppContext, case: dict[str, Any], *, metric: str | No
     return job_params.core_settings_for(ctx.config.core, case, metric=metric, material_override=material_override)
 
 
-def _params(model, raw: dict[str, Any]):
+def parse_params(model, raw: dict[str, Any]):
     try:
         return model.model_validate(raw)
     except ValidationError as exc:
@@ -60,7 +60,7 @@ def _prepare(ctx: AppContext, conn, case: dict[str, Any], job_type: str, raw: di
         h3d_case = case.get("input_kind") == "H3D"
         if raw and not h3d_case:
             raise unprocessable("INVALID_PARAMS", "CASE_EXTRACT params 는 {} 입니다(h3d 입력 Case 만 hot_k·top_n)")
-        opts = _params(CaseExtractParams, raw)
+        opts = parse_params(CaseExtractParams, raw)
         s = ctx.settings
         rad = check_input_path(s, case["rad_path"], "RAD")
         if h3d_case:
@@ -93,7 +93,7 @@ def _prepare(ctx: AppContext, conn, case: dict[str, Any], job_type: str, raw: di
 
     missing: list[str] = []
     if job_type == "CASE_REPORT":
-        p = _params(CaseReportParams, raw)
+        p = parse_params(CaseReportParams, raw)
         if not case.get("extract_summary") or extract_stale(case):
             raise conflict("PREREQUISITE_MISSING", "추출(①)이 먼저 필요합니다", missing=["extract"])
         out = {"settings": core_settings_for(ctx, case, metric=(case.get("tstar") or {}).get("metric")),
@@ -105,27 +105,33 @@ def _prepare(ctx: AppContext, conn, case: dict[str, Any], job_type: str, raw: di
             out.update(validation_id=val["id"], esl_run_id=val["esl_run_id"])
         return out
     if job_type == "ESL_SOLVE":
-        p = _params(EslSolveParams, raw)
+        p = parse_params(EslSolveParams, raw)
         return job_params.esl_solve_params(conn, ctx.config.core, cdir, case, frame_index=p.frame_index,
                                            support_set_id=p.support_set_id, material_override=p.material_override,
                                            fill_settings=ctx.settings)
 
     model = RunRefParams if job_type == "VALIDATE" else ExportParams
-    p = _params(model, raw)
+    p = parse_params(model, raw)
     return job_params.run_ref_params(conn, ctx.config.core, case, job_type, p.esl_run_id,
                                      list(p.targets) if job_type == "EXPORT" else None)
+
+
+def check_create(ctx: AppContext, conn, principal: Principal, case_id: str, job_type: str, raw: dict[str, Any], *,
+                 for_update: bool = False) -> tuple[dict[str, Any], dict[str, Any]]:
+    """작업 생성 전 확인(create_job·MCP plan_job 공용, 쓰기 없음) → (case, jobs.params)."""
+    case = load_case(conn, case_id, for_update=for_update)
+    require_execute(principal, case["project_id"])
+    require_config_ok(ctx)
+    require_active_case(case)
+    if job_type in RUN_ALL_JOB_TYPES:
+        require_no_run_all(conn, case_id)                # v0.13.0 RA-D-7(CASE_REPORT·EXPORT 는 허용)
+    return case, _prepare(ctx, conn, case, job_type, raw)
 
 
 @masks_paths
 def create_job(ctx: AppContext, principal: Principal, case_id: str, body) -> dict[str, Any]:
     with ctx.engine.begin() as conn:
-        case = load_case(conn, case_id, for_update=True)
-        require_execute(principal, case["project_id"])
-        require_config_ok(ctx)
-        require_active_case(case)
-        if body.job_type in RUN_ALL_JOB_TYPES:
-            require_no_run_all(conn, case_id)            # v0.13.0 RA-D-7(CASE_REPORT·EXPORT 는 허용)
-        params = _prepare(ctx, conn, case, body.job_type, dict(body.params or {}))
+        case, params = check_create(ctx, conn, principal, case_id, body.job_type, dict(body.params or {}), for_update=True)
         try:
             with conn.begin_nested():
                 job = jobs_repo.insert_job(conn, case_id=case_id, project_id=case["project_id"],
