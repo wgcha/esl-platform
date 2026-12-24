@@ -372,3 +372,15 @@ def test_cli_exit_codes(repo, capsys, tmp_path_factory, monkeypatch):
     out = capsys.readouterr().out
     assert "표에 없는 코드 파일: other.py" in out and "실패 [" not in out
     assert _run(repo, "--base", "no-such") == 2
+
+
+def test_doe_stage_files_select_server_tests_of_entry():
+    """stage_* 는 진입점 stages.py 로만 불리므로, 진입점이 바뀔 때 고르는 서버 시험을 모두 고른다."""
+    t = _tests()
+    server = lambda f: {x for x in t.auto(f, {}) if x.startswith(("backend/", "worker/"))}      # noqa: E731
+    entry = server(ta.DOE_ENTRY)
+    assert "worker/tests/test_doe_select_jobs.py" in entry
+    stages = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "esl/doe").glob("stage_*.py"))
+    assert len(stages) > 20
+    for f in stages:
+        assert entry - {f} <= server(f), f

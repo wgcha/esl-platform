@@ -4,7 +4,7 @@
 바뀐 파일(기준 브랜치와 갈라진 뒤의 커밋 + 미커밋 + 새 파일) → 영역 표 ``tests/areas.yaml`` → pytest·vitest·확인 명령.
 표의 경로에 더해, 제품 코드의 import 관계(함수 안 지연 import 포함)를 따라 자동으로 더한다:
 - 바뀐 모듈을 직접·간접으로 쓰는 계산 코어 패키지(표의 packages)의 시험 폴더 전부,
-- 바뀐 모듈을 직접 쓰는 서버 모듈(backend·worker)을 import 하는 시험,
+- 바뀐 모듈을 직접 쓰는 서버 모듈(backend·worker)을 import 하는 시험(esl/doe/stage_*.py 는 진입점 stages.py 를 쓰는 서버 모듈도),
 - 바뀐 모듈을 직접, 또는 시험 도우미를 거쳐 import 하는 시험.
 표에 없는 코드 파일이 하나라도 바뀌면 전체 시험(``bash scripts/test-all``)을 요구하고 실행하지 않는다.
 스터디 코드(esl/doe/*.py)만 바뀌면 tests/doe 안에서는 그 모듈의 함수를 실제로 실행한 시험 파일만 고른다 — 실행 기록 표
@@ -40,6 +40,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = "tests/areas.yaml"
 DOE_SRC, DOE_TESTS, DOE_MAP = "esl/doe", "tests/doe", "tests/doe_modules.json"
+DOE_ENTRY, DOE_STAGE = "esl/doe/stages.py", "esl/doe/stage_*.py"      # 단계 진입점(워커·백엔드가 부르는 곳)과 그 아래 기능별 파일
 TEST_ROOTS = ("tests", "backend/tests", "worker/tests", "packages/beadgraph/tests")
 PROD_ROOTS = ("esl", "packages/beadgraph/src", "backend/esl_platform", "worker/esl_worker")
 SRC_ROOTS = ("packages/beadgraph/src", "backend", "worker", "scripts", "deploy", "")   # 앞이 우선(긴 접두)
@@ -207,7 +208,11 @@ class Tests:
                 if match(p, [pat]):
                     for d in dirs:
                         out.update(self.expand(d))
-        for p in self.product.direct(path):
+        direct = set(self.product.direct(path))
+        if match(path, [DOE_STAGE]):                         # stage_* 는 진입점 stages 로만 불린다 → 진입점을 직접 쓰는 서버 모듈도
+            direct |= set(self.product.direct(DOE_ENTRY))
+            out |= {t for t in self.importers(DOE_ENTRY) if not t.startswith(DOE_TESTS + "/")}      # tests/doe 는 실행 기록으로 고름
+        for p in direct:
             if not match(p, packages):                       # 서버 모듈: 거의 모든 서버 시험이 모든 모듈에 닿으므로 직접 쓰는 것만
                 out |= self.importers(p)
         return out
