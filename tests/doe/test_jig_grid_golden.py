@@ -15,6 +15,7 @@ import golden_jg as G  # noqa: E402
 PICTURE_V0251 = ("report.html",)
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", G.CASES)
 def test_old_snapshot_bytes(tmp_path, monkeypatch, case):
     gold = G.load()

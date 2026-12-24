@@ -15,7 +15,7 @@ import golden_pu as G  # noqa: E402
 PICTURE_V0251 = ("report.html",)
 
 
-def _cmp(exp, got, unstable, allow=()):
+def _cmp(exp, got, unstable=(), allow=()):
     for k in unstable:
         got.pop(k, None)
         exp = {kk: v for kk, v in exp.items() if kk != k}
@@ -24,6 +24,7 @@ def _cmp(exp, got, unstable, allow=()):
     assert not diff, diff
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", sorted(G.CASES))
 def test_old_snapshot_bytes(tmp_path, monkeypatch, case):
     gold = G.load()
@@ -56,23 +57,38 @@ def _u_free(o):
     return o
 
 
-@pytest.mark.parametrize("case", sorted(G.CASES))
-def test_pos_u_block_without_u_vars_is_node_path(tmp_path, monkeypatch, case):
-    """V-0249-PU-13: pos_u 블록 + U 변수 0개 = node 경로 — 안·순위·결과·prep·3D 산출물 = 골든, 선택 단위 파일은 pos_u 키·U 행을 뺀
-    내용이 같은 세계(pos_u 없음)와 같음, prep/load_follow.json 없음, matrix.json load_follow = node."""
+@pytest.fixture(scope="module", params=sorted(G.CASES))
+def u0_pair(request, tmp_path_factory):
+    """같은 세계를 pos_u 없이(a)·pos_u 블록 + U 변수 0개로(b) 한 번씩 실행."""
     from esl.doe import DEFAULTS
+    case, tmp_path = request.param, tmp_path_factory.mktemp("u0")
     pu = {"schema": 1, **DEFAULTS["pos_u"]}
     lf = {"schema": 1, "cell_mm": float(DEFAULTS["load_follow"]["cell_mm"])}
-    gold = G.load()
     ta, tb = tmp_path / "a", tmp_path / "b"
     ta.mkdir()
     tb.mkdir()
-    _da, oa = G.CASES[case](str(ta), monkeypatch)
-    _db, ob = G.CASES[case](str(tb), monkeypatch, {"pos_u": pu, "load_follow": lf})
-    got = G.tree_sha(ob, str(tb))
-    allow = tuple(POS_U_KEYS)
-    _cmp(gold["cases"][case], dict(got), gold["unstable"].get(case, []), allow=allow + ("basis.npz", "basis.bin",
-                                                                                      "derived.npz"))
+    with pytest.MonkeyPatch.context() as mp:
+        _da, oa = G.CASES[case](str(ta), mp)
+    with pytest.MonkeyPatch.context() as mp:
+        _db, ob = G.CASES[case](str(tb), mp, {"pos_u": pu, "load_follow": lf})
+    return {"case": case, "oa": oa, "ob": ob, "a": G.tree_sha(oa, str(ta)), "b": G.tree_sha(ob, str(tb))}
+
+
+POS_U_ALLOW = (*POS_U_KEYS, "basis.npz", "basis.bin", "derived.npz")
+
+
+@pytest.mark.recorded_golden
+def test_pos_u_block_without_u_vars_equals_recorded(u0_pair):
+    """V-0249-PU-13: pos_u 블록 + U 변수 0개의 산출물(선택 단위 파일 제외) = 저장된 기록."""
+    gold, case = G.load(), u0_pair["case"]
+    _cmp(gold["cases"][case], dict(u0_pair["b"]), gold["unstable"].get(case, []), allow=POS_U_ALLOW)
+
+
+def test_pos_u_block_without_u_vars_is_node_path(u0_pair):
+    """V-0249-PU-13: pos_u 블록 + U 변수 0개 = node 경로 — 안·순위·결과·prep·3D 산출물 = 같은 세계(pos_u 없음), 선택 단위 파일은
+    pos_u 키·U 행을 뺀 내용이 같음, prep/load_follow.json 없음, matrix.json load_follow = node."""
+    oa, ob, got = u0_pair["oa"], u0_pair["ob"], u0_pair["b"]
+    _cmp(u0_pair["a"], dict(got), G.load()["unstable"].get(u0_pair["case"], []), allow=POS_U_ALLOW)
     assert not any(k.endswith("load_follow.json") for k in got)
     for rel in got:
         name = rel.rsplit("/", 1)[-1]
@@ -86,11 +102,15 @@ def test_pos_u_block_without_u_vars_is_node_path(tmp_path, monkeypatch, case):
         assert _u_free(_strip_keys(a, keys)) == _u_free(_strip_keys(b, keys)), rel
 
 
-@pytest.mark.slow
-def test_package_bases_unchanged():
+def test_package_rule_versions():
     import beadgraph as bg
     assert bg.OUTPUT_VERSION == "1.1.0" and bg.MORPH_RULES == 2 and bg.RULES == 1
     assert bg.DF_RULES == 1 and bg.W1_RULES == 1
+
+
+@pytest.mark.recorded_golden
+@pytest.mark.slow
+def test_package_bases_unchanged():
     gold = G.load()["package"]
     assert G.package_bases() == gold
 

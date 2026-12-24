@@ -1,0 +1,259 @@
+"""scripts/test_affected.py 와 영역 표 tests/areas.yaml."""
+from __future__ import annotations
+
+import functools
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location("test_affected_tool", ROOT / "scripts" / "test_affected.py")
+ta = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = ta
+_spec.loader.exec_module(ta)
+
+
+@pytest.fixture(scope="module")
+def table():
+    return ta.load_table(ROOT)
+
+
+_tests = functools.lru_cache(maxsize=1)(lambda: ta.Tests(ROOT))
+
+
+def _plan(table, *files):
+    return ta.make_plan(list(files), table, ROOT, _tests())
+
+
+# ---------------------------------------------------------------- 표 자체
+def test_every_tracked_code_file_is_in_table(table):
+    if not (ROOT / ".git").exists():
+        pytest.skip("git 작업 폴더가 아님")
+    pats = [p for a in table["areas"].values() for p in a["match"]] + table["docs"]
+    miss = [f for f in ta._git(ROOT, "ls-files", "-z") if not ta.match(f, pats)]
+    assert miss == [], "tests/areas.yaml 에 이 파일들의 영역을 더하세요"
+
+
+def test_table_paths_exist(table):
+    """표의 시험 경로가 실제 시험을 가리킨다(이름을 바꾸면 조용히 빠지는 것을 막는다)."""
+    tests = _tests()
+    for name, a in table["areas"].items():
+        for pat in a.get("pytest", []):
+            assert tests.expand(pat), f"{name}: {pat} 에 해당하는 시험 없음"
+        if isinstance(a.get("vitest"), list):
+            for v in a["vitest"]:
+                assert (ROOT / "frontend" / v).is_file(), f"{name}: {v}"
+
+
+def test_every_area_selects_something_or_says_why(table):
+    for name, a in table["areas"].items():
+        assert set(a) - {"why", "match"}, f"{name}: pytest·vitest·run·full·self 중 하나는 있어야 한다"
+
+
+# ---------------------------------------------------------------- 고르기
+@pytest.mark.parametrize("pat, path, want", [
+    ("esl/doe/**", "esl/doe/a/b.py", True), ("esl/*.py", "esl/doe/a.py", False), ("**/*.md", "README.md", True),
+    ("**/*.md", "a/b/c.md", True), ("tests/test_*.py", "tests/test_a.py", True), ("esl/cli.py", "esl/clixpy", False),
+])
+def test_match(pat, path, want):
+    assert ta.match(path, [pat]) is want
+
+
+def test_docs_only_runs_nothing(table):
+    p = _plan(table, "docs/decisions.md", "AGENTS.md", "work/x.png", "tests/doe/vbead_accuracy.md")
+    assert not p.full and ta.make_jobs(p, table, False, []) == [] and len(p.docs) == 4
+
+
+def test_unknown_code_requires_full(table):
+    p = _plan(table, "docs/decisions.md", "newdir/tool.py")
+    assert p.full and p.unknown == ["newdir/tool.py"]
+
+
+def test_dependency_change_requires_full(table):
+    assert _plan(table, "pyproject.toml").full
+
+
+def test_shared_core_is_broad_and_leaf_is_narrow(table):
+    wide = _plan(table, "esl/pipeline.py").pytest
+    for d in ("tests/pipeline/", "tests/doe/", "tests/library/", "worker/tests/", "backend/tests/"):
+        assert any(x.startswith(d) for x in wide), d
+    leaf = _plan(table, "esl/verify/patch.py").pytest
+    assert "tests/verify/test_redrop.py" in leaf and not any(x.startswith(("tests/pipeline/", "tests/doe/")) for x in leaf)
+
+
+def test_direct_importers_are_added(table):
+    """표에 없는 경로라도 바뀐 모듈을 직접 import 하는 시험은 들어간다."""
+    p = _plan(table, "esl/geom/defeature.py")
+    assert "tests/geom/test_defeature.py" in p.pytest
+    assert "tests/pipeline/test_source_exclusion.py" in _plan(table, "worker/esl_worker/bf_ondemand.py").pytest
+
+
+def test_every_core_file_has_a_test_folder(table):
+    """packages 에 빠진 코어 파일이 없다 — 새 폴더를 만들면 여기서 걸린다."""
+    src = [p for p in _tests().product.imports if p.startswith(("esl/", "packages/"))]
+    assert src and [p for p in src if not ta.match(p, table["packages"])] == []
+    for pat, dirs in table["packages"].items():
+        assert ta.match(pat.replace("**", "x.py"), [pat]) and all(_tests().expand(d) for d in dirs), pat
+        assert any(ta.match(p, [pat]) for p in src), f"{pat}: 해당하는 코드 없음"
+
+
+def test_folders_of_every_using_package_are_selected(table):
+    """모든 코어 모듈: 그 모듈을 직접·간접으로 쓰는 패키지의 시험 폴더가 계획에 통째로 있다. 관계는 도구와 따로(역방향이 아니라
+    각 모듈이 닿는 모듈을 앞으로 따라가서) 구한다."""
+    imports = _tests().product.imports
+    mod = {ta._module(p): p for p in imports}
+    reach: dict[str, set[str]] = {}
+    for p in imports:
+        seen, todo = set(), [p]
+        while todo:
+            for m in imports[todo.pop()]:
+                if (q := mod.get(m)) and q not in seen:
+                    seen.add(q)
+                    todo.append(q)
+        reach[p] = seen
+    expand = functools.lru_cache(maxsize=None)(lambda d: frozenset(_tests().expand(d)))
+    folders = {p: [d for pat, ds in table["packages"].items() if ta.match(p, [pat]) for d in ds] for p in imports}
+    miss = []
+    for f in imports:
+        if not f.startswith(("esl/", "packages/")):
+            continue
+        plan = _plan(table, f).pytest
+        need = {d for user, got in reach.items() if f in got or user == f for d in folders[user]}
+        miss += [(f, d) for d in sorted(need) if not expand(d) <= plan]
+        if any(f in imports_of for user, imports_of in reach.items() if user.startswith("worker/")):
+            miss += [(f, "worker/tests")] if not any(t.startswith("worker/tests/") for t in plan) else []
+    assert miss == []
+
+
+def test_import_graph_covers_what_python_really_loads():
+    """정적 관계가 실제 import 를 빠뜨리지 않는다: 새 프로세스에서 모듈을 불러 올라온 esl 모듈이 모두 관계 안에 있다."""
+    pr = _tests().product
+    mod = {ta._module(p): p for p in pr.imports}
+    for m in ("esl.doe.stages", "esl.library.cli", "esl.opt.report_opt", "esl.verify.stages", "esl.pipeline"):
+        r = subprocess.run([sys.executable, "-c", f"import sys, {m}; print(*[x for x in sys.modules if x.startswith(('esl.', 'beadgraph'))])"],
+                           env=ta._env(ROOT), capture_output=True, text=True, check=True)
+        loaded = [x for x in r.stdout.split() if x in mod and x != m]
+        assert len(loaded) > 3 and [x for x in loaded if mod[m] not in pr.users(mod[x])] == [], m
+
+
+@pytest.mark.parametrize("path, dirs", [
+    ("esl/opt/identity.py", ["tests/opt", "tests/doe", "tests/library"]),
+    ("esl/opt/size.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/target.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/keepout.py", ["tests/opt", "tests/doe"]),
+    ("esl/opt/mesh_check.py", ["tests/opt", "tests/doe"]),
+    ("esl/library/normalize.py", ["tests/library", "tests/doe", "tests/opt", "tests/mech"]),
+    ("esl/library/mapping.py", ["tests/library", "tests/doe", "tests/opt"]),
+    ("esl/report/html.py", ["tests/report", "tests/doe", "tests/library", "tests/pipeline"]),
+])
+def test_known_cross_package_uses(table, path, dirs):
+    plan = _plan(table, path).pytest
+    assert [d for d in dirs if not set(_tests().expand(d)) <= plan] == []
+
+
+def test_import_graph_lazy_relative_and_through_helper(tmp_path):
+    """함수 안 import · 상대 import · 패키지 __init__ · 시험 도우미를 거친 관계."""
+    for f, s in {"esl/a/__init__.py": "", "esl/a/low.py": "", "esl/a/near.py": "def f():\n    from . import low\n",
+                 "esl/b/__init__.py": "", "esl/b/up.py": "def f():\n    from esl.a.near import f\n", "esl/c/__init__.py": "", "esl/c/other.py": "",
+                 "tests/a/test_a.py": "", "tests/b/test_b.py": "", "tests/c/test_c.py": "", "tests/d/helper.py": "from esl.a import low\n",
+                 "tests/d/test_d.py": "import helper\n", "tests/e/test_e.py": "import test_d\n",
+                 "worker/esl_worker/srv.py": "from esl.a.low import X\n", "worker/tests/test_srv.py": "from esl_worker import srv\n",
+                 "worker/tests/test_rest.py": ""}.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(s)
+    t = ta.Tests(tmp_path)
+    pk = {f"esl/{x}/**": [f"tests/{x}"] for x in "abc"}
+    assert t.product.users("esl/a/low.py") == {"esl/a/near.py", "esl/b/up.py", "worker/esl_worker/srv.py"}
+    assert t.auto("esl/a/low.py", pk) == {"tests/a/test_a.py", "tests/b/test_b.py", "tests/d/test_d.py", "tests/e/test_e.py", "worker/tests/test_srv.py"}
+    assert t.auto("esl/a/__init__.py", pk) >= {"tests/a/test_a.py", "tests/b/test_b.py"}
+    assert t.auto("esl/c/other.py", pk) == {"tests/c/test_c.py"}
+    (tmp_path / "esl/a/low.py").unlink()                                      # 지운 모듈을 아직 쓰는 곳도 찾는다
+    assert "tests/b/test_b.py" in ta.Tests(tmp_path).auto("esl/a/low.py", pk)
+
+
+def test_version_files_run_version_match_tests(table):
+    """VERSION 이나 CHANGELOG 만 바뀌어도 두 파일의 버전 일치 시험(backend·배포·화면)을 한다."""
+    for f in ("VERSION", "CHANGELOG.md"):
+        p = _plan(table, f)
+        assert {"backend/tests/test_p3_ux.py", "tests/deploy/test_menu_deploy.py"} <= p.pytest and "src/__tests__/p3.test.tsx" in p.vitest, f
+        assert not p.docs
+
+
+def test_changed_test_helper_conftest_and_data(table):
+    assert _plan(table, "tests/opt/test_deck.py").pytest == {"tests/opt/test_deck.py"}
+    assert "tests/library/test_xcompare_jig_core.py" in _plan(table, "tests/library/xj_synth.py").pytest
+    conf = _plan(table, "tests/deploy/conftest.py").pytest
+    assert conf and all(x.startswith("tests/deploy/") for x in conf)
+    data = _plan(table, "tests/opt/golden/opt_run_esl_bead.fem").pytest
+    assert "tests/opt/test_deck.py" in data
+    assert _plan(table, "tests/opt/test_removed.py").pytest == set()          # 지운 시험
+
+
+def test_frontend(table):
+    p = _plan(table, "frontend/src/pages/library/xcompare/XcompareView.tsx")
+    jobs = {j.name: j for j in ta.make_jobs(p, table, False, [])}
+    assert jobs["vitest 관련"].argv[-1] == "src/pages/library/xcompare/XcompareView.tsx" and "typecheck" in jobs
+    assert _plan(table, "frontend/src/pages/removed.tsx").vitest_all
+    assert _plan(table, "frontend/package.json").vitest_all
+
+
+def test_jobs_split_keep_every_file_once_and_exclude_recorded(table):
+    p = _plan(table, "esl/config.py")
+    jobs = [j for j in ta.make_jobs(p, table, False, []) if "pytest" in j.argv]
+    got = [x for j in jobs for x in j.argv if x.endswith(".py")]
+    assert sorted(got) == sorted(p.pytest)
+    assert max(j.size for j in jobs) <= ta.CHUNK
+    assert all("not recorded_golden" in j.argv for j in jobs)
+    assert not any("not recorded_golden" in j.argv for j in ta.make_jobs(p, table, True, []))
+
+
+# ---------------------------------------------------------------- 명령 전체(작은 임시 저장소)
+AREAS = """
+docs: ["**/*.md"]
+commands: {}
+areas:
+  lib: {why: x, match: ["lib/**"], pytest: [tests/a]}
+  tests: {why: x, match: ["tests/**"], self: true}
+"""
+
+
+@pytest.fixture
+def repo(tmp_path):
+    def git(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True, capture_output=True)
+    for f, s in {"tests/areas.yaml": AREAS, "lib/m.py": "X = 1\n", "a.md": "a\n",
+                 "tests/a/test_m.py": "import pytest\nfrom lib import m\ndef test_x():\n    assert m.X == 1\n"
+                                      "@pytest.mark.recorded_golden\ndef test_rec():\n    assert 0\n"}.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(s)
+    git("init", "-b", "main"), git("add", "."), git("commit", "-m", "0"), git("switch", "-c", "w")
+    return tmp_path
+
+
+def _run(repo, *a):
+    return ta.main(["--root", str(repo), "--base", "main", *a])
+
+
+def test_cli_exit_codes(repo, capsys, tmp_path_factory, monkeypatch):
+    monkeypatch.setattr(ta.tempfile, "tempdir", str(tmp_path_factory.mktemp("logs")))      # 실패 기록을 /tmp 에 남기지 않게
+    assert _run(repo) == 0
+    assert "실행할 시험 없음" in capsys.readouterr().out
+    (repo / "a.md").write_text("b\n")
+    assert _run(repo) == 0
+    assert "실행할 시험 없음" in capsys.readouterr().out
+    (repo / "lib/m.py").write_text("X = 1  # 바뀜\n")
+    assert _run(repo) == 0                                                    # 기록 시험은 제외되어 통과
+    assert "1 passed, 1 deselected" in capsys.readouterr().out
+    assert _run(repo, "--with-recorded") == 1
+    (repo / "lib/m.py").write_text("X = 2\n")
+    assert _run(repo, "--list") == 0
+    assert _run(repo) == 1
+    assert "실패 [tests/a]" in capsys.readouterr().out
+    (repo / "other.py").write_text("")                                        # 추적 안 된 새 파일도 본다
+    assert _run(repo) == 3
+    out = capsys.readouterr().out
+    assert "표에 없는 코드 파일: other.py" in out and "실패 [" not in out
+    assert _run(repo, "--base", "no-such") == 2

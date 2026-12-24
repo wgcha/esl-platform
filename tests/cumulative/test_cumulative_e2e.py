@@ -177,12 +177,21 @@ def test_e2_same_run_without_state_include_warns(cum, tmp_path, capsys):
 PICTURE_V0251 = ("report.html",)
 
 
-def test_b1_noncumulative_outputs_identical_to_v072(tmp_path):
-    gold = _j(FIX, "golden_v072.json")
-    got = make_golden.run_case(str(tmp_path))
+@pytest.fixture(scope="module")
+def b1_run(tmp_path_factory):
+    return _j(FIX, "golden_v072.json"), make_golden.run_case(str(tmp_path_factory.mktemp("b1")))
+
+
+def test_b1_noncumulative_file_set_equals_v072(b1_run):
+    gold, got = b1_run
+    assert set(got) == set(gold["files"])                       # 새 파일 없음
+
+
+@pytest.mark.recorded_golden
+def test_b1_noncumulative_outputs_identical_to_v072(b1_run):
+    gold, got = b1_run
     env = golden_util.env_key()
     solver_free = [k for k in gold["files"] if k.startswith(("01_extract/", "02_tstar/", "03_bc/"))]
-    assert set(got) == set(gold["files"])                       # 새 파일 없음
     for k in solver_free:
         assert got[k] == gold["files"][k], k
     if env == gold["env"]:

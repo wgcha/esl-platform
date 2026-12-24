@@ -214,8 +214,9 @@ def test_h1_scope_order_cursor(client, world):
     assert r.status_code == 200
     got = [i["id"] for i in r.json()["items"]]
     assert set(got) == set(ids_c1 + ids_c2) and len(got) == 8
-    created = [i["created_at"] for i in r.json()["items"]]
-    assert created == sorted(created, reverse=True)
+    # 시각으로 풀어 비교: 초 아래가 0 이면 응답 글자에 소수가 없어 글자 순서("…02Z" > "…02.500000Z")가 시각 순서와 다르다
+    created = [dt.datetime.fromisoformat(i["created_at"]) for i in r.json()["items"]]
+    assert len(set(created)) == 8 and created == sorted(created, reverse=True)
     assert r.json()["has_more"] is False and r.json()["next_cursor"] is None
     # case_id 범위, 다른 프로젝트의 case_id 는 404 CASE_NOT_FOUND
     assert {i["id"] for i in hist(client, case_id=c1["id"]).json()["items"]} == set(ids_c1)

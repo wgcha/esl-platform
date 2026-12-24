@@ -1,0 +1,223 @@
+# 바뀐 파일 → 실행할 시험 (scripts/test_affected.py 가 읽는다. AGENTS.md "작업 절차").
+#
+# match  : 저장소 상대 경로 패턴. `*` 는 한 폴더 안, `**` 는 하위 폴더 전부. 한 파일이 여러 영역에 걸리면 합집합.
+# pytest : 실행할 폴더·파일(파일 이름에 * 가능). 여기 없어도 제품 코드의 import 관계로 이어지는 시험은 도구가 자동으로 더한다(아래 packages).
+#          그래서 여기에는 import 로 드러나지 않는 것(자료 파일·화면·배포·서버 전체 흐름)을 적는다.
+# vitest : related = 바뀐 화면 파일과 이어진 시험만(vitest related) · all = 화면 시험 전부 · 목록 = 그 파일들.
+# run    : 시험 말고 함께 돌릴 확인 명령(commands 의 이름).
+# full   : true 면 이 파일이 바뀌었을 때 전체 시험(scripts/test-all)을 요구한다.
+# self   : true 면 바뀐 시험 파일 자신(도우미·자료면 그것을 쓰는 시험)을 실행한다.
+#
+# 어느 패턴에도 안 걸리는 코드 파일이 바뀌면 전체 시험을 요구한다. 새 폴더를 만들면 여기에 줄을 더한다
+# (tests/tools/test_test_affected.py 가 추적되는 모든 코드 파일이 걸리는지 확인한다).
+
+# 문서: 바뀌어도 시험이 없다. 단 아래 영역에도 걸리는 문서는 그 영역의 시험을 한다.
+docs:
+  - "docs/**"
+  - "work/**"
+  - "**/*.md"
+  - "deploy/RESOURCES.txt"
+
+commands:
+  openapi: ["{python}", "scripts/dump_openapi.py", "--check"]
+  config_examples: ["{python}", "scripts/gen_config_examples.py", "--check"]
+  typecheck: ["npm", "--prefix", "frontend", "run", "--silent", "typecheck"]
+  api_types: ["node", "frontend/scripts/gen-api.mjs", "--check"]
+  check_api: ["npm", "--prefix", "frontend", "run", "--silent", "check:api"]
+
+# 계산 코어 코드 → 그 코드의 시험 폴더. 바뀐 모듈을 직접·간접으로 쓰는(지연 import 포함) 코드가 있으면 그쪽 폴더도 전부 실행한다.
+# 서버(backend·worker)는 거의 모든 시험이 모든 코어 모듈에 닿으므로 여기 적지 않는다: 바뀐 모듈을 직접 쓰는 서버 모듈의 시험만
+# 자동으로 더하고, 전체 흐름 시험은 areas 에 적는다. esl 에 새 폴더를 만들면 여기에 줄을 더한다(시험이 확인).
+packages:
+  "esl/doe/**": [tests/doe]
+  "esl/export/**": [tests/export]
+  "esl/geom/**": [tests/geom]
+  "esl/io/**": [tests/io]
+  "esl/library/**": [tests/library]
+  "esl/mech/**": [tests/mech]
+  "esl/mesh/**": [tests/mesh]
+  "esl/morph/**": [tests/morph]
+  "esl/opt/**": [tests/opt]
+  "esl/rad/**": [tests/rad]
+  "esl/report/**": [tests/report]
+  "esl/verify/**": [tests/verify]
+  esl/__init__.py: [tests/test_fsutil.py]
+  esl/__main__.py: [tests/pipeline]
+  esl/cli.py: [tests/pipeline]
+  esl/config.py: [tests/pipeline]
+  esl/cumulative.py: [tests/cumulative]
+  esl/display.py: [tests/export]
+  esl/errors.py: [tests/test_fsutil.py]
+  esl/fsutil.py: [tests/test_fsutil.py]
+  esl/pipeline.py: [tests/pipeline, tests/cumulative]
+  esl/val_metrics.py: [tests/pipeline]
+  esl/val_src.py: [tests/pipeline, tests/test_val_src.py]
+  esl/view3d.py: ["tests/test_view3d*.py"]
+  esl/view3d_src.py: ["tests/test_view3d*.py"]
+  "packages/beadgraph/src/**": [packages/beadgraph/tests]
+
+areas:
+  # ---- 전체 시험이 필요한 것 ----
+  build_env:
+    why: 의존성·시험 설정은 모든 시험의 전제
+    match: [pyproject.toml, requirements-platform.txt, deploy/requirements.lock, scripts/test-all, .gitattributes, .gitignore]
+    full: true
+
+  # ---- 계산 코어 ----
+  core_shared:
+    why: 설정·오류·파일 쓰기·파이프라인은 거의 모든 단계가 쓴다
+    match: [esl/__init__.py, esl/__main__.py, esl/cli.py, esl/config.py, esl/errors.py, esl/fsutil.py, esl/pipeline.py, config/esl.example.yaml]
+    pytest: [tests/pipeline, tests/mech, tests/io, tests/rad, tests/report, tests/export, tests/cumulative, tests/library, tests/doe, tests/opt, tests/verify, tests/test_*.py,
+             backend/tests/test_jig_case_api.py, backend/tests/test_fs_retry.py, backend/tests/test_config.py, backend/tests/test_doe_v0247_core_e2e.py, backend/tests/test_doe_v0248_core_e2e.py,
+             worker/tests/test_*e2e.py, worker/tests/test_revalidate.py, worker/tests/test_run_all_chain.py]
+  core_mech:
+    why: 강성·지그·평균 계산은 Case·스터디·라이브러리·최적화가 함께 쓴다
+    match: ["esl/mech/**"]
+    pytest: [tests/mech, tests/pipeline, tests/doe, tests/library, tests/opt, tests/verify, tests/report, tests/cumulative, tests/test_*.py,
+             backend/tests/test_jig_case_api.py, backend/tests/test_doe_v024*_core_e2e.py, worker/tests/test_jig_case_e2e.py, worker/tests/test_p2_e2e.py, worker/tests/test_doe_e2e.py]
+  core_io:
+    why: 입력 읽기와 추출 결과는 Case 전 단계의 출발점
+    match: ["esl/io/**", "esl/rad/**", "resources/tcl/**"]
+    pytest: [tests/io, tests/rad, tests/pipeline, tests/cumulative, tests/export, tests/opt, tests/verify, tests/test_static_security.py, tests/test_windows_scripts.py, tests/windows/test_pc_slim.py,
+             tests/doe/test_mesh_input.py, tests/doe/test_jig_move.py, tests/doe/test_report_doe.py, tests/library/test_library_e2e.py,
+             worker/tests/test_h3d_*.py, worker/tests/test_bf_ondemand*.py, worker/tests/test_frame_fill.py, worker/tests/test_p1b_e2e.py, worker/tests/test_p2_e2e.py,
+             backend/tests/test_upload_speed.py, backend/tests/test_p3_ux.py]
+  core_case:
+    why: 검증 지표·출처·누적 낙하·보고서·내보내기(Case 결과)
+    match: [esl/cumulative.py, esl/display.py, esl/val_metrics.py, esl/val_src.py, "esl/report/**", "esl/export/**"]
+    pytest: [tests/pipeline, tests/report, tests/export, tests/cumulative, tests/test_val_src.py,
+             worker/tests/test_cumulative_worker.py, worker/tests/test_disp_primary_e2e.py, worker/tests/test_val*e2e.py, worker/tests/test_revalidate.py, worker/tests/test_lib_export.py, worker/tests/test_p2_e2e.py,
+             backend/tests/test_val*_api.py, backend/tests/test_disp*.py, backend/tests/test_cumulative*.py, backend/tests/test_export_toggle.py]
+  core_view3d:
+    why: 3D 그림 자료
+    match: [esl/view3d.py, esl/view3d_src.py, scripts/gen_view3d_fixture.py]
+    pytest: [tests/test_view3d*.py, tests/test_val_src.py, tests/doe/test_*view*.py, tests/doe/test_select_render.py, tests/library/test_scene_meta.py,
+             backend/tests/test_*view3d*.py, backend/tests/test_doe_v3d_src_api.py, worker/tests/test_doe_view3d_regen.py]
+  core_doe:
+    why: 비드 강성 스터디(형상·메시·비드 이동 포함)
+    match: ["esl/doe/**", "esl/geom/**", "esl/mesh/**", "esl/morph/**", resources/vbead_accuracy.json]
+    pytest: [tests/doe, tests/geom, tests/mesh, tests/morph, tests/mech/test_grid*.py, tests/library/test_xcompare_study.py, tests/library/test_xcompare_jig_real_study.py,
+             backend/tests/test_doe_v024*_core_e2e.py, backend/tests/test_doe_select_params_core.py, worker/tests/test_doe_*e2e.py, worker/tests/test_doe_jobs.py]
+  beadgraph:
+    why: 비드 그래프 공통 패키지(physicsai 는 휠로 받는다)
+    match: ["packages/**"]
+    pytest: [packages/beadgraph/tests, tests/doe/test_bead_graph*.py, tests/doe/test_step_graph*.py, tests/doe/test_vbead*.py, tests/doe/test_pos_u*.py, tests/doe/test_depth_section*.py,
+             worker/tests/test_doe_*graph*.py, tests/deploy/test_bead_doe_deploy.py]
+  core_library:
+    why: 라이브러리 등록·종합분석·비교
+    match: ["esl/library/**", config/library.example.yaml]
+    pytest: [tests/library, tests/export/test_from_entry.py, tests/opt/test_load_source.py, worker/tests/test_doe_*e2e.py, backend/tests/test_doe_v024*_core_e2e.py,
+             backend/tests/test_v025*_api.py, worker/tests/test_v025*.py, worker/tests/test_lib_export.py, worker/tests/test_load_source_e2e.py]
+  core_opt:
+    why: 최적화 덱과 후처리
+    match: ["esl/opt/**"]
+    pytest: [tests/opt, tests/library/test_optdeck.py, backend/tests/test_opt*.py, worker/tests/test_opt*.py,
+             worker/tests/test_doe_*e2e.py, backend/tests/test_doe_v024*_core_e2e.py]
+  core_verify:
+    why: 재낙하 검증
+    match: ["esl/verify/**"]
+    pytest: [tests/verify, worker/tests/test_verify_post.py, backend/tests/test_doe_redrop_api.py, backend/tests/test_doe_compare_api.py]
+  ista:
+    why: 낙하 시험 순서 정의
+    match: [config/ista6.yaml]
+    pytest: [tests/cumulative, tests/pipeline/test_config.py, tests/deploy, backend/tests/test_cumulative*.py, worker/tests/test_cumulative_worker.py]
+  messages:
+    why: 화면·보고서 문구와 색상표
+    match: ["resources/*.json"]
+    pytest: [tests/doe/test_messages.py, tests/doe/test_report_doe.py, tests/doe/test_select_render.py, tests/io/test_colormaps.py, tests/library, tests/morph/test_section.py,
+             tests/opt/test_select.py, tests/opt/test_report.py, tests/opt/test_post.py, tests/report, tests/deploy/test_bead_doe_deploy.py, tests/deploy/test_deploy_collect.py, tests/deploy/test_scx_wheel.py, tests/deploy/test_menu_deploy.py,
+             backend/tests/test_doe_config.py, backend/tests/test_doe_api.py, backend/tests/test_opt*.py, backend/tests/scx]
+    vitest: all
+
+  # ---- 서버 ----
+  backend_core:
+    why: 설정·계정·DB·경로 검사는 API 전부와 작업자가 쓴다
+    match: ["backend/esl_platform/*.py", "backend/esl_platform/core/**", backend/esl_platform/api/main.py, backend/esl_platform/api/deps.py]
+    pytest: [backend/tests, worker/tests, tests/deploy/test_deploy_check.py, tests/deploy/test_deploy_setup_config.py, tests/deploy/test_bead_doe_deploy.py]
+    run: [openapi, config_examples]
+  backend_api:
+    why: 화면이 부르는 API
+    match: ["backend/esl_platform/api/**"]
+    pytest: [backend/tests]
+    run: [openapi, check_api]
+  migrations:
+    why: DB 구조
+    match: ["migrations/**", alembic.ini]
+    pytest: [backend/tests/test_migrations.py, backend/tests/test_db.py, backend/tests/test_*_db.py, backend/tests/test_static_security.py, backend/tests/test_p*.py, backend/tests/test_item_delete.py, tests/deploy]
+  worker:
+    why: 작업 실행기
+    match: ["worker/esl_worker/**"]
+    pytest: [worker/tests]
+  api_spec:
+    why: API 명세(생성 파일)와 화면 타입의 짝
+    match: [docs/contracts/openapi_p1b.json, scripts/dump_openapi.py, "frontend/src/api/**", "frontend/scripts/*-api*.mjs"]
+    pytest: [backend/tests/test_p3_ux_hardening.py]
+    vitest: related
+    run: [openapi, api_types, check_api, typecheck]
+  api_tools:
+    why: 타입 생성·대조 스크립트의 시험은 스크립트를 실행만 해서 import 관계로는 찾지 못한다
+    match: ["frontend/scripts/*-api*.mjs"]
+    vitest: [scripts/check-api.test.mjs]
+  platform_config:
+    why: 서버 설정 예시(틀 + 코드 기본값에서 생성)
+    match: ["config/esl_platform*", scripts/gen_config_examples.py]
+    pytest: [backend/tests/test_config*.py, backend/tests/test_doe_config.py, backend/tests/test_opt_config.py, backend/tests/scx/test_secret_source.py, tests/pipeline/test_config.py, tests/deploy]
+    run: [config_examples]
+
+  # ---- 배포·PC 도구 ----
+  deploy:
+    why: 설치·업데이트·시연
+    match: ["deploy/**", update.bat, config/esl_deploy.example.json]
+    pytest: [tests/deploy, tests/test_static_scx.py, tests/test_windows_scripts.py, tests/test_static_security.py]
+  wheels:
+    why: 동봉 휠이 바뀌면 그것을 쓰는 시험도
+    match: ["deploy/wheels/**", "deploy/*.lock"]
+    pytest: [tests/deploy, tests/test_static_scx.py, backend/tests/scx, worker/tests/test_scx*.py, worker/tests/test_paicad_proc.py, tests/doe/test_paicad_sm1.py]
+  version:
+    why: 버전 표시와 배포 묶음
+    match: [VERSION]
+    pytest: [backend/tests/test_p3_ux.py, backend/tests/test_p3_ux_hardening.py, backend/tests/test_config_single_source.py, tests/deploy/test_menu_deploy.py, tests/deploy/test_deploy_collect.py, tests/test_windows_scripts.py]
+    vitest: [src/__tests__/p3.test.tsx]
+  changelog:
+    why: 맨 위 제목이 VERSION 과 같아야 하고 화면이 그대로 싣는다
+    match: [CHANGELOG.md]
+    pytest: [backend/tests/test_p3_ux.py, tests/deploy/test_menu_deploy.py]
+    vitest: [src/__tests__/p3.test.tsx]
+  windows_tools:
+    why: 내 PC 추출·올리기 스크립트
+    match: ["scripts/windows/**"]
+    pytest: [tests/windows, tests/test_windows_scripts.py, tests/deploy, backend/tests/test_p3_pc_tokens.py, backend/tests/test_p3_ux.py]
+
+  # ---- 화면 ----
+  frontend_src:
+    why: 화면 코드
+    match: ["frontend/src/**"]
+    vitest: related
+    run: [typecheck]
+  frontend_env:
+    why: 화면 의존성·빌드 설정·전체 공통 준비 코드
+    match: ["frontend/*", "frontend/src/test/**", "frontend/src/**/*.css"]
+    vitest: all
+    run: [typecheck]
+  frontend_manual:
+    why: 사용 설명서는 화면이 그대로 싣는다
+    match: [docs/manual/user.md]
+    vitest: [src/__tests__/p3.test.tsx]
+  frontend_scripts:
+    why: 화면 갈무리 스크립트. 자동 시험이 없다(손으로 실행)
+    match: ["frontend/scripts/screenshots*.mjs"]
+    pytest: []
+
+  # ---- 도구·시험 ----
+  dev_tools:
+    why: 개발 도구
+    match: [scripts/compare_runs.py, scripts/test_affected.py, tests/areas.yaml]
+    pytest: [tests/tools]
+  bench:
+    why: 성능 측정·브라우저 시험 스크립트. 스스로 실행하는 도구라 pytest 가 없다
+    match: [scripts/bench_shell.py, "scripts/e2e_*.mjs"]
+    pytest: []
+  tests:
+    why: 시험이 바뀌면 그 시험을, 도우미·자료가 바뀌면 그것을 쓰는 시험을 실행
+    match: ["tests/**", "backend/tests/**", "worker/tests/**"]
+    self: true

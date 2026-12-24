@@ -92,7 +92,7 @@ def test_v0251_43_thumb_colors_only(G):
         assert png_a == _thumb(g, D, B, vals)[0]                          # 결정성(두 번 같은 바이트)
         img = sr.png_rgb(png_a)
         assert decode_png_size(png_a) == (TC["w"], TC["h"])
-        assert _struct_sha(img, [(255, 255, 255), sr.EDGE]) == MAIN_THUMB_MASK_SHA
+        assert np.all(img == np.asarray(sr.EDGE, np.uint8), axis=2).any()   # 경계선이 그려짐(마스크 전체 = 아래 기록 시험)
     # 색 값: c > 0 삼각형 = 빨강 쪽(R > B), c < 0 = 파랑 쪽(B > R), 0 = 흰 — 자원 div 역할과 같은 정점
     d = cm.map_for("div")
     assert sr.diverging(np.array([1.0])).tolist() == [d["stops"][-1]] and sr.diverging(np.array([-1.0])).tolist() == [d["stops"][0]]
@@ -108,6 +108,14 @@ def test_v0251_43_thumb_colors_only(G):
     col = sr.png_rgb(_thumb(g, D, B, {"B1_D1": 27.0})[0]).astype(int)
     same = fg & np.all(col == nom, axis=2)
     assert same.sum() > 1000 and np.all(col[same][:, 0] == col[same][:, 1])
+
+
+def test_v0251_43_thumb_structure_equals_recorded(G):
+    """바탕·비드 경계 픽셀 마스크(크기·시점·경계선) = 저장된 main 기록."""
+    g, D, B = G
+    for vals in ({"B1_D1": 27.0}, {"B1_D1": 17.0}):
+        img = sr.png_rgb(_thumb(g, D, B, vals)[0])
+        assert _struct_sha(img, [(255, 255, 255), sr.EDGE]) == MAIN_THUMB_MASK_SHA
 
 
 def test_raster_depth_nearest_wins():

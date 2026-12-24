@@ -1,52 +1,28 @@
 // P3-이력 API(계약 esl_p3_history.md §3). check:api 가 endpoints.ts·p3.ts 와 함께 이 파일의 경로도 openapi 와 대조한다.
+import type * as Gen from "./generated";
+import type { Narrow, WithRequired } from "./narrow";
 import { API_PREFIX, request } from "./client";
 import { STEP_OF_STAGE } from "../shell/StageStepper";
-import type { JobOut, JobState, JobType, LogOut, StepOut } from "./types";
+import type { JobState, JobType, LogOut } from "./types";
 import { PHASE_NAME, SCENARIO_NAME, SCENARIO_NO } from "./doe";
 
 export type HistoryResultKind = "extract" | "esl_run" | "validation" | "export" | "report" | "analysis" | "comparison" | "opt_run";
 
-export interface HistoryItem {
-  id: string;
+//  .opt_run_id: v0.7.0 OPT_RUN 의 opt_runs.id(없는 서버면 키 없음)
+//  .summary: 목록 한 줄용: 추출 {n_elems, tstar_frame, tstar_value} · ESL {frame_index, metric} · 검증 {status, verdict, disp_rms_rel, disp_max_rel} · 내보내기 {targets, n_files}
+//  .run_all_id: v0.13.0 일괄 실행이 만든 작업이면 run_alls.id → '일괄' 배지(esl_run_all.md §8·§9)
+export type HistoryItem = Narrow<WithRequired<Gen.HistoryItem, 
+  | "analysis_id" | "case_folder" | "case_id" | "case_title" | "comparison_id" | "current_step_no"
+  | "duration_s" | "failure_code" | "failure_message" | "finished_at" | "progress_pct" | "queued_at"
+  | "retried_by_job_id" | "retry_of_job_id" | "stale" | "started_at" | "subject_title" | "wait_s"
+>, {
   job_type: JobType;
-  stage: number;
   state: JobState;
-  case_id: string | null;
-  case_title: string | null;
-  case_folder: string | null;
-  analysis_id: string | null;
-  comparison_id: string | null;
-  /** v0.7.0 OPT_RUN 의 opt_runs.id(없는 서버면 키 없음) */
-  opt_run_id?: string | null;
-  subject_title: string | null;
-  created_by: string;
-  created_by_name: string;
-  created_at: string;
-  queued_at: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_s: number | null;
-  wait_s: number | null;
-  current_step_no: number | null;
-  progress_pct: number | null;
-  failure_code: string | null;
-  failure_message: string | null;
-  retry_of_job_id: string | null;
-  retried_by_job_id: string | null;
-  result_ref?: HistoryRef | null;
-  result_state?: "current" | "past" | null;
-  stale: boolean;
-  /** 목록 한 줄용: 추출 {n_elems, tstar_frame, tstar_value} · ESL {frame_index, metric} · 검증 {status, verdict, disp_rms_rel, disp_max_rel} · 내보내기 {targets, n_files} */
-  summary?: Record<string, unknown> | null;
-  /** v0.13.0 일괄 실행이 만든 작업이면 run_alls.id → '일괄' 배지(esl_run_all.md §8·§9) */
-  run_all_id?: string | null;
-}
+}>;
 
-export interface HistoryPage {
+export type HistoryPage = Narrow<WithRequired<Gen.HistoryPage, "next_cursor">, {
   items: HistoryItem[];
-  next_cursor: string | null;
-  has_more: boolean;
-}
+}>;
 
 export interface HistoryQuery {
   project_id: string;
@@ -61,84 +37,48 @@ export interface HistoryQuery {
   limit?: number;
 }
 
-export interface ReviewStepOut extends StepOut {
-  /** 전역 관리자에게만 키가 나온다(그 외 응답에는 키 자체가 없음) */
-  command?: string[] | null;
-}
+//  .command: 전역 관리자에게만 키가 나온다(그 외 응답에는 키 자체가 없음)
+export type ReviewStepOut = WithRequired<Gen.ReviewStepOut, 
+  | "core_stage" | "exit_code" | "failure_code" | "failure_message" | "finished_at" | "progress_pct"
+  | "started_at"
+>;
 
-export interface ReviewJobOut extends JobOut {
+export type ReviewJobOut = Narrow<WithRequired<Gen.ReviewJobOut, 
+  | "case_id" | "current_step_no" | "failure_code" | "failure_message" | "finished_at" | "progress_pct"
+  | "queue_position" | "queued_at" | "result" | "resume_from_step" | "retry_of_job_id" | "started_at"
+>, {
   steps?: ReviewStepOut[] | null;
-}
+  job_type: JobType;
+  /** v0.11.0 XFER = HTTP 전송·원격 대기 전용 레인(esl_scx_relay.md SR-D-9) */
+  lane: "SLOT" | "LIGHT" | "XFER";
+  state: JobState;
+  warnings: string[];
+}>;
 
-export interface ReviewStepTiming {
-  step_no: number;
-  step_key: string;
-  started_at: string | null;
-  finished_at: string | null;
-  duration_s: number | null;
-}
+export type ReviewStepTiming = WithRequired<Gen.ReviewStepTiming, "duration_s" | "finished_at" | "started_at">;
 
-export interface ReviewTiming {
-  queued_at: string | null;
-  started_at: string | null;
-  finished_at: string | null;
-  /** 시작 전이면 null */
-  wait_s: number | null;
-  duration_s: number | null;
+//  .wait_s: 시작 전이면 null
+export type ReviewTiming = Narrow<WithRequired<Gen.ReviewTiming, "duration_s" | "finished_at" | "queued_at" | "started_at" | "wait_s">, {
   steps: ReviewStepTiming[];
-}
+}>;
 
-export interface ReviewFingerprint {
-  kind: string;
-  path?: string | null;
-  size?: number | null;
-  /** 에포크 초(실수) */
-  mtime?: number | null;
-}
+//  .mtime: 에포크 초(실수)
+export type ReviewFingerprint = Gen.ReviewFingerprint;
 
-export interface ReviewInput {
-  params: Record<string, unknown>;
-  /** {criteria:{…}, tstar_metric, material_override} */
-  settings_summary: Record<string, unknown>;
-  input_fingerprint?: ReviewFingerprint[] | null;
-}
+//  .settings_summary: {criteria:{…}, tstar_metric, material_override}
+export type ReviewInput = Gen.ReviewInput;
 
-export interface ReviewFailedStep {
-  step_no: number;
-  step_key: string;
-  exit_code?: number | null;
-  failure_code?: string | null;
-  failure_message?: string | null;
-}
+export type ReviewFailedStep = Gen.ReviewFailedStep;
 
-export interface ReviewError {
-  failure_code?: string | null;
-  failure_message?: string | null;
-  failed_step?: ReviewFailedStep | null;
-  /** 취소·성공 작업은 warnings 만 */
-  warnings: unknown[];
-}
+//  .warnings: 취소·성공 작업은 warnings 만
+export type ReviewError = Gen.ReviewError;
 
-export interface ReviewLog {
-  step_no: number;
-  step_key: string;
-  state: string;
-  has_log: boolean;
-  size: number;
-}
+export type ReviewLog = Gen.ReviewLog;
 
-export interface DiffRow {
-  key: string;
-  label: string;
-  past?: unknown;
-  current?: unknown;
-}
+export type DiffRow = Gen.DiffRow;
 export type ReviewDiff = DiffRow;
 
-export interface HistoryRef {
-  kind: HistoryResultKind;
-  id: string;
-}
+export type HistoryRef = Gen.HistoryRef;
 
 /** 화면 이동용: {stage, query?}. 1/4 run/5 val/6/7/8 analysis/9 comparison/10 opt_run — 8·9 는 라이브러리 화면, 10 은 최적화 상세 */
 export interface ReviewLinks {
@@ -146,33 +86,19 @@ export interface ReviewLinks {
   query?: Record<string, string>;
 }
 
-export interface ReviewResult {
-  ref?: HistoryRef | null;
-  availability: "full" | "summary" | "none";
-  state?: "current" | "past" | null;
-  stale_reasons: string[];
-  files_note?: string | null;
-  /** 결과 없음이면 {} */
-  past: Record<string, unknown>;
-  diff: DiffRow[];
+//  .past: 결과 없음이면 {}
+export type ReviewResult = Narrow<Gen.ReviewResult, {
   /** 결과 없음이면 {} */
   links: ReviewLinks;
-}
+}>;
 
-export interface ReviewOut {
+export type ReviewOut = Narrow<Gen.ReviewOut, {
   job: ReviewJobOut;
   timing: ReviewTiming;
-  input: ReviewInput;
-  error: ReviewError;
-  logs: ReviewLog[];
   result: ReviewResult;
-}
+}>;
 
-export interface HistoryFileOut {
-  name: string;
-  size: number;
-  downloadable: boolean;
-}
+export type HistoryFileOut = Gen.HistoryFileOut;
 export type HistoryFile = HistoryFileOut;
 
 /** 내보내기 결과 past.files 의 한 줄. 보존 파일이 없고 이름만 기록된 경우 size=null·downloadable=false */

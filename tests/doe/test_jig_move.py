@@ -214,6 +214,22 @@ def golden_runs(tmp_path_factory):
 PICTURE_V0251 = ("report.html",)
 
 
+def test_v0244_jig_1_file_set_and_plan_change(golden_runs):
+    """V-0244-JIG-1: 파일 목록 = v0.24.3 기록(새 파일 없음). 옛 출처 표 → 새 출처 표로 바뀌는 파일은 의도된 2개뿐."""
+    cur = golden_runs
+    with open(GOLDEN, encoding="utf-8") as fh:
+        gold = json.load(fh)
+    for k in ("study", "case"):
+        assert set(gold[k]) == set(cur[k]), k                                     # 파일 목록(새 파일 없음 — tie 준비 없는 Case)
+    assert set(gold["case"]) == set(cur["case_old_plan"])
+    assert {"prep/jig.json", "prep/jig.npz", "post/jig_view.json", "post/ranking.csv"} <= set(gold["study"])
+    assert any("jigdiag" in k for k in gold["study"]) and any(k.endswith("_jig/values.bin") for k in gold["study"])
+    assert {"04_esl/f_eq.npz", "04_esl/bforce.npz", "04_esl/fint.npz", "05_val/sources.json"} <= set(gold["case"])
+    diff = sorted(f for f in cur["case"] if cur["case_old_plan"][f] != cur["case"][f])
+    assert diff == sorted(CASE_PLAN_CHANGED), diff
+
+
+@pytest.mark.recorded_golden
 def test_v0244_jig_1_golden_bytes(golden_runs):
     """V-0244-JIG-1: 옛 스냅샷 스터디 지그 결과·Case 산출물 = v0.24.3 코드 기록값(모듈 이동·shell 추가 후에도)."""
     cur = golden_runs
@@ -225,12 +241,6 @@ def test_v0244_jig_1_golden_bytes(golden_runs):
             fh.write("\n")
     with open(GOLDEN, encoding="utf-8") as fh:
         gold = json.load(fh)
-    for k in ("study", "case"):
-        assert set(gold[k]) == set(cur[k]), k                                     # 파일 목록(새 파일 없음 — tie 준비 없는 Case)
-    assert set(gold["case"]) == set(cur["case_old_plan"])
-    assert {"prep/jig.json", "prep/jig.npz", "post/jig_view.json", "post/ranking.csv"} <= set(gold["study"])
-    assert any("jigdiag" in k for k in gold["study"]) and any(k.endswith("_jig/values.bin") for k in gold["study"])
-    assert {"04_esl/f_eq.npz", "04_esl/bforce.npz", "04_esl/fint.npz", "05_val/sources.json"} <= set(gold["case"])
     if gold["env"] != env_sig():
         pytest.skip(f"환경 서명이 골든과 다름({env_sig()} ≠ {gold['env']})")
     diff = sorted(f for f in gold["study"] if gold["study"][f] != cur["study"][f] and not f.endswith(PICTURE_V0251))

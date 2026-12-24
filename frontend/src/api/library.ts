@@ -1,84 +1,48 @@
 // v0.10.0 ESL 라이브러리 API(계약 esl_menu_restructure.md §6·§7.3): 다중 내보내기 묶음 · 재검증.
 // CaseOut·EntryOut 키는 types.ts, 이 파일은 새 엔드포인트의 요청·응답 타입과 호출만 둔다.
+import type * as Gen from "./generated";
+import type { Narrow, WithRequired } from "./narrow";
 import { API_PREFIX, request } from "./client";
 import type { EntrySourcesOut, ExportTarget, JobOut, JobState } from "./types";
 
 export type ExportIdPolicy = "per_model_sequential" | "independent";
 
-export interface ExportOptions {
-  /** "auto" = 설정 export.radioss.id_offset, 정수 ≥ 0 = 지정 */
-  id_offset: "auto" | number;
-  id_policy?: ExportIdPolicy;
-}
+//  .id_offset: "auto" = 설정 export.radioss.id_offset, 정수 ≥ 0 = 지정
+export type ExportOptions = WithRequired<Gen.ExportOptions, "id_offset">;
 
-export interface ExportBatchCreate {
-  project_id: string;
-  entry_ids: string[];
+export type ExportBatchCreate = Narrow<WithRequired<Gen.ExportBatchCreate, "entry_ids">, {
   targets: ExportTarget[];
   options: ExportOptions;
-}
+}>;
 
 export type ExportBatchState = "QUEUED" | "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED" | "CANCELED";
 export type ExportItemState = "PENDING" | "DONE" | "FAILED";
 
-export interface ExportBatchJob {
-  job_id: string;
-  case_id?: string | null;
+export type ExportBatchJob = Narrow<Gen.ExportBatchJob, {
   state: JobState;
-  progress_pct?: number | null;
-  failure_code?: string | null;
-  failure_message?: string | null;
-}
+}>;
 
-export interface ExportBatchFile {
-  rel: string;
-  size: number;
-}
+export type ExportBatchFile = Gen.ExportBatchFile;
 
-export interface ExportBundleInfo {
-  ready: boolean;
-  bytes?: number | null;
-}
+export type ExportBundleInfo = Gen.ExportBundleInfo;
 
-export interface ExportBatchItem {
-  entry_id: string;
-  label: string;
-  case_id?: string | null;
-  legacy?: boolean;
-  state: ExportItemState;
-  files?: ExportBatchFile[];
+export type ExportBatchItem = Narrow<Gen.ExportBatchItem, {
   /** [시작, 끝] ID(Radioss·fem, 양 끝 포함). 아직 없거나 Radioss·fem 대상이 없으면 null */
   id_range?: [number, number] | null;
-  warnings?: string[];
   error?: { code: string; message: string } | null;
-}
+}>;
 
-export interface ExportBatchOut {
-  batch_id: string;
-  project_id: string;
-  created_by: string;
-  created_by_name?: string | null;
-  created_at?: string | null;
+export type ExportBatchOut = Narrow<Gen.ExportBatchOut, {
   targets: ExportTarget[];
   options: ExportOptions;
-  state: ExportBatchState;
   jobs: ExportBatchJob[];
   items: ExportBatchItem[];
-  bundle: ExportBundleInfo;
-}
+}>;
 
 /** GET /library/exports 목록 한 줄(최근 묶음 요약 — 서버 ExportBatchSummary 그대로) */
-export interface ExportBatchSummary {
-  batch_id: string;
-  project_id: string;
-  created_by: string;
-  created_by_name?: string | null;
-  created_at?: string | null;
-  state: ExportBatchState;
+export type ExportBatchSummary = Narrow<Gen.ExportBatchSummary, {
   targets?: ExportTarget[];
-  n_items: number;
-  job_ids?: string[];
-}
+}>;
 
 /** 재검증 작업 결과(jobs.result.revalidate, §7.4 — 워커 register.revalidate_transition) */
 export interface RevalidateResult {

@@ -162,9 +162,26 @@ def golden_runs(tmp_path_factory):
 PICTURE_V0251 = ("report.html",)
 
 
-def test_v0243_val_1_golden_full_bytes(golden_runs):
+@pytest.fixture(scope="module")
+def snapshots(golden_runs):
+    return {name: snapshot(r["out"], r["root"]) for name, r in golden_runs.items()}
+
+
+def test_v0243_val_1_golden_file_set(snapshots):
+    """V-0243-VAL-1: full 결과의 파일 목록·단계 요약 키 = v0.24.2 기록."""
+    with open(GOLDEN, encoding="utf-8") as fh:
+        gold = json.load(fh)["cases"]
+    for name in GOLDEN_CASES:
+        assert set(snapshots[name]["files"]) == set(gold[name]["files"]), name
+        assert set(snapshots[name]["summary"]) == set(gold[name]["summary"]), name
+    assert set(gold["bf"]["files"]) >= {f"{pipeline.D_VAL}/{f}" for f in VAL_FILES}
+    assert f"{pipeline.D_VAL}/compare_disp.npz" not in gold["never"]["files"]
+
+
+@pytest.mark.recorded_golden
+def test_v0243_val_1_golden_full_bytes(snapshots):
     """V-0243-VAL-1: full 결과(05_val 루트·06_export·07_report 기존 부분·단계 요약 기존 키) = v0.24.2 기록값."""
-    cur = {name: snapshot(r["out"], r["root"]) for name, r in golden_runs.items()}
+    cur = snapshots
     if os.environ.get("ESL_GOLDEN_RECORD") == "1" and not os.path.isfile(GOLDEN):
         os.makedirs(os.path.dirname(GOLDEN), exist_ok=True)
         with open(GOLDEN, "w", encoding="utf-8") as fh:
@@ -174,12 +191,9 @@ def test_v0243_val_1_golden_full_bytes(golden_runs):
     with open(GOLDEN, encoding="utf-8") as fh:
         gold = json.load(fh)["cases"]
     for name in GOLDEN_CASES:
-        assert set(cur[name]["files"]) == set(gold[name]["files"]), name
         assert {k: v for k, v in cur[name]["files"].items() if not k.endswith(PICTURE_V0251)} == \
             {k: v for k, v in gold[name]["files"].items() if not k.endswith(PICTURE_V0251)}, name
         assert cur[name]["summary"] == gold[name]["summary"], name
-    assert set(gold["bf"]["files"]) >= {f"{pipeline.D_VAL}/{f}" for f in VAL_FILES}
-    assert f"{pipeline.D_VAL}/compare_disp.npz" not in gold["never"]["files"]
 
 
 def copy_case(golden_runs, name: str, dst: str) -> dict:
@@ -225,6 +239,19 @@ def _gold(name):
     return {k: v for k, v in g["files"].items() if k.startswith(pipeline.D_VAL + "/")}
 
 
+@pytest.fixture(scope="module")
+def full_hashes(golden_runs):
+    """손대지 않은 Case 의 05_val 루트(full 결과) 해시 = 이 환경에서 지금 코드로 만든 값. 이 값이 저장된 v0.24.2 기록과 같은지는
+    ``test_v0243_val_full_equals_recorded``(기록 시험) 한 곳이 확인 — 나머지 시험은 이 값과 비교하므로 환경을 타지 않는다."""
+    return {name: _root_hashes(r["out"], r["root"]) for name, r in golden_runs.items()}
+
+
+@pytest.mark.recorded_golden
+def test_v0243_val_full_equals_recorded(full_hashes):
+    """아래 시험들의 기준(full 05_val 루트) = 저장된 v0.24.2 기록값."""
+    assert full_hashes["bf"] == _gold("bf")
+
+
 class _Capture:
     """FactorizedSolve.solve(출처 해)·ShellModel.solve(legacy 해) 호출 기록 — 응답 독립 재계산용."""
 
@@ -259,7 +286,7 @@ class _Capture:
 
 
 # ====================================================================== V-3·V-7 정의·분해
-def test_v0243_val_3_7_source_metrics_independent_and_one_factorization(golden_runs, tmp_path, monkeypatch):
+def test_v0243_val_3_7_source_metrics_independent_and_one_factorization(golden_runs, full_hashes, tmp_path, monkeypatch):
     """출처 지표 = 같은 정의로 독립 재계산(bforce·fint), ESL 재현 정의 일치, 3-2-1 분해 1회, legacy = sm.solve 그대로."""
     from esl.mech import kabsch
 
@@ -267,7 +294,7 @@ def test_v0243_val_3_7_source_metrics_independent_and_one_factorization(golden_r
     cap = _Capture(monkeypatch)
     rec = _revalidate(r)
     out = r["out"]
-    assert _root_hashes(out, golden_runs["bf"]["root"]) == _gold("bf")             # full 바이트 동일
+    assert _root_hashes(out, golden_runs["bf"]["root"]) == full_hashes["bf"]      # full 바이트 동일
     assert cap.n_factor == 1 and len(cap.leg) == 1 and len(cap.fs) == 2            # 분해 1회·legacy 해 1·출처 해 2
     sj = _j(out, pipeline.D_VAL, "sources.json")
     assert sj["schema"] == "esl/val_sources/1" and sj["default"] == "full" and sj["enabled"] is True
@@ -378,7 +405,7 @@ def _mut_summary(out, **sub):
                      "fint": ("unavailable", "FINT_NO_DATA", "내력 출력 없음 — 낙하 Engine 에 /H3D/NODA/FINT 추가")}),
     ("old_esl", {"bforce": ("unavailable", "V3D_SRC_NOT_RUN", None), "fint": ("unavailable", "V3D_SRC_NOT_RUN", None)}),
 ])
-def test_v0243_val_5_reasons_from_summary_and_diag(golden_runs, tmp_path, case, exp):
+def test_v0243_val_5_reasons_from_summary_and_diag(golden_runs, full_hashes, tmp_path, case, exp):
     from esl import view3d_src
     r = copy_case(golden_runs, "bf", str(tmp_path))
     out = r["out"]
@@ -404,7 +431,7 @@ def test_v0243_val_5_reasons_from_summary_and_diag(golden_runs, tmp_path, case, 
         assert not os.path.exists(os.path.join(out, pipeline.D_VAL, key))
         assert rec["stages"]["validate"]["summary"]["sources"][key]["code"] == code
     assert rows["jig"]["code"] == "JIG_NOT_PREPARED" and rows["jig"]["reason"]
-    assert _root_hashes(out, golden_runs["bf"]["root"]) == _gold("bf")
+    assert _root_hashes(out, golden_runs["bf"]["root"]) == full_hashes["bf"]
     assert _j(out, pipeline.D_VAL, "sources.json")["solve"]["groups"][0]["keys"] == ["full"]
 
 
@@ -423,7 +450,7 @@ def test_v0243_val_5_plain_case_no_data(golden_runs):
 # ====================================================================== V-6 실패 격리
 @pytest.mark.parametrize("how", ["id_mismatch", "nan_load", "solve_exc_first", "solve_exc_second", "write_exc",
                                  "diag_corrupt"])
-def test_v0243_val_6_failure_isolation(golden_runs, tmp_path, monkeypatch, how):
+def test_v0243_val_6_failure_isolation(golden_runs, full_hashes, tmp_path, monkeypatch, how):
     r = copy_case(golden_runs, "bf", str(tmp_path))
     out = r["out"]
     bad = "fint" if how == "solve_exc_second" else "bforce"
@@ -454,7 +481,7 @@ def test_v0243_val_6_failure_isolation(golden_runs, tmp_path, monkeypatch, how):
     rec = _revalidate(r)
     st = rec["stages"]["validate"]
     assert st["status"] == "done" and st["summary"]["verdict"] == "PASS"
-    assert _root_hashes(out, golden_runs["bf"]["root"]) == _gold("bf")             # full 바이트·판정 그대로
+    assert _root_hashes(out, golden_runs["bf"]["root"]) == full_hashes["bf"]      # full 바이트·판정 그대로
     rows = _rows(out)
     other = "bforce" if bad == "fint" else "fint"
     assert rows[bad]["status"] == "failed" and rows[bad]["code"] == "VAL_SRC_FAILED"
@@ -472,7 +499,7 @@ def test_v0243_val_6_failure_isolation(golden_runs, tmp_path, monkeypatch, how):
 
 
 @pytest.mark.parametrize("scale,band", [(1e-4, "pass"), (4e-2, "pass"), (1e-1, "warn"), (2.5e-1, "fail")])
-def test_v0243_val_q1_fint_reaction_two_stage(golden_runs, tmp_path, scale, band):
+def test_v0243_val_q1_fint_reaction_two_stage(golden_runs, full_hashes, tmp_path, scale, band):
     """Q1 수정(D-0.24.3-VAL 출처별 반력 허용치 — fint 주의 5 %·불합격 10 %): 불평형 하중 주입 → 반력 ≤5 % PASS,
     5~10 % PASS + 주의 표식, >10 % REACTION FAIL. full 은 공통 기준 1e-6 그대로(바이트 불변).
     v0.24.5 개정(esl_validate_tiers.md §1.4 — D-0.24.5-VT-4, 의도 변경): 5~10 % = 조건부 PASS(cond_reasons REACTION),
@@ -499,13 +526,13 @@ def test_v0243_val_q1_fint_reaction_two_stage(golden_runs, tmp_path, scale, band
         assert ("REACTION" in v["cond_reasons"]) is (reac > 0.05)
         assert "REACTION_ABOVE_WARN" not in row["limits"]
     assert row["fail_reasons"] == v["fail_reasons"] and row["cond_reasons"] == v["cond_reasons"]
-    assert _root_hashes(out, golden_runs["bf"]["root"]) == _gold("bf")
+    assert _root_hashes(out, golden_runs["bf"]["root"]) == full_hashes["bf"]
     full = _j(out, pipeline.D_VAL, "validation.json")["criteria"]
     assert full["reaction_rel_max"] == 1e-6 and "reaction_warn_rel" not in full
 
 
 # ====================================================================== V-8 설정
-def test_v0243_val_8_settings(golden_runs, tmp_path, monkeypatch):
+def test_v0243_val_8_settings(golden_runs, full_hashes, tmp_path, monkeypatch):
     from esl import config as cfgm
 
     rj = _j(golden_runs["bf"]["out"], pipeline.RUN_JSON)
@@ -538,7 +565,7 @@ def test_v0243_val_8_settings(golden_runs, tmp_path, monkeypatch):
     for k in ("jig", "jig_disp", "jig_spring", "bforce", "fint"):
         assert (rows[k]["status"], rows[k]["code"]) == ("disabled", "VAL_SRC_DISABLED"), k
     assert rows["full"]["status"] == "done"
-    assert _root_hashes(r["out"], golden_runs["bf"]["root"]) == _gold("bf")
+    assert _root_hashes(r["out"], golden_runs["bf"]["root"]) == full_hashes["bf"]
     assert rec["config"]["snapshot"]["validation"]["sources"] == {"enabled": False}
 
 

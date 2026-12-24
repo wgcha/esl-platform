@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "gol
 import golden_jgx as GX  # noqa: E402
 
 
+@pytest.mark.recorded_golden
 @pytest.mark.parametrize("case", GX.CASES)
 def test_v0254_jig_grid_study_bytes(tmp_path, monkeypatch, case):
     gold = GX.load()

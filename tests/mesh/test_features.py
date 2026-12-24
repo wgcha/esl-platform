@@ -73,23 +73,40 @@ def test_moved_names_reexported():
     assert bs._node_graph is ft.node_graph and bs._loops is ft.boundary_loops
 
 
-@pytest.mark.parametrize("name", list(VARIANTS))
-def test_v0160_bytes_skip_policy(name):
-    """V-SR-1·22: features 없는 메시 → derive 요약(v0.16.1 칸 제외)·기저·판정(skip 정책)이 v0.16.0 과 같음.
+@pytest.fixture(scope="module", params=list(VARIANTS))
+def skip_run(request):
+    return request.param, golden_values(request.param, SKIP), GOLD["bead_select"][request.param]
+
+
+def _range_reset(gv) -> list:
+    return [w for b in gv["D"].beads for w in b.warnings if w["code"] == "SELECT_W_RANGE_RESET"]
+
+
+@pytest.mark.recorded_golden
+def test_v0160_bytes_skip_policy(skip_run):
+    """V-SR-1·22: features 없는 메시 → derive 요약(v0.16.1 칸 제외)·기저·좌표 바이트가 v0.16.0 과 같음."""
+    name, gv, gd = skip_run
+    if _range_reset(gv):                                                   # 의도된 변경(아래 시험)
+        return
+    for k in ("summary", "basis_npz", "basis_bin"):
+        assert gv[k] == gd[k], (name, k)
+    for got, exp in zip(gv["states"], gd["states"]):
+        assert got["x"] == exp["x"]
+
+
+def test_v0160_states_skip_policy(skip_run):
+    """V-SR-1·22: 정규화 sha·안마다의 판정(skip 정책)이 v0.16.0 과 같음.
     판정 순서 변경(SR-D-1, §5.7): v0.16.0 SKIPPED_FIXED 이면서 뒤집힘이 있던 안만 FAILED_MESH/SELECT_MORPH_INVERTED."""
-    gv = golden_values(name, SKIP)
-    gd = GOLD["bead_select"][name]
-    reset = [w for b in gv["D"].beads for w in b.warnings if w["code"] == "SELECT_W_RANGE_RESET"]
+    name, gv, gd = skip_run
+    assert gv["norm_sha"] == gd["norm_sha"]
+    reset = _range_reset(gv)
     if reset:
         # SR-D-32(의도된 변경): v0.16.0 기본 W 범위가 뒤집혀(하한 > 상한 — 행렬 422 라 쓸 수 없던 범위) 공칭 포함 범위로 고침 →
         # 그 비드 기저(R_auto)·요약만 다름. 이 경우만 바이트 대조 대신 뒤집힘이었음을 확인(h6wavy: [102.76, 74.45] → [49.63, 74.45])
         assert name == "h6wavy" and all(w["lo_mm"] > w["hi_mm"] and w["new_lo_mm"] < w["hi_mm"] for w in reset)
-        assert gv["norm_sha"] == gd["norm_sha"]
         return
-    for k in ("summary", "basis_npz", "basis_bin", "norm_sha"):
-        assert gv[k] == gd[k], (name, k)
+    assert len(gv["states"]) == len(gd["states"])
     for got, exp in zip(gv["states"], gd["states"]):
-        assert got["x"] == exp["x"]
         if exp["state"] == "SKIPPED_FIXED" and exp["inverted"] > 0:
             assert (got["state"], got["code"]) == ("FAILED_MESH", "SELECT_MORPH_INVERTED")
         else:

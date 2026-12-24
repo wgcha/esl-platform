@@ -1,5 +1,7 @@
-// openapi 스키마(docs/contracts/openapi_p1b.json components.schemas) ↔ src/api/types.ts 인터페이스 대조.
-// 규칙: 스키마마다 같은 이름의 interface(또는 type 별칭 객체)가 있어야 하고,
+// openapi 스키마(docs/contracts/openapi_p1b.json components.schemas) ↔ src/api 타입 대조.
+// 1) 생성물(generated.ts)이 openapi 와 같은지(gen-api.mjs). 2) 손 파일의 타입이 스키마와 맞는지.
+// 손 타입 형태: Gen.X · Known<Gen.X> · WithRequired<Gen.X, 키> · Narrow<…, { 좁힌 필드 }> (narrow.ts) · interface · 객체 type.
+// 규칙: 스키마마다 같은 이름의 타입이 있어야 하고,
 //   - 속성 키 집합이 같을 것(TS 에만/스키마에만 있는 키 = 오류),
 //   - 스키마 required 키는 TS 에서 선택(?)이 아닐 것,
 //   - 스키마가 null 을 허용하면(anyOf null) TS 타입에 null 이 있을 것, 허용하지 않으면 null 이 없을 것,
@@ -11,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { isFresh } from "./gen-api.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const openapiPath = process.argv[2] ?? path.resolve(root, "..", "docs", "contracts", "openapi_p1b.json");
@@ -23,8 +26,11 @@ const schemas = spec.components?.schemas ?? {};
 const extraTypeFiles = ["history.ts", "doe.ts", "library.ts"].map((f) => path.resolve(path.dirname(typesPath), f)).filter((f) => f !== typesPath && existsSync(f));
 const srcText = [typesPath, ...extraTypeFiles].map((f) => readFileSync(f, "utf8")).join("\n");
 const src = ts.createSourceFile(typesPath, srcText, ts.ScriptTarget.Latest, true);
+const genPath = path.resolve(path.dirname(typesPath), "generated.ts");
+const genSrc = ts.createSourceFile(genPath, existsSync(genPath) ? readFileSync(genPath, "utf8") : "", ts.ScriptTarget.Latest, true);
 
-/** 이름 → {members: Map<key, {optional, nullable, type}>} (interface + extends, type 리터럴) */
+const errors = [];
+/** 이름 → 타입 선언. members: Map<key, {optional, nullable, type}> */
 const decls = new Map();
 /** type 별칭 이름 → TypeNode (원시·유니온·참조 별칭 해석용) */
 const aliases = new Map();
@@ -32,8 +38,8 @@ function membersOf(nodes) {
   const out = new Map();
   for (const m of nodes) {
     if (!ts.isPropertySignature(m) || !m.name) continue;
-    const key = m.name.getText(src).replace(/^["']|["']$/g, "");
-    const t = m.type ? m.type.getText(src) : "unknown";
+    const key = m.name.getText().replace(/^["']|["']$/g, "");
+    const t = m.type ? m.type.getText() : "unknown";
     out.set(key, { optional: !!m.questionToken, nullable: topNullable(m.type), unknown: /^unknown$/.test(t.trim()), type: m.type });
   }
   return out;
@@ -46,25 +52,60 @@ function topNullable(t) {
   if (ts.isUnionTypeNode(t)) return t.types.some(topNullable);
   return false;
 }
-const pending = [];
-ts.forEachChild(src, (n) => {
-  if (ts.isInterfaceDeclaration(n)) {
-    const bases = (n.heritageClauses ?? []).flatMap((h) => h.types.map((t) => t.expression.getText(src)));
-    pending.push({ name: n.name.text, members: membersOf(n.members), bases });
-  } else if (ts.isTypeAliasDeclaration(n)) {
-    aliases.set(n.name.text, n.type);
-    if (ts.isTypeLiteralNode(n.type)) pending.push({ name: n.name.text, members: membersOf(n.type.members), bases: [] });
-    else if (/^Record<string,\s*never>$/.test(n.type.getText(src))) pending.push({ name: n.name.text, members: new Map(), bases: [] });
-  }
-});
-for (const p of pending) decls.set(p.name, p);
+/** 이름 → {members, bases} 또는 {type: 파생 별칭(Gen.X·Known·Narrow·WithRequired)} */
+function collect(file, prefix) {
+  ts.forEachChild(file, (n) => {
+    if (ts.isInterfaceDeclaration(n)) {
+      const bases = (n.heritageClauses ?? []).flatMap((h) => h.types.map((t) => t.expression.getText()));
+      decls.set(prefix + n.name.text, { members: membersOf(n.members), bases });
+    } else if (ts.isTypeAliasDeclaration(n)) {
+      const name = prefix + n.name.text;
+      const t = n.type;
+      const ref = ts.isTypeReferenceNode(t) ? t.typeName.getText() : null;
+      if (ref === "Known" || ref === "Narrow" || ref === "WithRequired" || (ref?.startsWith("Gen.") && !isEnumRef(ref))) {
+        decls.set(name, { type: t }); // interface 처럼 이름으로 남긴다(별칭 해석 안 함)
+        return;
+      }
+      aliases.set(name, t);
+      if (ts.isTypeLiteralNode(t)) decls.set(name, { members: membersOf(t.members), bases: [] });
+      else if (/^Record<string,\s*never>$/.test(t.getText())) decls.set(name, { members: new Map(), bases: [] });
+    }
+  });
+}
+const isEnumRef = (ref) => !!schemas[ref.slice(4)]?.enum;
+collect(genSrc, "Gen.");
+collect(src, "");
+
 function resolved(name, seen = new Set()) {
   const d = decls.get(name);
   if (!d || seen.has(name)) return null;
   seen.add(name);
+  if (d.type) return derived(d.type, seen);
   const m = new Map();
   for (const b of d.bases) for (const [k, v] of resolved(b, seen) ?? []) m.set(k, v);
   for (const [k, v] of d.members) m.set(k, v);
+  return m;
+}
+/** 파생 타입 식 → 속성 맵(모르는 형태는 null → "타입이 없음" 오류) */
+function derived(t, seen) {
+  if (ts.isTypeLiteralNode(t)) return membersOf(t.members);
+  if (!ts.isTypeReferenceNode(t)) return null;
+  const n = t.typeName.getText();
+  const [base, arg] = t.typeArguments ?? [];
+  if (n === "Known") return derived(base, seen); // 색인 시그니처만 뗌 — 이름 있는 속성은 그대로
+  if (n !== "Narrow" && n !== "WithRequired") return resolved(n, new Set(seen));
+  const m = derived(base, seen);
+  if (!m) return null;
+  if (n === "Narrow") {
+    const over = derived(arg, seen);
+    return over ? new Map([...m, ...over]) : null;
+  }
+  for (const lit of ts.isUnionTypeNode(arg) ? arg.types : [arg]) {
+    const k = lit.literal.text;
+    const v = m.get(k);
+    if (!v) errors.push(`${base.getText()}.${k}: WithRequired 에 적은 키가 타입에 없음`);
+    else m.set(k, { ...v, optional: false });
+  }
   return m;
 }
 
@@ -101,7 +142,7 @@ function tsCore(t) {
   }
   return t;
 }
-const refText = (t) => (t && ts.isTypeReferenceNode(t) ? t.typeName.getText(src) : null);
+const refText = (t) => (t && ts.isTypeReferenceNode(t) ? t.typeName.getText() : null);
 /** 별칭(type X = Y)을 따라가 실제 TypeNode. 인터페이스·Array·Record 는 그대로 */
 function deAlias(t, seen = new Set()) {
   t = unwrap(t);
@@ -171,18 +212,18 @@ function cmpType(where, s, t) {
     if (!target) return;
     if (target.enum) return cmpType(where, target, t);
     const c = deAlias(tsCore(t));
-    if (!c || c.union) return errors.push(`${where}: 스키마 ${rn}, TS 유니온 ${t.getText(src)}`);
+    if (!c || c.union) return errors.push(`${where}: 스키마 ${rn}, TS 유니온 ${t.getText()}`);
     const n = refText(c);
     if (n === rn) return; // 같은 이름 interface — 그 interface 는 최상위에서 대조
     if (n && decls.has(n)) return cmpObject(`${where}(${n}↔${rn})`, target, resolved(n));
     if (ts.isTypeLiteralNode(c)) return cmpObject(where, target, membersOf(c.members));
-    return errors.push(`${where}: 스키마 ${rn}(객체), TS ${t.getText(src)}`);
+    return errors.push(`${where}: 스키마 ${rn}(객체), TS ${t.getText()}`);
   }
   if (sc.anyOf || sc.oneOf || sc.allOf) return; // 여러 타입 허용 — 대조 생략
   const want = PRIM[sc.type] ?? (sc.properties ? "object" : sc.enum ? (typeof sc.enum[0] === "number" ? "number" : "string") : null);
   if (!want) return;
-  if (tk === "mixed") return errors.push(`${where}: 스키마 ${want}, TS ${t.getText(src)}(여러 종류)`);
-  if (tk !== want) return errors.push(`${where}: 타입 불일치 (스키마 ${sc.type ?? want}, TS ${t.getText(src)})`);
+  if (tk === "mixed") return errors.push(`${where}: 스키마 ${want}, TS ${t.getText()}(여러 종류)`);
+  if (tk !== want) return errors.push(`${where}: 타입 불일치 (스키마 ${sc.type ?? want}, TS ${t.getText()})`);
   if (want === "array" && sc.items) {
     const el = arrayElem(t);
     if (el) cmpType(`${where}[]`, sc.items, el);
@@ -214,8 +255,8 @@ function cmpObject(where, schema, ms) {
     for (const k of ms.keys()) if (!(k in props)) errors.push(`${where}.${k}: 스키마에 없는 키(TS 에만 있음)`);
 }
 
-const errors = [];
 let checked = 0;
+if (!isFresh(spec, genPath)) errors.push("generated.ts 가 openapi 와 다릅니다 — npm run gen:api 로 다시 만드세요");
 for (const [name, schema] of Object.entries(schemas)) {
   if (schema.enum) continue; // 열거형은 참조하는 쪽에서 원시 타입으로 대조
   const ms = resolved(name);
@@ -260,4 +301,4 @@ if (errors.length) {
   console.error(`check:api 실패 (${errors.length}건)\n` + errors.map((e) => "  - " + e).join("\n"));
   process.exit(1);
 }
-console.log(`check:api 통과: 스키마 ${checked}개 = types.ts, endpoints.ts·p3.ts·history.ts·opt.ts·doe.ts·library.ts·scx.ts${verifyInSpec ? "·verify.ts" : ""} 경로 모두 openapi 에 있음`);
+console.log(`check:api 통과: 스키마 ${checked}개 = generated.ts 최신·types.ts, endpoints.ts·p3.ts·history.ts·opt.ts·doe.ts·library.ts·scx.ts${verifyInSpec ? "·verify.ts" : ""} 경로 모두 openapi 에 있음`);

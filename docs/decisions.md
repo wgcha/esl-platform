@@ -828,3 +828,5 @@
 - (0.26.0 D-0.26.0-1, 2026-12-23 사용자 "단면 조사랑 대표 지수만 표시", 순서 "화면부터 4단계 순서대로") ③·④ 화면 = 대표 지수 MAC·최대 변위 오차(umax) + 3D·단면 조사. 주요 수치는 보고서에, 나머지(변형 RMS·ΣF·ΣM 오차 등)는 결과 받기(zip)의 run.json·04_esl/esl_summary.json 에 있음(군집 합력은 화면에서 제거), 판정·등록 기준 불변. 계약 esl_simple_screens.md.
 - (0.26.0 D-0.26.0-2, 2026-12-23) ③·④ 기본 출처 = `view3d.case_src_default` 한 곳, 기본값 full → jig_spring(근거: 전 노드 ESL 검증은 F = K·u 를 다시 푸는 왕복이라 재현도를 말해 주지 않음). umax 오차는 `disp.umax_err`(recon_report 식 재사용) — migration 없음.
 - (0.26.0 D-0.26.0-3, 2026-12-23 사용자 "MAC과 최대 변위 오차로 판정") 지그 스프링·지그 변위 새 검증의 판정 = MAC(≥ 0.95·조건부 ≥ 0.90) + |최대 변위 오차|(≤ 10 %·조건부 ≤ 20 %). 근거: 기준 Case MAC 0.994·최대 변위 오차 −5.7 %, 숫자는 임시값. 선언 = `VAL_PLAN` 열 `judge`(full|index) + `val_metrics.INDEX_ROWS`, 전 노드(등록 기준)·다른 출처·옛 결과 불변. 계약 esl_simple_screens.md §6.
+- (0.26.1 D-0.26.1-1, 2026-12-23 사용자 확정) 작업 절차 = 큰 변경·작은 변경 2단계 — 내용은 AGENTS.md "작업 절차" 한 곳.
+- (0.26.1 D-0.26.1-2, 2026-12-23) 기본값·예시·버전 한 곳: bead_doe·opt_run·fs_retry 기본값 = 코어 DEFAULTS(pydantic 은 형·범위만), 예시 yaml 2개 = 틀 `config/esl_platform.example.tmpl.yaml` + 코드 기본값에서 생성(`scripts/gen_config_examples.py`), 버전 = VERSION·CHANGELOG 제목만(openapi_p1b.json 의 info.version 은 고정 문구).

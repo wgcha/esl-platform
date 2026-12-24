@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import ast
 import copy
+import datetime
 import hashlib
 import json
 import os
 import re
 import shutil
+import types
 
 import numpy as np
 import pytest
@@ -41,6 +43,18 @@ def golden_runs(tmp_path_factory):
     return runs
 
 
+@pytest.fixture
+def fixed_now(monkeypatch):
+    """보고서 머리의 "생성 <시각>" 을 고정 — 두 번 그린 보고서를 바이트로 비교하는 시험이 초가 넘어갈 때만 실패하던 원인."""
+    from esl.report import case_report
+
+    class _Now(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+    monkeypatch.setattr(case_report, "_dt", types.SimpleNamespace(datetime=_Now, timezone=datetime.timezone))
+
+
 def _j(*p):
     with open(os.path.join(*p), encoding="utf-8") as fh:
         return json.load(fh)
@@ -68,33 +82,45 @@ def back_hash(rel: str, out: str, root: str) -> str:
     return G.file_hash(p, root)
 
 
+def _segments(name, r) -> dict:
+    """새 보고서 조각 해시(의도 차이 — 색·설정 sha·배지 CSS — 는 되돌림)."""
+    html = G._read(os.path.join(r["out"], pipeline.D_REPORT, "report.html"))
+    if name == "jig":                                    # v0.26.0: 지그 두 출처가 조건부면 붙는 배지 CSS(의도) — head 비교에서 뺌
+        html = html.replace(H.CSS_COND, "")
+    return G.report_segments(VC.back_color_v0250(VC.back_cfg_sha_text(html, r["out"])), r["root"])  # §12 설정 sha·v0.25.1 색
+
+
+def test_v0245_vt_6_file_set_and_back_conversion(golden_runs):
+    """V-0245-VT-6: 파일 목록·보고서 절 목록 = v0.24.4 기록, 모든 파일이 옛 형식으로 되돌려짐(validation.csv = validation.json 그대로 쓴 것,
+    출처 표의 새 열·설명은 정해진 것뿐 — 되돌림 도구 안의 단언)."""
+    gold = G.load_golden()
+    assert gold["recorded_at_commit"].startswith("77212df5") and set(gold["cases"]) == set(G.CASES)
+    for name, r in golden_runs.items():
+        g = gold["cases"][name]
+        assert set(G.snapshot(r["out"], r["root"])["files"]) == set(g["files"]), name        # 파일 세트 불변
+        assert all(back_hash(f, r["out"], r["root"]) for f in g["files"])
+        assert set(_segments(name, r)) == set(g["report"]), name
+
+
+@pytest.mark.recorded_golden
 def test_v0245_vt_6_golden_v0244_plus_intended_only(golden_runs):
     """V-0245-VT-6: 05_val(루트·출처 폴더·sources.json)·06_export·07_report·단계 요약 = v0.24.4 기록값 + 의도 차이만.
     보고서: 되돌린 문서로 다시 그린 보고서 = 옛 바이트(옛 결과 재생성 = 저장 판정 그대로), 새 보고서는 5절 판정 머리·출처 표만 다름."""
     cur = {name: G.snapshot(r["out"], r["root"]) for name, r in golden_runs.items()}
     G.record_if_asked(cur)
     gold = G.load_golden()["cases"]
-    assert set(gold) == set(G.CASES)
     for name, r in golden_runs.items():
         g = gold[name]
-        assert set(cur[name]["files"]) == set(g["files"]), name                      # 파일 세트 불변
         diff = [f for f in sorted(g["files"]) if back_hash(f, r["out"], r["root"]) != g["files"][f]]
         assert diff == [], (name, diff)
         rj = _j(r["out"], pipeline.RUN_JSON)
         assert G.norm_summary(VC.back_summary(rj["stages"]["validate"]["summary"],
                                               os.path.join(r["out"], pipeline.D_VAL))) == g["summary"], name
-        rep = os.path.join(r["out"], pipeline.D_REPORT, "report.html")
-        html = G._read(rep)
-        if name == "jig":                                    # v0.26.0: 지그 두 출처가 조건부면 붙는 배지 CSS(의도) — head 비교에서 뺌
-            html = html.replace(H.CSS_COND, "")
-        seg = G.report_segments(VC.back_color_v0250(VC.back_cfg_sha_text(html, r["out"])), r["root"])  # §12 설정 sha·v0.25.1 색
+        seg = _segments(name, r)
         changed = sorted(k for k in g["report"] if seg.get(k) != g["report"][k])
-        assert set(seg) == set(g["report"]), name
         assert set(changed) <= {"validation.judge", "validation.val_src"}, (name, changed)
         assert "validation.judge" in changed, name                                    # MAC 행·설명 문장(의도)
     # 옛 판정과 다른 출처(jig_disp·jig_spring: 1 % < RMS ≤ 10 % → DISP_RMS 가 FAIL 에서 조건부로) — 되돌림이 그것을 복원
-    gj = G.load_golden()
-    assert gj["recorded_at_commit"].startswith("77212df5")
 
 
 def test_v0245_vt_7_sources_same_values_everywhere(golden_runs):
@@ -158,7 +184,7 @@ def test_v0260_s1_umax_err_every_source(golden_runs):
     assert seen == set(vs.KEYS) and -1.0 in signs                              # 6출처 모두, 부호 보존
 
 
-def test_v0260_s7_report_ignores_umax_err(golden_runs, tmp_path):
+def test_v0260_s7_report_ignores_umax_err(golden_runs, fixed_now, tmp_path):
     """V-0260-S7: 새 키가 있든 없든(= 변경 전 산출물) 보고서 글자가 같다."""
     from esl.report import case_report
     out = golden_runs["jig"]["out"]
@@ -449,7 +475,7 @@ def test_v0245_vt_10_core_gates_no_direct_pass_compare():
 
 
 # ====================================================================== V-12(코어) 보고서
-def test_v0245_vt_12_report_new_rows_and_old_render(golden_runs):
+def test_v0245_vt_12_report_new_rows_and_old_render(golden_runs, fixed_now):
     out = golden_runs["jig"]["out"]
     html = G._read(os.path.join(out, pipeline.D_REPORT, "report.html"))
     blk = html[html.index("<!--val-src-->"):html.index("<!--/val-src-->")]
@@ -570,12 +596,11 @@ def _tree_sha(d):
     return out
 
 
-@pytest.mark.parametrize("name", ["jig", "never"])
-def test_v0245_vt_8_old_results_report_stage_reads_only(golden_runs, tmp_path, name):
-    """옛 형식 05_val(v0.24.4 와 같은 문서)로 report 단계 → 05_val 파일 바이트 불변(다시 쓰지 않음), 보고서 = v0.24.4 골든
-    (출처 표의 MAC "—" 열·설명 끝 문장만 추가), 판정 머리 = 저장 판정(옛 단일 기준 — 재판정 없음)."""
-    r = golden_runs[name]
-    out = os.path.join(str(tmp_path), "out")
+@pytest.fixture(scope="module", params=["jig", "never"])
+def old_report(request, golden_runs, tmp_path_factory):
+    """옛 형식 05_val(v0.24.4 와 같은 문서)로 report 단계를 돌린 결과."""
+    r = golden_runs[request.param]
+    out = os.path.join(str(tmp_path_factory.mktemp("old")), "out")
     shutil.copytree(r["out"], out)
     VC.back_tree(out)
     vd = os.path.join(out, pipeline.D_VAL)
@@ -584,10 +609,23 @@ def test_v0245_vt_8_old_results_report_stage_reads_only(golden_runs, tmp_path, n
     assert v["verdict_scheme"] == "disp_primary/1" and "cond_reasons" not in v
     rec = pipeline.run(config_path=r["cfg"], rad=r["c"]["rad"], results=r["c"]["csv"], out=out, stage="report",
                        echo=lambda *_: None)
-    assert _tree_sha(vd) == before
-    assert rec["stages"]["report"]["summary"]["verdict"] == v["verdict"]
+    return {"name": request.param, "r": r, "out": out, "before": before, "after": _tree_sha(vd), "v": v, "rec": rec}
+
+
+def test_v0245_vt_8_old_results_report_stage_reads_only(old_report):
+    """05_val 파일 바이트 불변(다시 쓰지 않음), 판정 머리 = 저장 판정(옛 단일 기준 — 재판정 없음)."""
+    assert old_report["after"] == old_report["before"]
+    assert old_report["rec"]["stages"]["report"]["summary"]["verdict"] == old_report["v"]["verdict"]
+    html = G._read(os.path.join(old_report["out"], pipeline.D_REPORT, "report.html"))
+    VC.back_color_v0250(VC.back_cfg_sha_text(VC.strip_val_src_tiers(html), old_report["out"]))     # 의도 차이가 정해진 것뿐(도구 안 단언)
+
+
+@pytest.mark.recorded_golden
+def test_v0245_vt_8_old_results_report_equals_recorded(old_report):
+    """옛 결과로 다시 그린 보고서 = v0.24.4 골든(출처 표의 MAC "—" 열·설명 끝 문장만 추가)."""
+    r, out = old_report["r"], old_report["out"]
     html = G._read(os.path.join(out, pipeline.D_REPORT, "report.html"))
-    gold = G.load_golden()["cases"][name]
+    gold = G.load_golden()["cases"][old_report["name"]]
     html = VC.back_cfg_sha_text(VC.strip_val_src_tiers(html).replace(out, r["out"]), out)   # 사본 경로·§12 되돌림 설정 sha
     html = VC.back_color_v0250(html)                                                       # v0.25.1 색 코드(V-0251-10 개정)
     assert G.text_hash(html, r["root"]) == gold["files"]["07_report/report.html"]

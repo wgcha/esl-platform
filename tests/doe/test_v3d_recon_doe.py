@@ -70,6 +70,11 @@ def vrun(tmp_path_factory):
     return {"out": out, "ids": ids}
 
 
+def test_existing_view3d_file_set_kept(vrun):
+    assert set(_rj(GOLDEN)["files"]) <= set(view3d_hashes(vrun["out"]))       # 옛 파일은 모두 그대로 있음(새 파일만 더함)
+
+
+@pytest.mark.recorded_golden
 def test_existing_view3d_files_equal_v0240_golden(vrun):
     cur = view3d_hashes(vrun["out"])
     if os.environ.get("ESL_GOLDEN_RECORD") == "1" and not os.path.isfile(GOLDEN):
@@ -78,7 +83,6 @@ def test_existing_view3d_files_equal_v0240_golden(vrun):
                       indent=1, sort_keys=True)
             fh.write("\n")
     gold = _rj(GOLDEN)
-    assert set(gold["files"]) <= set(cur)                                     # 옛 파일은 모두 그대로 있음(새 파일만 더함)
     if gold["env"] != env_sig():
         pytest.skip(f"환경 서명이 골든과 다름({env_sig()} ≠ {gold['env']}) — recon 끔/켬 대조 시험으로 대신")
     assert {k: cur[k] for k in gold["files"]} == gold["files"]
