@@ -1,7 +1,7 @@
 """④ 세분화 폴백 계획(계약 esl_compare_mesh_options.md C2-D-18~22, §4A).
 
 기본 h(3 mm)로 CAD 메시가 실패한 형상만 요소를 더 잘게 짜서 다시 시도한다. 이 모듈은 **계획**(시도 목록·요소 수 예측·
-상한 판정)과 gmsh 세션 안 면 찾기만 한다. 실행(시도 폴더·``run_isolated``·성공본 교체)은 워커 ``stages._cmp_mesh_shape``.
+상한 판정)과 gmsh 세션 안 면 찾기만 한다. 실행(시도 폴더·``run_isolated``·성공본 교체)은 워커 ``stage_mesh_ladder._cmp_mesh_shape``.
 
 - ``plan(stage, prev_meta, h, cfg, avail_bytes)`` → 시도 목록. stage = cad | refine_local | refine_global | defeature | remesh.
   defeature(v0.16.1 esl_select_relax.md §5A.1) = 시도 2개(compound 켬 → compound 면 실패 때만 compound 끔, only_if).

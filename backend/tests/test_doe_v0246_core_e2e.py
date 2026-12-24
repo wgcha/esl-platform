@@ -36,6 +36,7 @@ from test_doe_jig_view_api import _run_job  # noqa: E402
 from test_doe_rank_metric_api import _done  # noqa: E402
 
 from esl.doe import DEFAULTS  # noqa: E402
+from esl.doe import stage_jig_view, stage_sources  # noqa: E402
 from esl.doe import stages as stg  # noqa: E402
 from esl.library import _util as U  # noqa: E402
 
@@ -49,7 +50,7 @@ def _core(base: Path, *, jig_diag: bool = True, view3d_jig: bool = True):
         doe["cfg"] = {**T.CFG_FULL, "bead_doe": {"enabled": True, "view3d": view3d}}
     rank = T.rank_snap(jig=copy.deepcopy(DEFAULTS["rank"]["jig"]))        # v0.24.5 기본 — 법선·[prescribed, spring]
     out, post, _ids = T.run(str(base / "o"), doe, mesh, rank=rank)
-    sp = Path(out) / "post" / stg.JIG_VIEW_JSON
+    sp = Path(out) / "post" / stage_jig_view.JIG_VIEW_JSON
     side = json.loads(sp.read_text(encoding="utf-8")) if sp.is_file() else None
     return out, post, side, doe, rank
 
@@ -88,7 +89,7 @@ def test_core_sidecar_keys_reach_api(client, world, engine, esl_root, core_on): 
     # SOURCE_ADD 행(src 열) ↔ 코어 v3d_store=sidecar 행 ↔ methods 키
     from esl_platform.api.services.doe import SOURCE_ADD
 
-    side_rows = {r["key"] for r in stg.RANK_SOURCES if r["v3d_store"] == "sidecar"}
+    side_rows = {r["key"] for r in stage_sources.RANK_SOURCES if r["v3d_store"] == "sidecar"}
     assert {r["src"] for r in SOURCE_ADD.values() if r.get("src")} == side_rows == set(o["jig"]["methods"])
     assert o["source_add"]["jig_disp"]["available"] and o["source_add"]["jig_spring"]["available"]
 
@@ -98,7 +99,7 @@ def test_regen_carry_keys_match_backend_rows(core_on, tmp_path):
     out, _post, side, doe, rank = core_on
     outr = str(tmp_path / "_doe")
     shutil.copytree(out, outr)
-    sp = os.path.join(outr, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(outr, "post", stage_jig_view.JIG_VIEW_JSON)
     U.write_json(sp, {k: v for k, v in side.items() if k not in (*SRC_KEYS, "view3d_src_seconds")})
     stg.run_stage({"stage": "bd_post", "out": outr, "doe": {**doe, "rank": rank, "rev": 1, "post_mode": "view3d"}}, lambda s: None)
     again = U.read_json(sp)

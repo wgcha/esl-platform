@@ -70,18 +70,18 @@ def _ctx(tmp_path, bead_doe, **doe):
 
 def test_step_graph_hash_v0180(tmp_path):
     """기본 설정 ①② 해시 = 상수, step_graph 를 바꿔도 ①② 불변, select_base step 스터디만 바뀜(기본값이면 같음)."""
-    from esl.doe import stages as stg
+    from esl.doe import stage_design, stage_select
     on = {"enabled": True}
     alt = {"enabled": True, "select": {"step_graph": {"timeout_s": 400, "region": {"mode": "all"}}}}
     for base in (None, "mesh"):
         kw = {"select_base": base} if base else {}
         for bd in (on, alt):
             c = _ctx(tmp_path, bd, **kw)
-            assert stg._cfg_hash(c) == V0160_CFG_HASH and stg._sel_cfg_sha(c) == V0160_SEL_CFG_SHA
+            assert stage_design._cfg_hash(c) == V0160_CFG_HASH and stage_select._sel_cfg_sha(c) == V0160_SEL_CFG_SHA
     c0 = _ctx(tmp_path, on, select_base="step")
     c1 = _ctx(tmp_path, alt, select_base="step")
-    assert stg._cfg_hash(c0) == V0160_CFG_HASH and stg._sel_cfg_sha(c0) == V0160_SEL_CFG_SHA
-    assert stg._cfg_hash(c1) != V0160_CFG_HASH and stg._sel_cfg_sha(c1) != V0160_SEL_CFG_SHA
+    assert stage_design._cfg_hash(c0) == V0160_CFG_HASH and stage_select._sel_cfg_sha(c0) == V0160_SEL_CFG_SHA
+    assert stage_design._cfg_hash(c1) != V0160_CFG_HASH and stage_select._sel_cfg_sha(c1) != V0160_SEL_CFG_SHA
     assert "step_graph" not in bs.select_hash_view(copy.deepcopy(DEFAULTS["select"]), step=True)
     assert bs.HASH_NEW_KEYS_V0180 == ("step_graph",)
 

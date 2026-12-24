@@ -1,4 +1,4 @@
-"""하위 작업 하중 출처 찾기 — 스터디(``esl.doe.stages._ns_find``)·비드 최적화(워커 OPT_LOAD·OPT_PREP) 공용
+"""하위 작업 하중 출처 찾기 — 스터디(``esl.doe.stage_nodal._ns_find``)·비드 최적화(워커 OPT_LOAD·OPT_PREP) 공용
 (계약 docs/contracts/esl_jig_case.md §9, 결정 D-0.24.4-JIG-14·D-0.24.3-VAL-16).
 
 ``find(key, meta, raw) -> (dir | None, doc | None, f | None, bc | None, why)``

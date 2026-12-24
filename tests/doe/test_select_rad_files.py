@@ -1,4 +1,4 @@
-"""BS-D-14·§8.3: select 산출물 rad 사본 대상(``stages._sel_rad_files``)·쓰기(``stages._sel_best``).
+"""BS-D-14·§8.3: select 산출물 rad 사본 대상(``stage_select._sel_rad_files``)·쓰기(``stage_select._sel_best``).
 
 - 파일 집합 = ``prep/assem_full.json`` 매니페스트(있으면) | 기준 rad include 트리(``include_path_map`` 반영) — Case 폴더를
   os.walk 로 훑지 않으므로 Case 폴더 안 관계없는 .rad 사본(대상 노드를 가져도)은 복사되지 않는다.
@@ -13,7 +13,9 @@ import os
 
 import numpy as np
 import pytest
+import stage_patch
 
+from esl.doe import stage_select
 from esl.doe import stages as S
 from esl.errors import EslError
 
@@ -66,7 +68,7 @@ def _ctx(w) -> S.Ctx:
 
 def test_include_tree_only_and_outside_include(world):
     c = _ctx(world)
-    got = S._sel_rad_files(c, np.array(NIDS, dtype=np.int64))
+    got = stage_select._sel_rad_files(c, np.array(NIDS, dtype=np.int64))
     rels = [r for r, _ in got]
     assert rels == ["_ext/mapped/mapped.inc", "_ext/shared/far.inc", "inc/part.inc"]
     assert "old_copy.rad" not in rels and "inc/backup_part.inc" not in rels                  # 관계없는 사본 제외
@@ -87,20 +89,20 @@ def test_manifest_preferred(world):
         {"rel": "_ext1/shared/far.inc", "src": far, "sha256": U.sha256_file(far)}]}
     (world["out"] / "prep" / "assem_full.json").write_text(json.dumps(man), encoding="utf-8")
     c = _ctx(world)
-    got = S._sel_rad_files(c, np.array(NIDS, dtype=np.int64))
+    got = stage_select._sel_rad_files(c, np.array(NIDS, dtype=np.int64))
     assert [r for r, _ in got] == ["_ext1/shared/far.inc", "inc/part.inc"] and c._sel_rad_source == "assem_full"
     # 준비 뒤 원본이 바뀌면 INPUT_CHANGED
     with open(far, "a", encoding="latin-1") as fh:
         fh.write("# changed\n")
     with pytest.raises(EslError) as ei:
-        S._sel_rad_files(_ctx(world), np.array(NIDS, dtype=np.int64))
+        stage_select._sel_rad_files(_ctx(world), np.array(NIDS, dtype=np.int64))
     assert ei.value.code == "INPUT_CHANGED"
 
 
 def test_missing_include_fails(world):
     world["rad"].write_text("/BEGIN\nm\n#include inc/nope.inc\n#include inc/part.inc\n/END\n", encoding="latin-1")
     with pytest.raises(EslError) as ei:
-        S._sel_rad_files(_ctx(world), np.array(NIDS, dtype=np.int64))
+        stage_select._sel_rad_files(_ctx(world), np.array(NIDS, dtype=np.int64))
     assert ei.value.code == "RAD_PARSE_ERROR"
 
 
@@ -121,13 +123,13 @@ def test_best_writes_only_work_copies(world, monkeypatch):
     monkeypatch.setattr(sc, "load_base", lambda _p: (types.SimpleNamespace(mesh=mesh), None))
     monkeypatch.setattr(ev, "load_design", lambda _d: {"x": x1})
     monkeypatch.setattr(export_mesh, "write", lambda bd, m, **kw: [])
-    monkeypatch.setattr(S, "_sel_rev_doc", lambda c: {"selection_sha256": "a" * 64, "basis_sha256": "b" * 64})
-    monkeypatch.setattr(S, "_sel_fixed_comment", lambda c, t, did, x: ([], []))   # v0.16.1 경고 없는 안
+    stage_patch.patch(monkeypatch, "_sel_rev_doc", lambda c: {"selection_sha256": "a" * 64, "basis_sha256": "b" * 64})
+    stage_patch.patch(monkeypatch, "_sel_fixed_comment", lambda c, t, did, x: ([], []))   # v0.16.1 경고 없는 안
     before = _tree(world["inp"])
     c = _ctx(world)
     bd = str(world["out"] / "best" / "d001")
     os.makedirs(bd)
-    files = S._sel_best(c, "d001", bd)
+    files = stage_select._sel_best(c, "d001", bd)
     assert files == ["include/_ext/mapped/mapped.inc", "include/_ext/shared/far.inc", "include/inc/part.inc",
                      "selection.json"]
     assert _tree(world["inp"]) == before                                                   # 원본 무쓰기

@@ -2,7 +2,7 @@
 결정 D-0.24.4-JIG-2~10).
 
 - 방식 표 ``METHODS``(fixed 고정 · prescribed 강제 변위 · spring 스프링)·tie 구속 성분 표 ``TIE_DOFS``(normal 법선 — 새 기본 ·
-  translation 병진 — 옛). 호출부(Case ``pipeline._jig_esl``·스터디 ``stages._jig_*``·검증 ``_SUPPORT_FN``)는 **열 값만** 읽고
+  translation 병진 — 옛). 호출부(Case ``pipeline._jig_esl``·스터디 ``esl.doe.stage_jig*``·검증 ``_SUPPORT_FN``)는 **열 값만** 읽고
   방식·출처 이름으로 분기하지 않는다(AGENTS.md D-0.20.0-CODE). 이 모듈 안도 같은 규칙(열 값으로 동작을 고름).
 - 경계 = 구속 행 (노드, 단위 방향 d̂, 값 v)(d̂ᵀu = v) + 스프링 행 (노드, d̂, k, 바닥 g). 해는 ``ShellModel.factorize_bc``
   (국부 틀) 또는 축 방향 구속만이면 ``ShellModel.factorize``(옛 spc 경로 — 같은 해) — 자료로 고름(이름 분기 없음).

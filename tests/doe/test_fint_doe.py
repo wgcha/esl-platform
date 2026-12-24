@@ -13,12 +13,13 @@ import test_bforce_doe as B
 import test_jig_stages as T
 
 from esl.doe import rank as rk
+from esl.doe import stage_jig_view, stage_nodal_view, stage_sources
 from esl.doe import stages as stg
 from esl.doe import eval_region as evr
 from esl.library import _util as U
 from esl.mech import bforce as bfm
 
-FI = stg.NODAL_BY_KEY["fint"]
+FI = stage_sources.NODAL_BY_KEY["fint"]
 EV = {"mode": "exclude_free_edges", "free_edge_mm": 15.0, "boxes": []}
 
 
@@ -54,14 +55,14 @@ def frun(tmp_path_factory):
 
 
 def _v(out, ns):
-    return U.read_json(os.path.join(out, "post", stg._nf(ns, "view")))
+    return U.read_json(os.path.join(out, "post", stage_sources._nf(ns, "view")))
 
 
 def test_v0240_f_fint_view_block_3d(frun):
     out = frun["out"]
     sd_ = _v(out, FI)
     blk = sd_["fint"]
-    assert sd_["schema"] == stg.BF_VIEW_SCHEMA and sd_["load_source"] == "fint" and blk["source"] == "fint"
+    assert sd_["schema"] == stage_nodal_view.BF_VIEW_SCHEMA and sd_["load_source"] == "fint" and blk["source"] == "fint"
     assert blk["status"] == "ok" and blk["grade_min"] == "fint" and blk["limits"] == []
     e0 = blk["entries"][0]
     assert e0["plastic_frac"] == pytest.approx(0.031) and e0["plastic_max"] == pytest.approx(0.042)
@@ -75,7 +76,7 @@ def test_v0240_f_fint_view_block_3d(frun):
     assert all(os.path.isdir(os.path.join(out, "post", "view3d", n)) for n in sd_["view3d_fi_ref"].values())
     assert all("_fi_e" in n for n in sd_["view3d_fi_ref"].values())
     # 경계력 블록(같은 형식): 내력 전용 값 null, 소성은 Case 에 있으면 표시
-    bb = _v(out, stg.NODAL_BY_KEY["bforce"])["bforce"]
+    bb = _v(out, stage_sources.NODAL_BY_KEY["bforce"])["bforce"]
     assert bb["source"] == "bforce" and bb["entries"][0]["n_shared"] is None and bb["entries"][0]["unbalanced"] is None
 
 
@@ -86,8 +87,8 @@ def test_v0240_f_d_tabs_independent(frun):
     for x in vf["ranking"] + [vf["baseline"]]:
         assert not ({"C_jig", "score_jig", "umax_jig", "score_solve", "C_solve", "imbalance_max", "C_bf", "C_fi"} & set(x))
         assert "C_bf" not in json.dumps(x) and "umax_bf" not in json.dumps(x)
-    vb = _v(out, stg.NODAL_BY_KEY["bforce"])["rank_views"]["bforce"]
-    jv = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    vb = _v(out, stage_sources.NODAL_BY_KEY["bforce"])["rank_views"]["bforce"]
+    jv = U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     for x in vb["ranking"] + jv["rank_views"]["jig"]["ranking"] + jv["rank_views"]["full"]["ranking"]:
         assert "C_fi" not in json.dumps(x) and "umax_fi" not in json.dumps(x)
     res = U.read_json(os.path.join(out, "post", "result.json"))
@@ -102,9 +103,9 @@ def test_v0240_f_f_umax_eval_region(frun):
     res = U.read_json(os.path.join(out, "post", "result.json"))
     ev_ = res["eval_region"]
     assert ev_["mode"] == "exclude_free_edges" and 0 < ev_["n_nodes"] < ev_["n_total"]
-    jv = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    jv = U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     views = {"main": res, "jig": jv["rank_views"]["jig"], "full": jv["rank_views"]["full"],
-             "bforce": _v(out, stg.NODAL_BY_KEY["bforce"])["rank_views"]["bforce"], "fint": _v(out, FI)["rank_views"]["fint"]}
+             "bforce": _v(out, stage_sources.NODAL_BY_KEY["bforce"])["rank_views"]["bforce"], "fint": _v(out, FI)["rank_views"]["fint"]}
     for k, v in views.items():
         rows = v["ranking"] + [v["baseline"]]
         for x in rows:
@@ -166,7 +167,7 @@ def test_v0240_f_g_add_fint_existing_study(tmp_path):
     old_cfg = {**doe["cfg"], "bead_doe": {**doe["cfg"]["bead_doe"], "fint": {"enabled": False}}}
     out, post, ids = T.run(str(tmp_path / "o"), {**doe, "cfg": old_cfg}, mesh, rank=T.rank_snap())
     assert not os.path.isfile(os.path.join(out, "post", "fint_view.json"))
-    assert os.path.isfile(os.path.join(out, "post", stg.BF_VIEW_JSON))
+    assert os.path.isfile(os.path.join(out, "post", stage_nodal_view.BF_VIEW_JSON))
     h0 = _hashes(out)
     spec = {"stage": "bd_post", "out": out, "doe": {**doe, "cfg": old_cfg, "rank": T.rank_snap(), "rev": 1,
                                                     "post_mode": "fint", "fint_cfg": {"enabled": True}}}

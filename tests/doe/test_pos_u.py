@@ -11,7 +11,9 @@ from _bg_util import CFG, esl_mesh
 
 from esl.doe import DEFAULTS
 from esl.doe import bead_graph as bgr
+from esl.doe import load_transfer as ltm
 from esl.doe import matrix as mx
+from esl.doe import stage_common, stage_design, stage_load, stage_pos_u, stage_select
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.errors import EslError
@@ -132,7 +134,7 @@ def test_plan_tables():
 
 def test_plan_loads_placement_signature():
     import inspect
-    sig = inspect.signature(stg._plan_loads)
+    sig = inspect.signature(stage_load._plan_loads)
     assert list(sig.parameters)[-2:] == ["srcs", "placement"] and sig.parameters["placement"].default is None
 
 
@@ -180,16 +182,16 @@ def test_spatial_result_and_prep(SPW):
     assert res["noise_floor"] >= DEFAULTS["load_follow"]["noise_floor_min"]
     assert sum(w.startswith("LOAD_FOLLOW_SPATIAL:") for w in res["warnings"]) == 1
     assert sum(w.startswith("PU_LIN_SKIPPED:") for w in res["warnings"]) == 1
-    doc = U.read_json(os.path.join(out, "prep", stg.LF_JSON))
-    assert doc["schema"] == stg.LF_SCHEMA and set(doc) >= {"mode", "cell_mm", "node", "d000_shift_rel", "jig", "transfer"}
+    doc = U.read_json(os.path.join(out, "prep", stage_common.LF_JSON))
+    assert doc["schema"] == stage_pos_u.LF_SCHEMA and set(doc) >= {"mode", "cell_mm", "node", "d000_shift_rel", "jig", "transfer"}
     d0 = U.read_json(os.path.join(out, "run", "designs", "d000", "result.json"))
     for p in d0["per_esl"]:
-        assert all(p[k] is None for k in stg.LF_NULL_KEYS) and p["umax_def"] is not None
+        assert all(p[k] is None for k in stage_pos_u.LF_NULL_KEYS) and p["umax_def"] is not None
         for src, pe in (("jig_disp", "jd"), ("jig_spring", "js")):
             assert p[f"C_{pe}"] == pytest.approx(doc["jig"][src][p["entry_id"]]["E"], rel=1e-12)
     for x in m["designs"][1:]:
         r = U.read_json(os.path.join(out, "run", "designs", x["id"], "result.json"))
-        assert all(p[k] is None for p in r["per_esl"] for k in stg.LF_NULL_KEYS)
+        assert all(p[k] is None for p in r["per_esl"] for k in stage_pos_u.LF_NULL_KEYS)
     assert os.path.isfile(os.path.join(out, "prep", "sm_ref.npz"))
 
 
@@ -201,7 +203,7 @@ def test_spatial_load_stays_in_space(SPW):
     out, doe, mesh = SPW["out"], SPW["doe"], SPW["mesh"]
     c = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**doe, "rev": 1, "design": "d001"}})
     t, bmeta = sc.load_base(c.p("prep"))
-    L = stg._sel_loaded(c)
+    L = stage_select._sel_loaded(c)
     X0 = np.asarray(t.mesh["x0"], dtype=np.float64)
     dU = 10.0
     x = bsel.morph(X0, L["B"], {"B1_U": dU})
@@ -211,15 +213,15 @@ def test_spatial_load_stays_in_space(SPW):
     F[k] = [0.0, 0.0, -100.0]
     md = dict(t.mesh)
     md["x0"] = x
-    lfc = {"plan": stg._lt_plan(c), "did": "d001", "frame": t.frame, "base": dict(t.mesh), "cache": {},
-           "dst": stg.ltm.dst_mesh(md, t.frame, None, stg._lt_h(c, bmeta, md)), "stats": []}
-    (key, Fd), = stg._lf_run(c, lfc, [("P", F)])[0]
+    lfc = {"plan": stage_common._lt_plan(c), "did": "d001", "frame": t.frame, "base": dict(t.mesh), "cache": {},
+           "dst": ltm.dst_mesh(md, t.frame, None, stage_load._lt_h(c, bmeta, md)), "stats": []}
+    (key, Fd), = stage_pos_u._lf_run(c, lfc, [("P", F)])[0]
     cen0 = (np.abs(F[:, 2]) @ X0) / np.abs(F[:, 2]).sum()
     cen_node = (np.abs(F[:, 2]) @ x) / np.abs(F[:, 2]).sum()                         # node 경로(노드 번호 하중)
     w = np.linalg.norm(Fd, axis=1)
     cen_sp = (w @ x) / w.sum()
     assert np.linalg.norm(cen_node - cen0) == pytest.approx(dU, abs=1e-6)
-    assert np.linalg.norm((cen_sp - cen0)[:2]) <= 0.5 * stg._lf(c)["cell_mm"] + 1e-9
+    assert np.linalg.norm((cen_sp - cen0)[:2]) <= 0.5 * stage_common._lf(c)["cell_mm"] + 1e-9
     assert abs(Fd.sum(axis=0) - F.sum(axis=0)).max() <= 1e-9 * 100.0
     mc = X0.mean(axis=0)
     M0 = np.cross(X0 - mc, F).sum(axis=0)
@@ -236,7 +238,7 @@ def test_jig_bc_unchanged_spatial(SPW):
     doe, out2, run, _mesh = W.world(tmp, extra={"pos_u": W.pos_u_snap(), "load_follow": W.lf_snap()})
     m2, res2 = W.run_u(doe, out2, run, u=False)
     assert m2["load_follow"] == "node" and "load_follow" not in res2
-    assert not os.path.isfile(os.path.join(out2, "prep", stg.LF_JSON))
+    assert not os.path.isfile(os.path.join(out2, "prep", stage_common.LF_JSON))
     for f in ("jig_disp.npz", "jig_spring.npz", "sm_ref.npz"):
         a = hashlib.sha256(open(os.path.join(out, "prep", f), "rb").read()).hexdigest()
         b = hashlib.sha256(open(os.path.join(out2, "prep", f), "rb").read()).hexdigest()
@@ -247,11 +249,11 @@ def test_cfg_hash_spatial_only(SPW):
     """PU-16: _cfg_hash 에 load_follow 는 spatial 일 때만."""
     out, doe = SPW["out"], SPW["doe"]
     c = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**doe, "rev": 1, "design": "d001"}})
-    h_sp = stg._cfg_hash(c)
+    h_sp = stage_design._cfg_hash(c)
     c2 = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {k: v for k, v in doe.items() if k not in ("pos_u", "load_follow")}
                                                          | {"rev": 1, "design": "d001"}})
-    assert stg._lf_mode(c) == "spatial" and stg._lf_mode(c2) is None
-    assert h_sp != stg._cfg_hash(c2)
+    assert stage_common._lf_mode(c) == "spatial" and stage_common._lf_mode(c2) is None
+    assert h_sp != stage_design._cfg_hash(c2)
 
 
 def test_sidecar_marks_kind(SPW):

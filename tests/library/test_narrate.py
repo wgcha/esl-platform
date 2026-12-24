@@ -290,13 +290,13 @@ def test_v20_import_graph():
     code = ("import sys; import esl.library.pattern, esl.library.narrate; "
             "bad=[m for m in sys.modules if m.startswith(('esl.doe','esl.pipeline','esl_platform','esl_worker'))]; "
             "assert not bad, bad; import esl.library.xcompare as x; x.check_plan(); "
-            "assert 'esl.doe.stages' not in sys.modules")
+            "assert not [m for m in sys.modules if m.startswith('esl.doe.stage')]")
     env = dict(os.environ, PYTHONPATH=os.pathsep.join([ROOT, os.path.join(ROOT, "packages", "beadgraph", "src")]))
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT, env=env)
     imp = re.compile(r"^\s*(?:from|import)\s+(esl\.[\w.]+)(?:\s+import\s+([\w, ]+))?", re.M)
     for name in ("pattern.py", "narrate.py", "xcompare.py"):
         src = open(os.path.join(ROOT, "esl", "library", name), encoding="utf-8").read()
         mods = [(m.group(1), m.group(2) or "") for m in imp.finditer(src)]
-        assert not any(m == "esl.doe.stages" or (m == "esl.doe" and "stages" in n) for m, n in mods), name
+        assert not any(m.startswith("esl.doe.stage") or (m == "esl.doe" and re.search(r"\bstage(s\b|_)", n)) for m, n in mods), name
         if name != "xcompare.py":
             assert not any(m.startswith(("esl.doe", "esl.pipeline")) for m, _ in mods), (name, mods)

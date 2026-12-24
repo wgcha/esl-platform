@@ -10,10 +10,13 @@ import time
 import numpy as np
 import pytest
 import synth_jig_grid as G
+import stage_patch
 
 from esl.doe import DEFAULTS
 from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_design, stage_jig_grid, stage_jig_view, stage_load, stage_sources
 from esl.doe import stages as stg
+from esl.errors import EslError
 from esl.library import _util as U
 from esl.mech import grid_map as gm
 from esl.mech import jig_bc
@@ -28,7 +31,7 @@ def _res(out, did):
 
 
 def _jgr(out, did):
-    return U.read_json(_P(out, "run", "designs", did, stg.JG_JSON))
+    return U.read_json(_P(out, "run", "designs", did, stage_sources.JG_JSON))
 
 
 def _codes(ws):
@@ -60,7 +63,7 @@ def step_run(tmp_path_factory):
 # ---------------------------------------------------------------- V-0248-JG-17(코어)·10·5 ④ 격자 순위
 def test_cmp_grid_rank_files_and_monotone(cmp_run):
     out, res = cmp_run["out"], cmp_run["post"]["result"]
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     assert prep["schema"] == gm.SCHEMA and prep["status"] == "ok" and prep["cell_mm"] == 3.0
     assert {s: m["status"] for s, m in prep["methods"].items()} == {"jig_disp": "ok", "jig_spring": "ok"}
     assert len(prep["groups"]) == 1 and os.path.isfile(_P(out, *prep["groups"][0]["npz"].split("/")))
@@ -118,17 +121,17 @@ def test_loads_bitwise_plan_loads(cmp_run):
     out, doe = cmp_run["out"], cmp_run["doe"]
     c = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**doe, "design": "d001"}})
     t, _ = sc.load_base(c.p("prep"))
-    mesh, sup, _l, _i = stg._cmp_design_mesh(c, t, "d001")
+    mesh, sup, _l, _i = stage_design._cmp_design_mesh(c, t, "d001")
     reg = c._lt_last["region"]
     last = dict(c._lt_last)
-    res = stg._jg_shape(c, t, "d001", mesh, sup, reg, keep_u=True)
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    res = stage_jig_grid._jg_shape(c, t, "d001", mesh, sup, reg, keep_u=True)
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     z = U.load_npz(_P(out, *prep["groups"][0]["npz"].split("/")))
     from esl.doe import load_transfer as ltm
     ents = {str(e.meta["entry_id"]): e for e in c.entries(raw=True)}
     srcs = [ltm.src_load(eid, ents[eid].raw, z["f_jig_disp"][k], ents[eid].meta["frame"])
             for k, eid in enumerate(prep["groups"][0]["entry_ids"])]
-    L, _info = stg._plan_loads(c, stg._lt_plan(c), "d001", last["dst"], ("cell", 3.0), {}, srcs=srcs)
+    L, _info = stage_load._plan_loads(c, stage_common._lt_plan(c), "d001", last["dst"], ("cell", 3.0), {}, srcs=srcs)
     for eid, F in L:
         assert np.asarray(res["loads"]["jig_disp"][eid]).tobytes() == np.asarray(F).tobytes()
     # 3D 재실행 = 평가 값(결정적)
@@ -149,7 +152,7 @@ def test_load_resid_warning_code(tmp_path):
 # ---------------------------------------------------------------- V-0248-JG-13 3D
 def test_cmp_3d_sidecar_and_regen(cmp_run, monkeypatch):
     out, doe, res = cmp_run["out"], cmp_run["doe"], cmp_run["post"]["result"]
-    side = U.read_json(_P(out, "post", stg.JIG_VIEW_JSON))
+    side = U.read_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON))
     for tag in ("jd", "js"):
         assert side[f"view3d_{tag}"] and side[f"view3d_{tag}_ref"]
         for did, name in side[f"view3d_{tag}"].items():
@@ -163,27 +166,27 @@ def test_cmp_3d_sidecar_and_regen(cmp_run, monkeypatch):
     assert "result.json" and "view3d_jd" not in res                           # result.json 불변(사이드카에만)
     # 다시 만들기(④ m = None): 옛 사이드카 3D 키 없애고 → 새로 만듦
     side2 = {k: v_ for k, v_ in side.items() if not k.startswith("view3d_j")}
-    U.write_json(_P(out, "post", stg.JIG_VIEW_JSON), side2)
+    U.write_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON), side2)
     r = stg.run_stage({"stage": "bd_post", "out": out, "doe": {**doe, "post_mode": "view3d"}}, lambda m: None)
-    s3 = U.read_json(_P(out, "post", stg.JIG_VIEW_JSON))
+    s3 = U.read_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON))
     assert s3["view3d_jd"] == side["view3d_jd"] and s3["source"] == "view3d_regen" and r["files"]
     # 실패 격리: 3D 재실행 예외 → VIEW3D_FAILED 경고만
-    U.write_json(_P(out, "post", stg.JIG_VIEW_JSON), side2)
+    U.write_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON), side2)
 
     def boom(*a, **k):
         raise RuntimeError("3d")
-    monkeypatch.setattr(stg, "_jg_shape", boom)
+    stage_patch.patch(monkeypatch, "_jg_shape", boom)
     stg.run_stage({"stage": "bd_post", "out": out, "doe": {**doe, "post_mode": "view3d"}}, lambda m: None)
-    s4 = U.read_json(_P(out, "post", stg.JIG_VIEW_JSON))
+    s4 = U.read_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON))
     assert "view3d_jd" not in s4 and any(str(w).startswith("VIEW3D_FAILED") for w in s4["warnings"])
-    U.write_json(_P(out, "post", stg.JIG_VIEW_JSON), side)
+    U.write_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON), side)
 
 
 # ---------------------------------------------------------------- V-0248-JG-20 옛 ③(scenario step) e2e
 def test_step_grid_e2e(step_run):
     out, res = step_run["out"], step_run["post"]["result"]
     assert res["metric_effective"] == "jd" and "JIG_GRID_RANK" in _codes(res["warnings"])
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     assert prep["status"] == "ok" and prep["placement"]["kind"] in ("global", "rigid", "frame")
     d0 = _res(out, "d000")
     assert all(p["C_jd"] is not None and p["C_js"] is not None for p in d0["per_esl"])
@@ -192,7 +195,7 @@ def test_step_grid_e2e(step_run):
     head = open(_P(out, "post", "ranking.csv"), encoding="utf-8").readline().strip().split(",")
     assert head[-4:] == ["C_jd", "umax_jd", "C_js", "umax_js"]
     assert res["jig"]["transfer"] == "grid"
-    side = U.read_json(_P(out, "post", stg.JIG_VIEW_JSON))
+    side = U.read_json(_P(out, "post", stage_jig_view.JIG_VIEW_JSON))
     assert side.get("view3d_jd")
 
 
@@ -225,7 +228,7 @@ def test_no_case_jig_falls_back_to_solve(tmp_path):
     doe, out, _A = G.cmp_world(str(tmp_path), rank=G.rank_snap(grid=True), case=False, shapes=G.SHAPES_DEFAULT[:1])
     post = G.run_cmp(doe, out)
     res = post["result"]
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     assert prep["status"] == "fallback" and prep["code"] == "JIG_GRID_SOURCE_MISSING"
     assert res["metric_effective"] == "solve" and "SM_CROSS_MESH" in _codes(res["warnings"]) \
         and "JIG_GRID_RANK" not in _codes(res["warnings"])
@@ -245,7 +248,7 @@ def test_first_method_missing_uses_next_ok(tmp_path):
     assert w and "강제 변위" in w[0]["message"] and "스프링" in w[0]["message"] and w[0]["method"] == "prescribed"
     # base 모드 _jig_rank_src = 상태 무관 첫 방식(바이트 불변)
     c = stg.Ctx({"stage": "bd_post", "out": out, "doe": doe})
-    assert stg._jig_rank_src(c) == "jig_disp" and stg._jg_rank_src(c) == "jig_spring"
+    assert stage_sources._jig_rank_src(c) == "jig_disp" and stage_sources._jg_rank_src(c) == "jig_spring"
 
 
 def test_runner_exception_only_that_shape(tmp_path, monkeypatch):
@@ -289,7 +292,7 @@ def test_groups_spring_params_and_mismatch(tmp_path):
     G.write_case(cd1, A, u1, G.case_jig(A, u1, G.forces(A, u1), k_mode="value", k_value=900.0))   # E1 = 다른 스프링 파라미터
     for s in ("bd_input", "bd_mesh0", "bd_loads"):
         G.run_stage(out, doe, s)
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     assert len(prep["groups"]) == 2 and [g["entry_ids"] for g in prep["groups"]] == [["E0"], ["E1"]]
     # 같은 묶음 안 sp_k 불일치(파라미터 기록은 같고 값만 다름) → 그 엔트리만 fallback
     G.write_case(cd1, A, u1, G.case_jig(A, u1, G.forces(A, u1)))
@@ -297,7 +300,7 @@ def test_groups_spring_params_and_mismatch(tmp_path):
     z["sp_k"] = z["sp_k"] * 1.01
     np.savez_compressed(os.path.join(cd1, "04_esl", "jig_spring.npz"), **z)
     G.run_stage(out, doe, "bd_loads")
-    prep = U.read_json(_P(out, "prep", stg.JG_JSON))
+    prep = U.read_json(_P(out, "prep", stage_sources.JG_JSON))
     assert len(prep["groups"]) == 1
     e1 = next(e for e in prep["methods"]["jig_spring"]["entries"] if e["entry_id"] == "E1")
     assert e1["status"] == "fallback" and "스프링 k 가 다름" in e1["reason"]
@@ -315,7 +318,7 @@ def test_noise_floor_rules(tmp_path, cmp_run):
     assert res["noise_floor"] == pytest.approx(max(dp5, nfmin), rel=0, abs=0)
     assert all(x.get("noise") == (abs(x["improvement"]) < res["noise_floor"]) for x in res["ranking"])
     c = stg.Ctx({"stage": "bd_post", "out": out, "doe": cmp_run["doe"]})
-    assert stg._jg_nf(c, 0.5) == 0.5                                           # 옛 ③ 메시 잡음 바닥이 크면 그 값(셋 중 최댓값)
+    assert stage_jig_grid._jg_nf(c, 0.5) == 0.5                                           # 옛 ③ 메시 잡음 바닥이 크면 그 값(셋 중 최댓값)
     g = copy.deepcopy(DEFAULTS["rank"]["jig_grid"])
     g["conv_mm"] = []
     g["noise_floor_min"] = 0.07
@@ -328,7 +331,7 @@ def test_noise_floor_rules(tmp_path, cmp_run):
     ca = stg.Ctx({"stage": "bd_eval", "out": out2, "doe": doe2})
     g3 = dict(g, noise_floor_min=0.15)
     cb = stg.Ctx({"stage": "bd_eval", "out": out2, "doe": {**doe2, "rank": G.rank_snap(grid=g3)}})
-    assert stg._cfg_hash(ca) == stg._cfg_hash(cb)
+    assert stage_design._cfg_hash(ca) == stage_design._cfg_hash(cb)
 
 
 # ---------------------------------------------------------------- V-0248-JG-11 base 모드(①) — jig_grid 있어도 산출물 바이트 동일
@@ -363,7 +366,7 @@ def test_base_mode_ignores_grid(tmp_path, monkeypatch):
         assert k.endswith(".json"), k
         ja, jb = (json.load(open(os.path.join(o_, k), encoding="utf-8")) for o_ in (out_a, out_b))
         assert norm(ja, str(ra)) == norm(jb, str(rb)), k
-    assert not os.path.exists(os.path.join(out_b, "prep", stg.JG_JSON))
+    assert not os.path.exists(os.path.join(out_b, "prep", stage_sources.JG_JSON))
 
 
 # ---------------------------------------------------------------- V-0248-JG-16 비용(합성 120×80 형상 — 기록)
@@ -525,12 +528,12 @@ def test_mesh_mismatch_keys_outside_hash(tmp_path):
     ca = stg.Ctx({"stage": "bd_eval", "out": out, "doe": doe})
     g2 = dict(g, noise_floor_mismatch=0.1, mesh_h_ratio_warn=1.5, mesh_tri_frac_warn=0.5)
     cb = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**doe, "rank": G.rank_snap(grid=g2)}})
-    assert stg._cfg_hash(ca) == stg._cfg_hash(cb)
+    assert stage_design._cfg_hash(ca) == stage_design._cfg_hash(cb)
     assert {"noise_floor_mismatch", "mesh_h_ratio_warn", "mesh_tri_frac_warn"} <= set(gm.HASH_EXCLUDE)
     for k, v in (("noise_floor_mismatch", 0.3), ("mesh_h_ratio_warn", 1.0), ("mesh_tri_frac_warn", 0.0), ("mesh_tri_frac_warn", 1.5)):
         cx = stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**doe, "rank": G.rank_snap(grid=dict(g, **{k: v}))}})
-        with pytest.raises(stg.EslError) as ei:
-            stg._jg_cfg(cx)
+        with pytest.raises(EslError) as ei:
+            stage_jig_grid._jg_cfg(cx)
         assert ei.value.code == "CONFIG_INVALID", k
 
 
@@ -563,14 +566,14 @@ def test_tie_snap_miss_area_study_summary(tmp_path):
 def test_area_ratio_text_formats_k_scale(tmp_path):
     """문구: JIG_GRID_AREA_RATIO 스프링 배율 = 유효 3자리(검증: 2.802510402899709 그대로 찍힘), 스프링 없음 = –."""
     tt = {"area_ratio_min": 0.357, "area_ratio_max": 0.52, "k_scale_min": 2.802510402899709, "k_scale_max": 1.0 / 0.357}
-    s = stg._jg_area_text("d009", tt, 2.0)
+    s = stage_jig_grid._jg_area_text("d009", tt, 2.0)
     assert "2.8~2.8" in s and "2.802510402899709" not in s and "0.357~0.52" in s
-    assert "(스프링 배율 –~–)" in stg._jg_area_text("d009", {**tt, "k_scale_min": None, "k_scale_max": None}, 2.0)
+    assert "(스프링 배율 –~–)" in stage_jig_grid._jg_area_text("d009", {**tt, "k_scale_min": None, "k_scale_max": None}, 2.0)
 
 
 def test_source_missing_rank_note_particle():
     """문구: "순위는 지그 스프링 로" 조사 오류 → "스프링 방식으로"(원본 resources/doe_messages.json)."""
-    assert stg._jg_note("스프링") == "순위는 지그 스프링 방식으로 매깁니다"
-    assert stg._jg_note(None) == "지금은 재풀이(solve) 순위입니다"
+    assert stage_jig_grid._jg_note("스프링") == "순위는 지그 스프링 방식으로 매깁니다"
+    assert stage_jig_grid._jg_note(None) == "지금은 재풀이(solve) 순위입니다"
     from esl.doe import load_messages
     assert "{method} 방식으로" in load_messages()["messages"]["JIG_GRID_RANK"]

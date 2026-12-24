@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import functools
 import importlib.util
+import json
+import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -102,7 +104,7 @@ def test_every_core_file_has_a_test_folder(table):
 
 def test_folders_of_every_using_package_are_selected(table):
     """모든 코어 모듈: 그 모듈을 직접·간접으로 쓰는 패키지의 시험 폴더가 계획에 통째로 있다. 관계는 도구와 따로(역방향이 아니라
-    각 모듈이 닿는 모듈을 앞으로 따라가서) 구한다."""
+    각 모듈이 닿는 모듈을 앞으로 따라가서) 구한다. 스터디 코드(esl/doe)의 tests/doe 만 예외 — 실행 기록으로 고른다(아래 시험)."""
     imports = _tests().product.imports
     mod = {ta._module(p): p for p in imports}
     reach: dict[str, set[str]] = {}
@@ -122,6 +124,8 @@ def test_folders_of_every_using_package_are_selected(table):
             continue
         plan = _plan(table, f).pytest
         need = {d for user, got in reach.items() if f in got or user == f for d in folders[user]}
+        if f.startswith(ta.DOE_SRC + "/"):
+            need.discard(ta.DOE_TESTS)
         miss += [(f, d) for d in sorted(need) if not expand(d) <= plan]
         if any(f in imports_of for user, imports_of in reach.items() if user.startswith("worker/")):
             miss += [(f, "worker/tests")] if not any(t.startswith("worker/tests/") for t in plan) else []
@@ -137,6 +141,117 @@ def test_import_graph_covers_what_python_really_loads():
                            env=ta._env(ROOT), capture_output=True, text=True, check=True)
         loaded = [x for x in r.stdout.split() if x in mod and x != m]
         assert len(loaded) > 3 and [x for x in loaded if mod[m] not in pr.users(mod[x])] == [], m
+
+
+# ---------------------------------------------------------------- 스터디 시험 좁히기(실행 기록 표)
+def test_doe_table_covers_real_modules(table):
+    """저장된 표: 모든 스터디 모듈에서 그 모듈을 실행한 시험이 전부 골라지고, 그 밖의 폴더 선택은 표와 무관하다."""
+    t = ta.load_doe_map(ROOT)
+    assert t is not None, "tests/doe_modules.json 없음: python scripts/doe_test_map.py"
+    here = set(_tests().expand(ta.DOE_TESTS))
+    for m in t["links"]:
+        got = _plan(table, f"esl/doe/{m}.py").pytest
+        assert {f for f, x in t["tests"].items() if m in x["modules"]} & here <= got, m
+        assert "tests/library/test_xcompare_study.py" in got and "worker/tests/test_doe_jobs.py" in got, m      # 다른 폴더는 그대로
+    full = lambda f: here <= _plan(table, f).pytest                                                           # noqa: E731
+    assert full("esl/doe/__init__.py") and full("esl/doe/no_such.py") and full("esl/mech/shell.py")
+    assert not full("esl/doe/stage_jig_grid.py")
+
+
+DOE_REPO = {
+    "tests/areas.yaml": """
+docs: ["**/*.md"]
+commands: {}
+packages: {"esl/doe/**": [tests/doe], "esl/lib/**": [tests/lib]}
+areas:
+  doe: {why: x, match: ["esl/**"], pytest: [tests/doe]}
+  tool: {why: x, match: [tests/doe_modules.json], pytest: []}
+  tests: {why: x, match: ["tests/**"], self: true}
+""",
+    "esl/__init__.py": "", "esl/doe/__init__.py": "D = 1\n", "esl/lib/__init__.py": "", "esl/lib/up.py": "from esl.doe import low\n",
+    "esl/doe/low.py": "K = 3\n\n\ndef f():\n    return 1\n\n\ndef at_import():\n    return 2\n",
+    "esl/doe/entry.py": "from esl.doe import child, low, uses_k\nX = low.at_import()\n\n\ndef run():\n    return low.f()\n",
+    "esl/doe/uses_k.py": "from esl.doe import low\n\n\ndef g():\n    return low.K\n",
+    "esl/doe/child.py": "def h():\n    return 5\n\n\ndef spawn():\n    import multiprocessing as mp\n    p = mp.get_context('spawn').Process(target=h)\n"
+                        "    p.start()\n    p.join()\n    return p.exitcode\n",
+    "tests/doe/helper.py": "V = 1\n", "tests/lib/test_up.py": "from esl.lib import up\ndef test_x():\n    assert up\n",
+    "tests/doe/test_run.py": "import helper\nfrom esl.doe import entry\ndef test_x():\n    assert entry.run() == helper.V\n",
+    "tests/doe/test_const.py": "from esl.doe import entry\ndef test_x():\n    assert entry.uses_k.g() == 3\n",
+    "tests/doe/test_spawn.py": "from esl.doe import entry\ndef test_x():\n    assert entry.child.spawn() == 0\n",
+    "tests/doe/test_sub.py": "import subprocess, sys\ndef test_x():\n    subprocess.run([sys.executable, '-c', 'from esl.doe import child; child.h()'], check=True)\n",
+    "tests/doe/test_top.py": "from esl.doe import entry\nR = entry.run()\ndef test_x():\n    assert R == 1\n",
+    "tests/doe/test_none.py": "from esl.doe import entry\ndef test_x():\n    assert entry.X == 2\n",
+}
+
+
+@pytest.fixture(scope="module")
+def doe_repo(tmp_path_factory):
+    """작은 저장소에서 표 만들기 도구를 실제로 실행."""
+    root = tmp_path_factory.mktemp("doe_repo")
+    for f, s in DOE_REPO.items():
+        (root / f).parent.mkdir(parents=True, exist_ok=True)
+        (root / f).write_text(s)
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "doe_test_map.py"), "--root", str(root), "--keep", str(root / "log")],
+                       capture_output=True, text=True, check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return root
+
+
+@pytest.fixture
+def doe_copy(doe_repo, tmp_path):
+    shutil.copytree(doe_repo, tmp_path / "r")
+    return tmp_path / "r"
+
+
+def _doe_pick(root, path):
+    p = ta.make_plan([path], ta.load_table(root), root)
+    return {PurePosixPath(x).stem for x in p.pytest if x.startswith("tests/doe/")}, p
+
+
+ALL = {"test_run", "test_const", "test_spawn", "test_sub", "test_top", "test_none"}
+
+
+def test_doe_map_records_what_ran(doe_repo):
+    """import 때 불린 함수는 빼고, 시험 파일 최상위·spawn 자식·subprocess 자식에서 불린 함수는 센다."""
+    got = {PurePosixPath(k).stem: v["modules"] for k, v in ta.load_doe_map(doe_repo)["tests"].items()}
+    assert got == {"test_run": ["entry", "low"], "test_const": ["uses_k"], "test_spawn": ["child"], "test_sub": ["child"],
+                   "test_top": ["entry", "low"], "test_none": []}
+
+
+def test_doe_selection_by_execution(doe_repo, capsys):
+    assert _doe_pick(doe_repo, "esl/doe/child.py")[0] == {"test_spawn", "test_sub"}
+    got, plan = _doe_pick(doe_repo, "esl/doe/low.py")
+    assert got == {"test_run", "test_top", "test_const"}                          # test_const = low 의 상수를 읽는 uses_k 를 실행
+    assert "tests/lib/test_up.py" in plan.pytest                                 # 다른 시험 폴더의 규칙은 그대로
+    assert _doe_pick(doe_repo, "esl/doe/__init__.py")[0] == ALL                 # 기본 설정
+    assert _doe_pick(doe_repo, "tests/doe_modules.json")[1].pytest == set()
+    ta.print_plan(plan, [], False)
+    assert "compare_runs.py --area doe" in capsys.readouterr().out
+
+
+def test_doe_selection_is_wide_when_record_is_unsure(doe_copy):
+    root, m = doe_copy, doe_copy / ta.DOE_MAP
+    text = m.read_text()
+    (root / "tests/doe/test_new.py").write_text("def test_x():\n    pass\n")          # 표에 없는 시험
+    (root / "tests/doe/test_none.py").write_text("def test_x():\n    pass\n")         # 기록 뒤에 고친 시험
+    assert _doe_pick(root, "esl/doe/child.py")[0] == {"test_spawn", "test_sub", "test_new", "test_none"}
+    (root / "tests/doe/helper.py").write_text("V = 1  # 고침\n")                       # 도우미를 고쳐도 그것을 쓰는 시험은 기록이 낡음
+    assert "test_run" in _doe_pick(root, "esl/doe/child.py")[0]
+    (root / "esl/doe/added.py").write_text("")                                      # 표에 없는(새·이름 바꾼) 모듈
+    now = ALL | {"test_new"}
+    assert _doe_pick(root, "esl/doe/added.py")[0] == now == _doe_pick(root, "esl/doe/gone.py")[0]
+    (root / "esl/doe/uses_k.py").write_text("def g():\n    from esl.doe import child\n    return child.h()\n")   # 기록 뒤에 생긴 관계
+    got, plan = _doe_pick(root, "esl/doe/child.py")
+    assert "test_const" in got and plan.doe_drift == ["uses_k"]
+    t = json.loads(text)
+    t["tests"]["tests/doe/test_top.py"]["failed"] = True                           # 기록 때 실패한 시험
+    m.write_text(json.dumps(t))
+    assert "test_top" in _doe_pick(root, "esl/doe/child.py")[0]
+    for bad in ("{", "[]", "{}", '{"links": {}, "sources": {}, "tests": {"a": 1}}'):   # 읽을 수 없는 표
+        m.write_text(bad)
+        assert _doe_pick(root, "esl/doe/child.py")[0] == now, bad
+    m.unlink()
+    assert _doe_pick(root, "esl/doe/child.py")[0] == now
 
 
 @pytest.mark.parametrize("path, dirs", [

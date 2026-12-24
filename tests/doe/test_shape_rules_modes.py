@@ -6,9 +6,12 @@ import json
 
 import pytest
 from _bg_util import cf, esl_mesh
+import stage_patch
 
 from esl.doe import bead_graph as bgr
 from esl.doe import bead_select as bsel
+from esl.doe import mesh_gmsh as mg
+from esl.doe import stage_common, stage_compare_post, stage_mesh, stage_mesh_ladder
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.errors import EslError
@@ -186,7 +189,7 @@ def test_select_grid_outside_guard(tmp_path, core):
     r0 = next(x for x in rows if (x.get("guard") or {}).get("usable"))
     u = r0["guard"]["usable"]
     mx = json.loads((out / "doe" / "1" / "matrix.json").read_text(encoding="utf-8"))
-    k = next(i for i, x in enumerate(mx["designs"]) if x["id"] != stg.BASELINE)
+    k = next(i for i, x in enumerate(mx["designs"]) if x["id"] != stage_common.BASELINE)
     mx["designs"][k]["values"] = {**mx["designs"][k]["values"], r0["name"]: float(u[1]) + 0.5}
     (out / "doe" / "1" / "matrix.json").write_text(json.dumps(mx), encoding="utf-8")
     run("bd_select_grid", rev=1)
@@ -227,7 +230,7 @@ def test_interface_signatures_bind():
     for fn, a, kw in bind:
         inspect.signature(fn).bind(*a, **kw)
     for name in ("_mroute", "_kwcall"):                     # 통합 전 대체 경로 제거됨
-        assert not hasattr(stg, name)
+        assert not any(hasattr(m, name) for m in stage_patch.modules())
 
 
 def test_columns_drive_behavior(tmp_path, core, monkeypatch):
@@ -330,10 +333,10 @@ def _route_case(tmp_path, monkeypatch, route, *, shape, faces, mb, mode="auto", 
     p.write_bytes(b"x" * int(mb * 1048576))
     c = _C(shape)
     c.p = lambda rel: str(p)
-    monkeypatch.setattr(stg, "_shape", lambda cc: tp.resolve_shape(cc.D["shape_rules"]) if cc.D["shape_rules"] is not None else None)
-    monkeypatch.setattr(stg, "_bs", lambda cc, col: plan_col if cc.D["shape_rules"] is not None else "none")
-    monkeypatch.setattr(stg.mg, "step_scan", lambda src, kinds=(): {"n_faces": faces})
-    return stg._route_of(c, {"rel": "m.step", "source": source}, {"mesh": {"cad_relaxed": {"enabled": rx}}}, mode)
+    stage_patch.patch(monkeypatch, "_shape", lambda cc: tp.resolve_shape(cc.D["shape_rules"]) if cc.D["shape_rules"] is not None else None)
+    stage_patch.patch(monkeypatch, "_bs", lambda cc, col: plan_col if cc.D["shape_rules"] is not None else "none")
+    monkeypatch.setattr(mg, "step_scan", lambda src, kinds=(): {"n_faces": faces})
+    return stage_mesh_ladder._route_of(c, {"rel": "m.step", "source": source}, {"mesh": {"cad_relaxed": {"enabled": rx}}}, mode)
 
 
 def test_route_of_threshold_and_legacy(tmp_path, monkeypatch, route):
@@ -354,7 +357,7 @@ def test_route_of_threshold_and_legacy(tmp_path, monkeypatch, route):
     assert _route_case(tmp_path, monkeypatch, route, shape=sh, faces=9999, mb=0.01, source="mesh") is None
     assert _route_case(tmp_path, monkeypatch, route, shape=sh, faces=9999, mb=0.01, mode="remesh") is None
     assert _route_case(tmp_path, monkeypatch, route, shape=sh, faces=9999, mb=0.01, mode="cad")["path"] == "cad_relaxed"
-    assert stg._route_row({"path": "cad", "reason": None, "n_faces": 3, "min_faces": 1500, "extra": 1}) == \
+    assert stage_mesh_ladder._route_row({"path": "cad", "reason": None, "n_faces": 3, "min_faces": 1500, "extra": 1}) == \
         {"path": "cad", "reason": None, "n_faces": 3, "min_faces": 1500}
 
 
@@ -363,27 +366,27 @@ def test_mq_rank_flags(monkeypatch, route):
     통과, 열 none·옛 스냅샷 = 표시 없음."""
     sh = tp.resolve_shape({"schema": 1})
     c = _C({"schema": 1})
-    monkeypatch.setattr(stg, "_shape", lambda cc: sh)
-    monkeypatch.setattr(stg, "_bs", lambda cc, col: "shapes")
+    stage_patch.patch(monkeypatch, "_shape", lambda cc: sh)
+    stage_patch.patch(monkeypatch, "_bs", lambda cc, col: "shapes")
     rows = [{"id": "d001"}, {"id": "d002"}, {"id": "d003"}, {"id": "d004"}]
     res = {"d001": {"status": "READY", "quality": {"fail_ratio": 0.11, "tria_pct": 5.0}},
            "d002": {"status": "READY", "quality": {"fail_ratio": 0.10, "tria_pct": 5.0}},       # 경계 = 통과
            "d003": {"status": "READY", "quality": {"fail_ratio": 0.0, "tria_pct": 15.5}},
            "d004": {"status": "FAILED_MESH", "quality": {"fail_ratio": 0.9, "tria_pct": 90.0}}}
-    stg._cmp_mq_flags(c, rows, res)
+    stage_mesh._cmp_mq_flags(c, rows, res)
     assert "mq" in res["d001"] and "mq" not in res["d002"] and "mq" in res["d003"] and "mq" not in res["d004"]
     R = {"ranking": [{"id": "d001"}, {"id": "d003"}, {"id": "d002"}]}
     shapes = {"d000": {"name": "기준", "mq": {"fail_ratio": 0.2, "tria_pct": 1.0}},
               "d001": {"name": "a", "mq": {"fail_ratio": 0.11, "tria_pct": 5.0}},
               "d002": {"name": "b"}, "d003": {"name": "c", "mq": {"fail_ratio": 0.0, "tria_pct": 15.5}}}
-    out = stg._cmp_mq_rank(c, R, shapes)
+    out = stage_compare_post._cmp_mq_rank(c, R, shapes)
     assert [x["id"] for x in R["ranking"]] == ["d001", "d003", "d002"]                 # 순위 유지(Q-SH-3)
     assert out["best_clean_mq"] == "d002" and out["warning"]["scope"] == "shapes" and out["warning"]["n"] == 3
     assert [r["id"] for r in out["rows"]] == ["d000", "d001", "d003"] and "MESH_QUALITY_RANK" in R["ranking"][0]["warn"]
-    monkeypatch.setattr(stg, "_bs", lambda cc, col: "none")
+    stage_patch.patch(monkeypatch, "_bs", lambda cc, col: "none")
     res2 = {"d001": {"status": "READY", "quality": {"fail_ratio": 0.9, "tria_pct": 90.0}}}
-    stg._cmp_mq_flags(c, rows, res2)
-    assert "mq" not in res2["d001"] and stg._cmp_mq_rank(c, {"ranking": [{"id": "d001"}]}, shapes) is None
+    stage_mesh._cmp_mq_flags(c, rows, res2)
+    assert "mq" not in res2["d001"] and stage_compare_post._cmp_mq_rank(c, {"ranking": [{"id": "d001"}]}, shapes) is None
     assert route.rank_flag(None, sh["mesh_route"]["rank_quality"]) is None
 
 
@@ -421,8 +424,8 @@ def test_direct_relaxed_skips_cad_and_bytes_equal_legacy(tmp_path, route, monkey
     assert s0["status"] == "READY" and s0["mesh_path"] == "cad_relaxed" and "route" not in s0
     # 새 스냅샷·낮춘 min_faces: 직행(cad 호출 0)
     called = []
-    real_one = stg._cmp_mesh_one
-    monkeypatch.setattr(stg, "_cmp_mesh_one", lambda *a, **k: called.append(a[3]["id"] if False else 1) or real_one(*a, **k))
+    real_one = stage_mesh_ladder._cmp_mesh_one
+    stage_patch.patch(monkeypatch, "_cmp_mesh_one", lambda *a, **k: called.append(a[3]["id"] if False else 1) or real_one(*a, **k))
     sh = {"schema": 1, "mesh_route": {"relaxed_direct": {"min_faces": max(2, n_faces // 2)}}}
     out1 = tmp_path / "_doe" / "N1"
     r, _ = tsc._run(out1, _cmp_doe(tmp_path / "b", "N1", p1, shape=sh), stages=("bd_input", "bd_mesh0"))

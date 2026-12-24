@@ -191,7 +191,7 @@ def _check_jig_cols(pid: str, row: dict) -> None:
 
 
 def jig_kind(plan: dict, grid_snap: bool) -> str:
-    """지그 종류 판정 한 곳(코어 ``stages._jg_kind``·백엔드 jig_plan 공용 — D-0.24.8-JG-6): base = 계획 sm_jig base(같은 메시 지그),
+    """지그 종류 판정 한 곳(코어 ``stage_sources._jg_kind``·백엔드 jig_plan 공용 — D-0.24.8-JG-6): base = 계획 sm_jig base(같은 메시 지그),
     grid = 계획 jig_fix grid ∧ grid_snap(스냅샷 rank.jig enabled ∧ rank.jig_grid enabled), 그 밖 none(옛 스냅샷·설정 끔)."""
     if plan["sm_jig"] == "base":
         return "base"

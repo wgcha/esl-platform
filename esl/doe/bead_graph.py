@@ -6,7 +6,7 @@ checks, auto seed. Schema-1 studies never reach this module (byte-identical, BG-
 
 STABLE INTERFACE (Backend / Frontend / worker — change only with the contract)
 ----------------------------------------------------------------------------------------------------------------------
-Files (written by the core stage BD_LOADS, ``stages._sel_loads`` → ``prep_graph``; never under SPDM / input folders):
+Files (written by the core stage BD_LOADS, ``stage_select_prep._sel_loads`` → ``prep_graph``; never under SPDM / input folders):
   prep/select/graph.json          beadgraph/1 graph (canonical bytes: sorted keys, compact, ASCII)  — GRAPH_JSON
   prep/select/graph_labels.npz    per-element int32 labels {cls, floor, segment, transition, island, junction_zone,
                                   tier}, allow_pickle=False, element order = base mesh order                — GRAPH_LABELS

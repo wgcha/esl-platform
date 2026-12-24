@@ -20,7 +20,7 @@ ranking.csv·designs.json·안 result.json·post/jig_view.json(새 키 ``NEW_SID
 |---|---|---|
 | 코어 스터디 jd·js 3D | ``esl.mech.jig_bc.support_marks`` → ``esl.mech.jig.support_sample`` | 최원점, 첫 점 = 가장 작은 인덱스, 동률 = 작은 인덱스 |
 | 백엔드 Case 지그 3D | ``api/services/view3d._jig_supports`` → ``jig_support_sample`` | 같은 정의(백엔드는 scipy 끄는 모듈을 import 하지 않아 사본) |
-| 코어 스터디 고정 3D | ``stages._jig_view3d`` → ``_jig_support_rows`` → ``jig_bc.support_rows`` | v0.24.9 INT-5: jd·js·Case 와 같은 함수(BC 배열 없는 옛 jig.npz = 지그 노드 전부 '123') |
+| 코어 스터디 고정 3D | ``stage_jig_view._jig_view3d`` → ``_jig_support_rows`` → ``jig_bc.support_rows`` | v0.24.9 INT-5: jd·js·Case 와 같은 함수(BC 배열 없는 옛 jig.npz = 지그 노드 전부 '123') |
 """
 from __future__ import annotations
 
@@ -39,10 +39,15 @@ import numpy as np
 import pytest
 import test_jig_move as G
 import test_jig_stages as T
+import stage_patch
 
 from esl.doe import DEFAULTS
+from esl.doe import evaluate as ev
 from esl.doe import rank as rk
+from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_jig, stage_jig_methods, stage_jig_view, stage_scene, stage_sources
 from esl.doe import stages as stg
+from esl.errors import EslError
 from esl.library import _util as U
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,9 +88,9 @@ def snapshot(out: str, root: str) -> dict[str, str]:
             return True
         return rel.startswith("post/view3d/") and "jig" in rel.split("/")[2]
     h = G.tree_hashes(out, root, keep)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     if os.path.isfile(sp):
-        h["post/" + stg.JIG_VIEW_JSON] = _canon_side(sp, root)
+        h["post/" + stage_jig_view.JIG_VIEW_JSON] = _canon_side(sp, root)
     return dict(sorted(h.items()))
 
 
@@ -106,14 +111,14 @@ def run_scn(base, name):
     out, post, ids = T.run(str(base / "o"), doe, mesh, rank=rank)
     sec = time.monotonic() - t0
     snap_post = snapshot(out, root)
-    side_post = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    side_post = U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     outr = str(base / "r" / "_doe")
     shutil.copytree(out, outr)
     rdoc = {**doe, "rank": rank}
     regen(outr, rdoc)
     return {"root": root, "out": out, "outr": outr, "post": post, "ids": ids, "doe": rdoc, "snap_post": snap_post,
             "snap_regen": snapshot(outr, root), "side_post": side_post,
-            "side_regen": U.read_json(os.path.join(outr, "post", stg.JIG_VIEW_JSON)), "seconds": sec}
+            "side_regen": U.read_json(os.path.join(outr, "post", stage_jig_view.JIG_VIEW_JSON)), "seconds": sec}
 
 
 @pytest.fixture(scope="module")
@@ -176,7 +181,7 @@ def _bc_rows_ok(sup, z, k, nid0):
     """manifest supports 행 하나하나 = prep/<src>.npz 엔트리 k 의 BC 행(방향·값) — 반환 (tie kind 집합, aux 행 수)."""
     from esl.mech import jig_bc
     idx = {int(n): i for i, n in enumerate(nid0)}
-    b = stg._jig_bc_of(z, k)
+    b = stage_jig_methods._jig_bc_of(z, k)
     bn, bk, bd, bv_ = b["bc_node"], b["bc_kind"], b["bc_dir"], b["bc_val"]
     sn, sd, sk, sg = b["sp_node"], b["sp_dir"], b["sp_k"], b["sp_g"]
     kinds, naux = set(), 0
@@ -208,17 +213,17 @@ def test_fixed_3d_marks_int5(runs, tmp_path):
     from esl.mech import jig_bc
     r = runs["v0244"]
     want = {"jig": "tie_fixed", "jig_disp": "tie_disp", "jig_spring": "tie_spring"}
-    mesh0 = dict(stg.sc.load_base(os.path.join(r["out"], "prep"))[0].mesh)
+    mesh0 = dict(sc.load_base(os.path.join(r["out"], "prep"))[0].mesh)
     nid0 = np.asarray(mesh0["node_id"], dtype=np.int64)
     smax = int(stg.Ctx(_spec(r["out"], r["doe"])).cfg["view3d"]["jig_support_max"])
     for out, side in ((r["out"], r["side_post"]), (r["outr"], r["side_regen"])):
         res = U.read_json(os.path.join(out, "post", "result.json"))
         for key, kind in want.items():
-            row = _row(key) if key != "jig" else next(s_ for s_ in stg.RANK_SOURCES if s_["key"] == key)
+            row = _row(key) if key != "jig" else next(s_ for s_ in stage_sources.RANK_SOURCES if s_["key"] == key)
             kd, ke, kr = row["v3d"]
             store = res if row["v3d_store"] == "result" else side
             z = U.load_npz(os.path.join(out, "prep", f"{key}.npz"))
-            assert all(n in z for n in stg.JIG_BC_PATTERN + stg.JIG_BC_VALUES), key
+            assert all(n in z for n in stage_jig.JIG_BC_PATTERN + stage_jig.JIG_BC_VALUES), key
             zeids = [str(e) for e in z["entry_ids"].tolist()]
             names = [(nm, store[ke][d]) for d, nm in store[kd].items()] + [(nm, e) for e, nm in store[kr].items()]
             assert names, key
@@ -229,13 +234,13 @@ def test_fixed_3d_marks_int5(runs, tmp_path):
                 assert kinds == {kind} and naux >= 1, (key, nm, kinds, naux)
                 if kind == "tie_fixed":
                     assert all(len(s_["dirs"]) == 1 and s_["val"] == 0.0 for s_ in sup if s_["kind"] == kind)   # 법선만
-                if nm.startswith(stg.BASELINE):                     # 기준 = 기준 메시 — Case 3D(같은 엔트리 BC) 와 같은 행
-                    b = stg._jig_bc_of(z, zeids.index(e))
+                if nm.startswith(stage_common.BASELINE):                     # 기준 = 기준 메시 — Case 3D(같은 엔트리 BC) 와 같은 행
+                    b = stage_jig_methods._jig_bc_of(z, zeids.index(e))
                     keys = ("node_id", "dof", "kind", "dirs", "val")             # manifest 는 build_view 가 vertex·x0 를 덧붙임
                     assert _case_rows(tmp_path, b, mesh0["x0"], nid0, smax, key) == [{k_: s_[k_] for k_ in keys} for s_ in sup], \
                         (key, nm)
     old = runs["v0243"]
-    zo = U.load_npz(os.path.join(old["out"], "prep", stg.JIG_NPZ))
+    zo = U.load_npz(os.path.join(old["out"], "prep", stage_jig.JIG_NPZ))
     assert "bc_val" not in zo
     for nm in os.listdir(os.path.join(old["out"], "post", "view3d")):
         if "_jig" in nm:
@@ -245,7 +250,7 @@ def test_fixed_3d_marks_int5(runs, tmp_path):
 
 # ---------------------------------------------------------------- V-17 _jig_view3d_src
 def _row(key):
-    return stg._jig_src_row(key)
+    return stage_sources._jig_src_row(key)
 
 
 def _designs(out):
@@ -256,10 +261,10 @@ def _designs(out):
 def _check_src_3d(out, post, side, smax=64):
     """사이드카 jd·js 키·폴더·표식·응답(저장 BC 재풀이) 확인 — 반환 {tag: 안 수}."""
     from esl.mech import jig_bc
-    shown = [d for d in post["view3d"] if d != stg.BASELINE]
+    shown = [d for d in post["view3d"] if d != stage_common.BASELINE]
     res = _designs(out)
     order = [str(e) for e in ("E0", "E1")]
-    mesh0 = dict(stg.sc.load_base(os.path.join(out, "prep"))[0].mesh)
+    mesh0 = dict(sc.load_base(os.path.join(out, "prep"))[0].mesh)
     got = {}
     for key in ("jig_disp", "jig_spring"):
         row = _row(key)
@@ -270,8 +275,8 @@ def _check_src_3d(out, post, side, smax=64):
         assert set(side[kd]) == set(shown) and all(side[kd][d] == f"{d}_{tag}" for d in shown)
         z = U.load_npz(os.path.join(out, "prep", f"{key}.npz"))
         zeids = [str(e) for e in z["entry_ids"].tolist()]
-        basis = stg._jig_basis_of(z, int(z["a"].shape[1]))
-        bc = jig_bc.load_bc({n: z[n] for n in stg.JIG_BC_PATTERN})
+        basis = stage_jig._jig_basis_of(z, int(z["a"].shape[1]))
+        bc = jig_bc.load_bc({n: z[n] for n in stage_jig.JIG_BC_PATTERN})
         tie_set = set(np.asarray(bc["bc_node"])[np.asarray(bc["bc_kind"]) == jig_bc.KIND_TIE].tolist()) | set(
             np.asarray(bc["sp_node"]).tolist())
         aux_set = set(np.asarray(bc["bc_node"])[np.asarray(bc["bc_kind"]) == jig_bc.KIND_AUX].tolist())
@@ -292,16 +297,16 @@ def _check_src_3d(out, post, side, smax=64):
             assert {int(np.flatnonzero(nid0 == n)[0]) for n in auxs} == aux_set - {
                 int(np.flatnonzero(nid0 == n)[0]) for n in ties}
             mesh = dict(mesh0)
-            mesh["x0"] = stg.ev.load_design(os.path.join(out, "run", "designs", d))["x"]
+            mesh["x0"] = ev.load_design(os.path.join(out, "run", "designs", d))["x"]
             k = zeids.index(want)
             from esl.doe import jig as jg
             F = jg.forces(basis, np.asarray(z["a"][k], dtype=np.float64), z["node_id"].size)
-            h = jig_bc.factorize(stg._jig_sm(mesh, {"backend": "superlu"}), stg._jig_bc_of(z, None))
-            u = np.asarray(jig_bc.respond(h, F, stg._jig_bc_of(z, k))["u"], dtype=np.float64)[:, :3]
+            h = jig_bc.factorize(stage_jig._jig_sm(mesh, {"backend": "superlu"}), stage_jig_methods._jig_bc_of(z, None))
+            u = np.asarray(jig_bc.respond(h, F, stage_jig_methods._jig_bc_of(z, k))["u"], dtype=np.float64)[:, :3]
             assert man["ranges"]["u_max"] == pytest.approx(float(np.linalg.norm(u, axis=1).max()), rel=1e-6)
         assert set(side[kr]) == set(side[ke].values())
         for e, nm in side[kr].items():
-            assert nm == f"{stg.BASELINE}_{tag}_e{order.index(e):02d}"
+            assert nm == f"{stage_common.BASELINE}_{tag}_e{order.index(e):02d}"
             assert U.read_json(os.path.join(out, "post", "view3d", nm, "manifest.json"))["esl_run_id"] == e
         got[tag] = len(side[kd])
     assert set(side["view3d_src_seconds"]) == {"jd", "js"} and all(v >= 0 for v in side["view3d_src_seconds"].values())
@@ -329,14 +334,14 @@ def test_src_3d_support_max_and_regen_adds_to_v0245_study(runs, tmp_path):
     r = runs["v0245"]
     out = str(tmp_path / "_doe")
     shutil.copytree(r["out"], out)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     side = U.read_json(sp)
     U.write_json(sp, {k: v for k, v in side.items() if k not in NEW_SIDE_KEYS})
     for d in glob.glob(os.path.join(out, "post", "view3d", "*_j[ds]")) + glob.glob(os.path.join(out, "post", "view3d", "*_j[ds]_e*")):
         shutil.rmtree(d)
     before = G.tree_hashes(out, str(tmp_path), lambda rel: rel in POST_FILES)
     res = regen(out, r["doe"])
-    assert res["files"] == ["post/" + stg.JIG_VIEW_JSON] and res["result"] is None
+    assert res["files"] == ["post/" + stage_jig_view.JIG_VIEW_JSON] and res["result"] is None
     assert G.tree_hashes(out, str(tmp_path), lambda rel: rel in POST_FILES) == before
     s2 = U.read_json(sp)
     assert s2["source"] == "view3d_regen"
@@ -356,14 +361,14 @@ def test_src_3d_support_max_and_regen_adds_to_v0245_study(runs, tmp_path):
 def jd_failed(tmp_path_factory):
     """jd 재풀이만 예외인 BD_POST(실행 1번을 두 시험이 나눠 씀)."""
     tmp_path = tmp_path_factory.mktemp("jd_fail")
-    f0 = stg._jig_resp_rows
+    f0 = stage_jig_view._jig_resp_rows
 
     def boom(c, mesh, z, jidx, ld, **kw):                     # v0.25.1: keep(연 분해 — 씬 묶음 재사용) 그대로 넘김
         if "method" in z and str(np.asarray(z["method"]).ravel()[0]) == "prescribed":
             raise RuntimeError("synthetic jd 3D crash")
         return f0(c, mesh, z, jidx, ld, **kw)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(stg, "_jig_resp_rows", boom)
+        stage_patch.patch(mp, "_jig_resp_rows", boom)
         mesh, doe = T.build_same(tmp_path)
         out, post, _ids = T.run(str(tmp_path / "o"), doe, mesh, rank=T.rank_snap(jig=_jig_v0244()))
     return {"out": out, "post": post, "root": str(tmp_path)}
@@ -373,8 +378,8 @@ def test_src_3d_failure_isolated_bd_post(runs, jd_failed):
     """jd 재풀이만 예외(BD_POST): 그 안·기준만 경고 VIEW3D_FAILED: <did>_jd — 사이드카 jd 키 없음, js·고정 3D·보기 정상, result.json =
     예외 없는 실행과 같음(경고가 result.json 에 새지 않음 — 저장된 기록과의 비교는 아래 시험)."""
     out, post = jd_failed["out"], jd_failed["post"]
-    side = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
-    shown = [d for d in post["view3d"] if d != stg.BASELINE]
+    side = U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
+    shown = [d for d in post["view3d"] if d != stage_common.BASELINE]
     assert not {"view3d_jd", "view3d_jd_esl", "view3d_jd_ref"} & set(side)
     assert {f"VIEW3D_FAILED: {d}_jd RuntimeError" for d in shown} <= set(side["warnings"])
     assert set(side["view3d_js"]) == set(shown) and set(side["view3d_src_seconds"]) == {"js"}
@@ -399,15 +404,15 @@ def test_src_3d_row_exception_isolated_regen(runs, tmp_path, monkeypatch):
     r = runs["v0244"]
     out = str(tmp_path / "_doe")
     shutil.copytree(r["out"], out)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     U.write_json(sp, {k: v for k, v in U.read_json(sp).items() if k not in NEW_SIDE_KEYS})
-    f0 = stg._jig_view3d_src
+    f0 = stage_jig_view._jig_view3d_src
 
     def boom(c, t, results, shown, row):
         if row["v3d_tag"] == "js":
-            raise stg.EslError("OUTPUT_INCONSISTENT", "synthetic")
+            raise EslError("OUTPUT_INCONSISTENT", "synthetic")
         return f0(c, t, results, shown, row)
-    monkeypatch.setattr(stg, "_jig_view3d_src", boom)
+    stage_patch.patch(monkeypatch, "_jig_view3d_src", boom)
     res = regen(out, r["doe"])
     s2 = U.read_json(sp)
     assert "VIEW3D_FAILED: js OUTPUT_INCONSISTENT" in res["warnings"] and "VIEW3D_FAILED: js OUTPUT_INCONSISTENT" in s2["warnings"]
@@ -421,7 +426,7 @@ def test_regen_carries_existing_keys_without_rebuild(runs, tmp_path, monkeypatch
     r = runs["v0244"]
     out = str(tmp_path / "_doe")
     shutil.copytree(r["out"], out)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     side = U.read_json(sp)
     sentinel = {"view3d_jd": {"d001": "d001_jd"}, "view3d_jd_esl": {"d001": "E1"}, "view3d_jd_ref": {"E1": "d000_jd_e01"}}
     side.update(sentinel)
@@ -432,12 +437,12 @@ def test_regen_carries_existing_keys_without_rebuild(runs, tmp_path, monkeypatch
     mt = {d: os.path.getmtime(os.path.join(out, "post", "view3d", d, "manifest.json"))
           for d in r["side_post"]["view3d_jd"].values()}
     calls = []
-    f0 = stg._jig_view3d_src
+    f0 = stage_jig_view._jig_view3d_src
 
     def spy(c, t, results, shown, row):
         calls.append(row["v3d_tag"])
         return f0(c, t, results, shown, row)
-    monkeypatch.setattr(stg, "_jig_view3d_src", spy)
+    stage_patch.patch(monkeypatch, "_jig_view3d_src", spy)
     regen(out, r["doe"])
     s2 = U.read_json(sp)
     assert calls == ["js"]
@@ -454,7 +459,7 @@ def test_regen_unready_method_has_no_key(runs, tmp_path):
     r = runs["v0244"]
     out = str(tmp_path / "_doe")
     shutil.copytree(r["out"], out)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     U.write_json(sp, {k: v for k, v in U.read_json(sp).items() if k not in NEW_SIDE_KEYS})
     jp = os.path.join(out, "prep", "jig_spring.json")
     U.write_json(jp, {**U.read_json(jp), "status": "fallback", "code": "JIG_SKIPPED"})
@@ -476,7 +481,7 @@ def test_view3d_off_no_src_3d(runs, tmp_path):
     r = runs["v0245"]
     out = str(tmp_path / "_doe")
     shutil.copytree(r["out"], out)
-    sp = os.path.join(out, "post", stg.JIG_VIEW_JSON)
+    sp = os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)
     U.write_json(sp, {k: v for k, v in U.read_json(sp).items() if k not in NEW_SIDE_KEYS})
     regen(out, {**r["doe"], "cfg": {**T.CFG_FULL, "bead_doe": {"enabled": True, "view3d": {"jig": False}}}})
     assert not set(NEW_SIDE_KEYS) & set(U.read_json(sp))
@@ -487,7 +492,7 @@ def test_rank_sources_v3d_columns():
     """§8.1 열 v3d·v3d_tag·v3d_store — 모든 행 채움(값 또는 None), v3d = view3d_<tag>{,_esl,_ref}, result 행 1개(jig), sidecar 행 =
     사이드카 jig 행, 경계력·내력 = 노드 힘 경로 키(_ns_view3d f"view3d_{pe}")와 같음, 사이드카 새 키 = NEW_SIDE_KEYS."""
     cols = {"v3d", "v3d_tag", "v3d_store"}
-    for r in stg.RANK_SOURCES:
+    for r in stage_sources.RANK_SOURCES:
         assert cols <= set(r), r["key"]
         assert r["v3d_store"] in ("result", "sidecar", None)
         if r["v3d"] is None:
@@ -496,15 +501,15 @@ def test_rank_sources_v3d_columns():
             t = r["v3d_tag"]
             assert tuple(r["v3d"]) == (f"view3d_{t}", f"view3d_{t}_esl", f"view3d_{t}_ref")
             assert re.fullmatch(r"[0-9a-z_]{1,64}", f"d000_{t}_e00")       # 백엔드 DID_RE(api/services/doe.py) 안
-    by = {r["key"]: r for r in stg.RANK_SOURCES}
+    by = {r["key"]: r for r in stage_sources.RANK_SOURCES}
     assert [k for k, r in by.items() if r["v3d_store"] == "result"] == ["jig"]
     assert [k for k, r in by.items() if r["v3d_store"] == "sidecar"] == ["jig_disp", "jig_spring"]
     assert all(by[k]["sidecar"] == "jig" for k in ("jig", "jig_disp", "jig_spring"))
     assert (by["jig"]["v3d_tag"], by["jig_disp"]["v3d_tag"], by["jig_spring"]["v3d_tag"]) == ("jig", "jd", "js")
-    for ns in stg.NODAL_SOURCES:
+    for ns in stage_sources.NODAL_SOURCES:
         assert by[ns["key"]]["v3d_tag"] == ns["pe"] and by[ns["key"]]["v3d_store"] is None
     assert by["full"]["v3d"] is None
-    side = [k for r in stg.RANK_SOURCES if r["v3d_store"] == "sidecar" for k in r["v3d"]] + ["view3d_src_seconds"]
+    side = [k for r in stage_sources.RANK_SOURCES if r["v3d_store"] == "sidecar" for k in r["v3d"]] + ["view3d_src_seconds"]
     assert tuple(side) == NEW_SIDE_KEYS
 
 
@@ -515,11 +520,11 @@ def test_no_source_name_branch_in_src_3d_code():
 
     from esl import view3d_src
     from esl.mech import jig_bc
-    tags = [str(r["v3d_tag"]) for r in stg.RANK_SOURCES if r["v3d_tag"]]
+    tags = [str(r["v3d_tag"]) for r in stage_sources.RANK_SOURCES if r["v3d_tag"]]
     names = "|".join(list(jig_bc.METHODS) + list(jig_bc.TIE_DOFS) + list(view3d_src.KEYS) + tags)
     pat = re.compile(rf"""(==|!=|\bin\b)\s*\(?\s*["']({names})["']""")
-    for fn in (stg._jig_view3d, stg._jig_view3d_src, stg._jig_v3d_build, stg._jig_v3d_sidecar, stg._jig_src_carry,
-               stg._jig_extras, stg._post_view3d, jig_bc.support_marks, stg._jig_support_rows):
+    for fn in (stage_jig_view._jig_view3d, stage_jig_view._jig_view3d_src, stage_jig_view._jig_v3d_build, stage_jig_view._jig_v3d_sidecar, stage_jig_view._jig_src_carry,
+               stage_jig_view._jig_extras, stage_jig_view._post_view3d, jig_bc.support_marks, stage_scene._jig_support_rows):
         assert not pat.findall(inspect.getsource(fn)), fn.__name__
 
 
@@ -569,7 +574,7 @@ def test_support_marks_pure_and_matches_backend(tmp_path):
         assert ties == [int(i) for i in jg.support_sample(x0, J, smax)]
         assert np.array_equal(bv.jig_support_sample(x0, J, smax), jg.support_sample(x0, J, smax))   # 샘플러 같음(표)
     assert jig_bc.support_marks([], [], [], np.zeros((3, 3)), 5) == []
-    with pytest.raises(stg.EslError) as ei:
+    with pytest.raises(EslError) as ei:
         jig_bc.support_marks([0, 1], [1], [], np.zeros((3, 3)), 5)
     assert ei.value.code == "INPUT_INVALID"
 
@@ -577,8 +582,8 @@ def test_support_marks_pure_and_matches_backend(tmp_path):
 # ---------------------------------------------------------------- 비용(분해 횟수 = 고정 지그 3D 와 같음 · 시간·메모리 기록)
 def _ctx_of(r):
     c = stg.Ctx(_spec(r["out"], r["doe"]))
-    t = stg.sc.load_base(c.p("prep"))[0]
-    results = stg._collect(c, stg._matrix(c))[0]
+    t = sc.load_base(c.p("prep"))[0]
+    results = stage_common._collect(c, stage_common._matrix(c))[0]
     shown = [str(d) for d in U.read_json(c.p("post", "result.json"))["view3d"]]
     return c, t, results, shown
 
@@ -598,9 +603,9 @@ def test_src_3d_cost_same_factorizations_as_fixed(runs, tmp_path, monkeypatch, c
         return f0(sm, BC)
     monkeypatch.setattr(jig_bc, "factorize", fz)
     rec = {}
-    for tag, fn in (("jig", lambda: stg._jig_view3d(c, t, results, shown)),
-                    ("jd", lambda: stg._jig_view3d_src(c, t, results, shown, _row("jig_disp"))),
-                    ("js", lambda: stg._jig_view3d_src(c, t, results, shown, _row("jig_spring")))):
+    for tag, fn in (("jig", lambda: stage_jig_view._jig_view3d(c, t, results, shown)),
+                    ("jd", lambda: stage_jig_view._jig_view3d_src(c, t, results, shown, _row("jig_disp"))),
+                    ("js", lambda: stage_jig_view._jig_view3d_src(c, t, results, shown, _row("jig_spring")))):
         n["f"] = 0
         tracemalloc.start()
         t0 = time.perf_counter()

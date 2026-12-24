@@ -173,7 +173,7 @@ def select_jig_nodes(mesh, node_id, *, kind_mask=None, kind_bits=0) -> dict:
 
 
 def max_edge(mesh) -> float:
-    """대상 최대 요소 변 길이(deck 표면 읽기 상자 여유 — 스터디 ``stages._jig_hmax`` 와 같은 식, v0.24.4 Case 공용)."""
+    """대상 최대 요소 변 길이(deck 표면 읽기 상자 여유 — 스터디 ``stage_jig._jig_hmax`` 와 같은 식, v0.24.4 Case 공용)."""
     X = np.asarray(mesh["x0"], dtype=np.float64)
     C = np.asarray(mesh["conn"], dtype=np.int64)
     quad = np.asarray(mesh["elem_type"]) != 3

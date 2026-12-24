@@ -289,6 +289,7 @@ def test_algo3_recompute_once_same_bytes(tmp_path, G):
     import json
 
     import synth_doe as sd
+    from esl.doe import stage_select
     from esl.doe import stages as stg
     g, norm, _D, _B = G
     m = g["mesh"]
@@ -318,7 +319,7 @@ def test_algo3_recompute_once_same_bytes(tmp_path, G):
     assert bj["algo"] == bs.ALGO == 3 and r1["selection_sha256"] == sha
     c = stg.Ctx({"stage": "x", "out": str(out), "doe": doe})
     v0161 = {k: v for k, v in c.cfg["select"].items() if k not in ("hole", "auto")}
-    assert bj["cfg_sha256"] == stg._sel_cfg_sha(c)
+    assert bj["cfg_sha256"] == stage_select._sel_cfg_sha(c)
     assert bs.select_hash_view(c.cfg["select"]) == bs.select_hash_view(v0161)
     (sdir / "basis.json").write_text(json.dumps({**bj, "algo": 2}), encoding="utf-8")
     msgs.clear()

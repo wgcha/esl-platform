@@ -90,17 +90,17 @@ def test_existing_view3d_files_equal_v0240_golden(vrun):
 
 # ---------------------------------------------------------------- V-13 재현 진단(코어)
 def test_recon_files_and_sidecar_keys(vrun):
-    from esl.doe import stages as stg
+    from esl.doe import stage_sources, stage_stiffness
     from esl.library import _util as U
     from esl.mech import bforce as bfm
     from esl.mech import kabsch
     from esl.view3d import RECON_SCHEMA, unpack_disp, unpack_values
 
     out = vrun["out"]
-    sr = U.load_npz(os.path.join(out, "prep", stg.SM_REF_NPZ))
+    sr = U.load_npz(os.path.join(out, "prep", stage_stiffness.SM_REF_NPZ))
     eids = [str(e) for e in sr["entry_ids"].tolist()]
-    for ns in stg.NODAL_SOURCES:
-        side = U.read_json(os.path.join(out, "post", stg._nf(ns, "view")))
+    for ns in stage_sources.NODAL_SOURCES:
+        side = U.read_json(os.path.join(out, "post", stage_sources._nf(ns, "view")))
         key = f"view3d_{ns['pe']}_recon"
         assert side[key] and set(side[key]) == set(side[f"view3d_{ns['pe']}_ref"])   # 기준 폴더마다 재현
         assert not any(k.startswith("VIEW3D_FAILED") for k in side["warnings"])
@@ -137,21 +137,21 @@ def vrun_mesh(out):
 
 def test_recon_off_writes_nothing_new_and_same_bytes(tmp_path, vrun):
     """bead_doe.view3d.recon: false → 재현 파일·키 0, 기존 파일 바이트 = 켬 실행과 같음(created_at 제외)."""
-    from esl.doe import stages as stg
+    from esl.doe import stage_sources
     from esl.library import _util as U
 
     out, _ = run_study(tmp_path, recon=False)
     off = view3d_hashes(out)
     assert not any(k.endswith(("/recon.json", "/recon.bin")) for k in off)
-    for ns in stg.NODAL_SOURCES:
-        assert f"view3d_{ns['pe']}_recon" not in U.read_json(os.path.join(out, "post", stg._nf(ns, "view")))
+    for ns in stage_sources.NODAL_SOURCES:
+        assert f"view3d_{ns['pe']}_recon" not in U.read_json(os.path.join(out, "post", stage_sources._nf(ns, "view")))
     on = view3d_hashes(vrun["out"])
     assert {k: v for k, v in on.items() if not k.endswith(("/recon.json", "/recon.bin"))} == off
 
 
 def test_recon_absent_without_once_sm_ref(tmp_path):
     """sm_ref 가 per_target 형식(u·node_id 없음) → 재현 키 없음·경고 없음."""
-    from esl.doe import stages as stg
+    from esl.doe import stage_nodal, stage_stiffness
 
     class C:
         cfg: ClassVar[dict] = {"view3d": {"recon": True}}
@@ -160,11 +160,11 @@ def test_recon_absent_without_once_sm_ref(tmp_path):
             return os.path.join(str(tmp_path), *a)
 
     os.makedirs(tmp_path / "prep")
-    assert stg._ns_recon_ref(C()) is None                                      # sm_ref 없음
-    np.savez(tmp_path / "prep" / stg.SM_REF_NPZ, entry_ids=np.asarray(["e1"]), u_a_0=np.zeros((3, 3)))
-    assert stg._ns_recon_ref(C()) is None                                      # per_target 형식
-    np.savez(tmp_path / "prep" / stg.SM_REF_NPZ, entry_ids=np.asarray(["e1"]), u=np.zeros((1, 3, 6)),
+    assert stage_nodal._ns_recon_ref(C()) is None                                      # sm_ref 없음
+    np.savez(tmp_path / "prep" / stage_stiffness.SM_REF_NPZ, entry_ids=np.asarray(["e1"]), u_a_0=np.zeros((3, 3)))
+    assert stage_nodal._ns_recon_ref(C()) is None                                      # per_target 형식
+    np.savez(tmp_path / "prep" / stage_stiffness.SM_REF_NPZ, entry_ids=np.asarray(["e1"]), u=np.zeros((1, 3, 6)),
              node_id=np.arange(3))
-    assert stg._ns_recon_ref(C())["entry_ids"] == ["e1"]
+    assert stage_nodal._ns_recon_ref(C())["entry_ids"] == ["e1"]
     C.cfg = {"view3d": {"recon": False}}
-    assert stg._ns_recon_ref(C()) is None
+    assert stage_nodal._ns_recon_ref(C()) is None

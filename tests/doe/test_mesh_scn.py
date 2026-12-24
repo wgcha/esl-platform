@@ -7,6 +7,7 @@ import pytest
 import synth_doe as sd
 from esl.doe import opt_settings
 from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_select
 from esl.doe import stages as stg
 from esl.errors import EslError
 from esl.library import _util as U
@@ -178,10 +179,10 @@ def test_select_mesh_base_reuses_mapping(tmp_path):
     # V-AD-15 받기 파일: input/mesh 사본 중 B 파트 /NODE 를 가진 파일만, part_title = B 파트
     c = stg.Ctx({"stage": "x", "out": str(so), "doe": {"id": "S", "scenario": "select", "cfg": CFG_FULL, "entries": ents,
                                                         "mesh": mesh, "select_base": "mesh"}})
-    files = stg._sel_rad_files(c, np.asarray(t.mesh["node_id"]))
+    files = stage_select._sel_rad_files(c, np.asarray(t.mesh["node_id"]))
     assert [r for r, _ in files] == ["b.inc"] and files[0][1] == str(so / "input" / "mesh" / "b.inc")
-    assert stg._sel_part_title(c) == sd.PART_TITLE and stg._is_mesh_base(c)
+    assert stage_select._sel_part_title(c) == sd.PART_TITLE and stage_common._is_mesh_base(c)
     assert sc.tree_stamp(str(up)) == stamp                                          # 업로드 폴더 쓰기 없음
     # select_base 는 스펙이 없어도 준비 결과(input.json)에서 이어짐(BD_MATRIX·BD_EVAL·BD_POST)
     c2 = stg.Ctx({"stage": "x", "out": str(so), "doe": {"id": "S", "scenario": "select", "cfg": CFG_FULL, "entries": ents}})
-    assert stg.select_base(c2) == "mesh" and stg.bead_source(c2) == "manual"
+    assert stage_common.select_base(c2) == "mesh" and stage_common.bead_source(c2) == "manual"

@@ -1,6 +1,6 @@
 """V-0254-24 골든(계약 esl_library_xcompare_jig.md §3.1·§12.2 — d3cc5d9f(v0.25.3) 코드, 코드 변경 전에 기록 — 다시 기록 금지).
 
-격자 지그 꺼내기(stages._jg_prep·_jg_shape·_jg_merge_map·_jg_U·강제 경고 자리 값 → esl/doe/jig_grid.py)가 스터디 산출물을 바꾸지 않음:
+격자 지그 꺼내기(stage_jig_grid._jg_prep·_jg_shape·_jg_merge_map·_jg_U·강제 경고 자리 값 → esl/doe/jig_grid.py)가 스터디 산출물을 바꾸지 않음:
 세계 4개를 끝까지(bd_input → bd_mesh0 → bd_loads → bd_eval → bd_post) → 스터디 출력 전부(golden_pu.tree_sha — prep/jig_grid.json·
 prep/jig_grid/g*.npz·run/designs/*/jig_grid.json·result.json·ranking.csv·사이드카·3D·report.html, 씬 포함)가 기록과 같음.
 

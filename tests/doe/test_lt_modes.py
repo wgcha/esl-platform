@@ -8,7 +8,6 @@
 - ③ step_once(select step): cell null = 옛 region_loads 비트 동일, 배치 = fixed_transfer frame 판정 재사용(추가 판정 0).
 - ③ step_per_design(옛 step): 베이스라인·안마다 같은 규칙(같은 방식·같은 배치, did 분기 없음).
 gmsh 를 쓰는 시험은 gmsh 가 없으면 skip."""
-import inspect
 import json
 import os
 import re
@@ -17,13 +16,17 @@ import numpy as np
 import pytest
 import synth_compare as scmp
 import synth_doe as sd
+import stage_patch
 
 from esl.doe import DEFAULTS
+from esl.doe import opt_settings as doe_opt_settings
+from esl.doe import settings as doe_settings
 from esl.doe import compare_lt as clt
 from esl.doe import evaluate as ev
 from esl.doe import load_transfer as ltm
 from esl.doe import mesh_gmsh as mg
 from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_load, stage_post, stage_stiffness
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.errors import EslError
@@ -65,7 +68,7 @@ def _loads(tgt, e, variant=None, region=None, h=H0):
 
 # ---------------------------------------------------------------- V-LT-4 공정성·지지
 def test_fairness_same_rule_and_support_transfer(tmp_path):
-    src = inspect.getsource(stg)
+    src = stage_patch.source()
     calls = re.findall(r"_plan_loads\(([^)]*)\)", src)
     assert calls and all("c.scn" not in c for c in calls)                          # (b) d000·모드 분기 없음(같은 함수·spec)
     A = scmp.lt_plate_mesh(Lx=LX, Lz=LZ, h=H0, bead=(80.0, 110.0, 5.0))
@@ -133,8 +136,8 @@ def test_region_main_sheet(tmp_path):
     w, inf = clt.region_messages(info, rc)
     assert [x["code"] for x in inf] == ["COMPARE_REGION"] and not w
     fr = e.meta["frame"]
-    ck = sc.shape_check(M, fr, [e], stg.opt_settings()["size"], DEFAULTS["compare"], inch=75, region=reg)
-    c0 = sc.shape_check(A, fr, [e], stg.opt_settings()["size"], DEFAULTS["compare"], inch=75)
+    ck = sc.shape_check(M, fr, [e], doe_opt_settings()["size"], DEFAULTS["compare"], inch=75, region=reg)
+    c0 = sc.shape_check(A, fr, [e], doe_opt_settings()["size"], DEFAULTS["compare"], inch=75)
     assert ck["size"]["L_xi"] == pytest.approx(c0["size"]["L_xi"], rel=1e-9)
     assert ck["size"]["L_eta"] == pytest.approx(c0["size"]["L_eta"], rel=1e-9)
     tgt = sc.compare_target(M, fr, region=reg)
@@ -249,13 +252,13 @@ def test_pipeline_case_reference_work(tmp_path, monkeypatch):
     # (V-LT-7) 진단 단계 예외 → LT_DIAG_SKIPPED, 주 결과(per_esl) 불변
     before = U.read_json(P("run", "designs", "d002", "result.json"))["per_esl"]
     os.remove(P("run", "designs", "d002", "done.json"))
-    real = stg._plan_loads
+    real = stage_load._plan_loads
 
     def boom(c, plan, did, dst, variant=None, cache=None):
         if variant is not None:
             raise EslError("MAPPING_DEGENERATE", "시험")
         return real(c, plan, did, dst, variant, cache)
-    monkeypatch.setattr(stg, "_plan_loads", boom)
+    stage_patch.patch(monkeypatch, "_plan_loads", boom)
     stg.run_stage(spec("bd_eval", design="d002"), lambda m: None)
     after = U.read_json(P("run", "designs", "d002", "result.json"))["per_esl"]
     assert [(p["entry_id"], p["C"], p["umax"]) for p in after] == [(p["entry_id"], p["C"], p["umax"]) for p in before]
@@ -453,7 +456,7 @@ def test_bmesh_once_work_placement_and_cell_legacy(tmp_path, monkeypatch):
 
 
 def LT_JSON():
-    return stg.LT_JSON
+    return stage_common.LT_JSON
 
 
 def test_bmesh_placement_rigid_and_global(tmp_path):
@@ -469,10 +472,10 @@ def test_bmesh_placement_rigid_and_global(tmp_path):
             th = np.radians(rot)
             R = np.array([[np.cos(th), 0, np.sin(th)], [0, 1, 0], [-np.sin(th), 0, np.cos(th)]])
             b["x0"] = b["x0"] @ R.T + np.array([3.0, 0.0, 2.0])
-        t, _ = sc.template_base(b, [ent], stg.opt_settings()["size"], inch=75)
+        t, _ = sc.template_base(b, [ent], doe_opt_settings()["size"], inch=75)
         c = stg.Ctx({"stage": "bd_loads", "out": str(tmp_path / kind), "doe": {"id": "x", "scenario": "mesh",
                      "cfg": CFG_FULL, "entries": [{"id": "E0", "dir": d0}], "load_transfer": {"method": "work"}}})
-        pl, info = stg._lt_decide_placement(c, tp.plan_for("mesh"), t, None, 20.0)
+        pl, info = stage_load._lt_decide_placement(c, tp.plan_for("mesh"), t, None, 20.0)
         assert pl["kind"] == kind, (kind, pl)
 
 
@@ -520,7 +523,7 @@ def test_step_per_design_same_rule(tmp_path, monkeypatch):
     (tmp_path / "up").mkdir()
     brep = make_brep(tmp_path / "up" / "nominal.brep", flat=True)
     step = mg.export_step_isolated(brep, str(tmp_path / "up" / "nominal.step"),
-                                   stg.settings({"bead_doe": {"mesh": {"occ_sew_faces": 1}}}))
+                                   doe_settings({"bead_doe": {"mesh": {"occ_sew_faces": 1}}}))
     dirs = [sd.save_entry(str(tmp_path / "lib"), f"E{k}", a, kind, 1.0 + k, seed=k)[0]
             for k, kind in enumerate(("bend", "twist"))]
     doe = {"id": "S3", "scenario": "step", "cfg": {"bead_doe": {"enabled": True, "mesh": {"occ_sew_faces": 1}},
@@ -530,12 +533,12 @@ def test_step_per_design_same_rule(tmp_path, monkeypatch):
            "load_transfer": {"schema": 1, "method": "work", "diag": {"enabled": False}}, "rank": RANK}
     out = str(tmp_path / "_doe")
     rec = []
-    real = stg._plan_loads
+    real = stage_load._plan_loads
 
     def wrap(c, plan, did, dst, variant=None, cache=None):
-        rec.append((did, plan["id"], json.dumps(stg._lt_placement(c, plan), sort_keys=True), variant))
+        rec.append((did, plan["id"], json.dumps(stage_load._lt_placement(c, plan), sort_keys=True), variant))
         return real(c, plan, did, dst, variant, cache)
-    monkeypatch.setattr(stg, "_plan_loads", wrap)
+    stage_patch.patch(monkeypatch, "_plan_loads", wrap)
 
     def spec(stage, **kw):
         return {"stage": stage, "out": out, "doe": {**doe, **kw}}
@@ -568,7 +571,7 @@ def test_step_per_design_same_rule(tmp_path, monkeypatch):
     t0, _ = sc.load_base(os.path.join(out, "prep"))
     dt = sc.design_target(mg.load_mesh(os.path.join(out, "run", "designs", m["designs"][1]["id"], "mesh")), t0.frame)
     c = stg.Ctx(spec("bd_eval", rev=1, design=m["designs"][1]["id"]))
-    l1 = stg._lt_target_loads(c, m["designs"][1]["id"], dt, None, 6.0)
+    l1 = stage_load._lt_target_loads(c, m["designs"][1]["id"], dt, None, 6.0)
     for (e0, f0), (e1, f1) in zip(l0, l1):
         assert e0 == e1 and np.abs(f0 - f1).max() <= 1e-12 * np.abs(f0).max()
 
@@ -583,7 +586,7 @@ def test_solve6_equals_evaluate():
     sup = tg.auto_supports(a)
     loads = [("E0", sd.so.load(a, "bend", 1.0)), ("E1", sd.so.load(a, "dent", 2.0))]
     r0 = ev.evaluate(a, sup, loads, SC, reaction_warn=1e-9, keep_u=["E0"])
-    r1 = stg._solve6(a, sup, loads, SC, reaction_warn=1e-9, keep_u=["E0"], keep6=["E0", "E1"])
+    r1 = stage_stiffness._solve6(a, sup, loads, SC, reaction_warn=1e-9, keep_u=["E0"], keep6=["E0", "E1"])
     assert r0["per_esl"] == r1["per_esl"] and r0["warnings"] == r1["warnings"]
     assert np.array_equal(r0["u"]["E0"], r1["u"]["E0"]) and np.array_equal(r1["u6"]["E0"][:, :3], r0["u"]["E0"])
     assert r1["u6"]["E1"].shape == (a["x0"].shape[0], 6)
@@ -612,7 +615,7 @@ def test_sm_case_once(tmp_path, monkeypatch):
     assert str(z["schema"].ravel()[0]) == "esl/doe_sm_ref/1" and z["u"].shape[2] == 6
     head = _txt(os.path.join(oS, "post", "ranking.csv")).splitlines()[0].strip().split(",")
     i = head.index("score")
-    assert head[i:i + 10] == stg.SM_CSV_MID and "C_solve_E0" in head and head[-4:] == stg.LT_CSV_COLS
+    assert head[i:i + 10] == stage_post.SM_CSV_MID and "C_solve_E0" in head and head[-4:] == stage_common.LT_CSV_COLS
     assert "강성 지표" in _txt(os.path.join(oS, "report.html"))
     assert "metric" not in pL and "score_solve" not in pL["ranking"][0]
 
@@ -623,13 +626,13 @@ def test_sm_bmesh_once_base(tmp_path, monkeypatch):
     b = sd.plate(nx=30, ny=17, Lx=480.0, Lz=280.0)
     a, dirs, doe = _mesh_doe(tmp_path, b)
     n_fact = []
-    real6 = stg._solve6
+    real6 = stage_stiffness._solve6
 
     def s6(*a_, **k):
         r = real6(*a_, **k)
         n_fact.append(r["stats"]["n_factorizations"])
         return r
-    monkeypatch.setattr(stg, "_solve6", s6)
+    stage_patch.patch(monkeypatch, "_solve6", s6)
     calls = []
     realb = ltm.build_disp
     monkeypatch.setattr(ltm, "build_disp", lambda *a_, **k: (calls.append(1), realb(*a_, **k))[1])

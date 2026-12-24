@@ -1366,7 +1366,7 @@ def _jig_budget(designs, base, groups, rel, mem_bad, cap: int) -> tuple[set, lis
 
 
 def _jig_sm(ctx, m):
-    """지그 쉘 모델 — 스터디 ``stages._jig_sm`` 과 같은 생성 인자(같은 메시면 같은 K)."""
+    """지그 쉘 모델 — 스터디 ``stage_jig._jig_sm`` 과 같은 생성 인자(같은 메시면 같은 K)."""
     from esl.doe import jig as jg
     cfg = ctx.env.get("solver") or _opt_defaults()["solver"]
     return jg.ShellModel(m["x0"], m["conn"], m["elem_type"], m["thickness"], m["E"], m["nu"],

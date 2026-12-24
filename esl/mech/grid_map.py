@@ -6,7 +6,7 @@ esl.library.normalize · esl.mech.{jig, jig_bc, kabsch, shell, bforce}. **esl.do
 기본값은 ``esl.doe.DEFAULTS["rank"]["jig_grid"]`` 한 곳), 시나리오·계획 이름 없음. 결정적(정렬 키·동률 = 작은 인덱스, cKDTree 결과
 정렬, 고정 합 순서 — bincount). 메모리 O(N_S + P + V + 청크·k) — N_S×P 배열 없음.
 
-흐름(호출자 = ``esl.doe.stages._jg_prep``·``_jg_shape``):
+흐름(호출자 = ``esl.doe.stage_jig_grid._jg_prep``·``_jg_shape``):
   A 쪽(BD_LOADS 1회, 원천 묶음 g 마다) ``grid_frame`` → ``build_field``(복셀 u 장) · ``tie_skeleton``(Case tie 점·변·면·클러스터) ·
   ``skel_spring``(스프링 출처: Case sp_k → 골격 면적 밀도 κ·클러스터 합 K_q).
   형상 S(BD_EVAL 마다) ``run_shape`` = ``capture``(골격 잡기 band|snap|miss) → ``shape_bcs``(형상 자기 tie_rows·3-2-1 재선정·g =

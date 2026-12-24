@@ -28,10 +28,13 @@ import pytest
 import synth_doe as sd
 import test_jig_methods as JM
 import test_jig_stages as T
+import stage_patch
 
 from esl.doe import DEFAULTS
 from esl.doe import paicad_io as pio
 from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_jig, stage_jig_post, stage_jig_view, stage_rank, stage_sources
+from esl.doe import stage_stiffness
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.library import _util as U
@@ -106,7 +109,7 @@ def _select_step(root, mp):
         os.makedirs(mesh_dir, exist_ok=True)
         mg.save_npz_det(os.path.join(mesh_dir, mg.MESH_NPZ), {k: np.asarray(b[k]) for k in mg.MESH_KEYS})
         return {"status": "READY", "mesh_method": "cad"}
-    mp.setattr(stg, "_cmp_mesh_shape", ladder)
+    stage_patch.patch(mp, "_cmp_mesh_shape", ladder)
     a = _holed()
     dirs = [sd.save_entry(str(root / "lib"), f"E{k}", a, kind, 1.0 + k, seed=k)[0] for k, kind in enumerate(("bend", "dent"))]
     (root / "up").mkdir()
@@ -189,14 +192,14 @@ def test_base_modes_compute_and_sidecar(runs, key):
     for x in designs:
         per = U.read_json(os.path.join(out, "run", "designs", x["id"], "result.json"))["per_esl"]
         assert all(p["C_jd"] is not None and p["C_js"] is not None and p.get("C_jig") is None for p in per), x["id"]
-    assert post["metric_effective"] == stg._jig_src_row(SOURCES[0])["metric"]  # 순위 = 첫 방식(jd)
+    assert post["metric_effective"] == stage_sources._jig_src_row(SOURCES[0])["metric"]  # 순위 = 첫 방식(jd)
     side = U.read_json(os.path.join(out, "post", "jig_view.json"))
     views = side["rank_views"]
-    assert {s: views[s]["metric"] for s in SOURCES} == {s: stg._jig_src_row(s)["metric"] for s in SOURCES}
+    assert {s: views[s]["metric"] for s in SOURCES} == {s: stage_sources._jig_src_row(s)["metric"] for s in SOURCES}
     assert views["full"]["metric"] == "solve"                 # 전 노드 보기(need_rank 열 — fixed 꺼도 생김)
     assert side["warnings"] == []
     for s in SOURCES:                                         # 보기 순위 = 그 출처 C 로 매긴 순위(행 = OK 안 전부)
-        assert {r["id"] for r in views[s]["ranking"]} == {x["id"] for x in designs if x["id"] != stg.BASELINE}
+        assert {r["id"] for r in views[s]["ranking"]} == {x["id"] for x in designs if x["id"] != stage_common.BASELINE}
 
 
 @pytest.mark.parametrize("key", BASE_KEYS, ids=_pid)
@@ -213,7 +216,7 @@ def test_base_modes_boundary_conditions(runs, key):
     src_ids = {"fixed": lambda: np.load(os.path.join(out, "prep", "fixed", "fixed_nodes.npz"))["node_id"],
                "xfer": lambda: U.read_json(os.path.join(out, "prep", "select", "fixed_transfer.json"))["node_id"]}
     want = set(int(v) for v in src_ids[plan["jig_fix"]]())
-    z0 = U.load_npz(c.p("prep", stg.SM_REF_NPZ))
+    z0 = U.load_npz(c.p("prep", stage_stiffness.SM_REF_NPZ))
     ref_e = [str(e) for e in z0["entry_ids"].tolist()]
     pos = {int(v): i for i, v in enumerate(np.asarray(z0["node_id"]).tolist())}
     order = np.asarray([pos[int(v)] for v in nid])
@@ -244,7 +247,7 @@ def test_base_modes_boundary_conditions(runs, key):
             assert ent["aux_eq"]["applied"] and ent["energy"]["aux_reaction_rel"] < 1e-8, (doc["method"], ent["aux_eq"])
     assert np.array_equal(np.asarray(zs["sp_node"]), tn) and np.allclose(np.asarray(zs["sp_dir"]), td)
     assert np.asarray(zs["bc_node"]).size == aux.sum()                           # 스프링 방식 = 구속은 면내 3행만
-    k_want = jig_bc.spring_k(stg._jig_sm(t.mesh, c.solver_cfg()), {"node": tn, "dir": td}, mode=J["spring_k_mode"],
+    k_want = jig_bc.spring_k(stage_jig._jig_sm(t.mesh, c.solver_cfg()), {"node": tn, "dir": td}, mode=J["spring_k_mode"],
                              alpha=J["spring_alpha"])
     assert np.allclose(np.asarray(zs["sp_k"]), k_want, rtol=1e-12) and np.all(k_want > 0)
     assert ds["spring"]["alpha"] == J["spring_alpha"] and not ds["bc"]["shared_factor"] and dd["bc"]["shared_factor"]
@@ -263,13 +266,13 @@ def _none_ctx(tmp_path, key):
 @pytest.mark.parametrize("key", NONE_KEYS, ids=_pid)
 def test_none_modes_do_not_compute_jig(tmp_path, key):
     c = _none_ctx(tmp_path, key)
-    S_ = stg._sm_post(c)
-    assert stg._jig(c) is None and S_["metric_effective"] == "solve" and S_["cross_mesh"] is True
-    blk, warns = stg._jig_post(c, S_, {})
+    S_ = stage_rank._sm_post(c)
+    assert stage_jig._jig(c) is None and S_["metric_effective"] == "solve" and S_["cross_mesh"] is True
+    blk, warns = stage_jig_post._jig_post(c, S_, {})
     assert blk["status"] == "unsupported" and blk["code"] == "JIG_UNSUPPORTED" and blk["entries"] == []
     assert set(blk["methods"]) == set(SOURCES)
-    assert stg._jig_extras(c, None, {}, [], None, S_, shown=[], v3_jig=None, source="bd_post") is None   # 사이드카 없음
-    assert not os.path.exists(c.p("post", stg.JIG_VIEW_JSON))
+    assert stage_jig_view._jig_extras(c, None, {}, [], None, S_, shown=[], v3_jig=None, source="bd_post") is None   # 사이드카 없음
+    assert not os.path.exists(c.p("post", stage_jig_view.JIG_VIEW_JSON))
 
 
 # ---------------------------------------------------------------- 백엔드 픽스처(실제 코어 산출) — 생성·낡음 대조
@@ -290,10 +293,10 @@ def _docs(runs, tmp_path) -> dict:
     base = modes[_pid(BASE_KEYS[0])]["result"]
     for key in NONE_KEYS:                                     # 전체 파이프라인은 gmsh — 결과 = ① 결과 + 이 계획의 BD_POST 지그·지표 블록
         c = _none_ctx(tmp_path / _pid(key), key)
-        S_ = stg._sm_post(c)
-        blk, warns = stg._jig_post(c, S_, {})
+        S_ = stage_rank._sm_post(c)
+        blk, warns = stage_jig_post._jig_post(c, S_, {})
         r = {**base, "scenario": key[0], "jig": blk, "metric": S_["metric"], "metric_effective": S_["metric_effective"],
-             "cross_mesh": S_["cross_mesh"], "warnings": list(base.get("warnings") or []) + warns + stg._sm_post_warn(S_)}
+             "cross_mesh": S_["cross_mesh"], "warnings": list(base.get("warnings") or []) + warns + stage_rank._sm_post_warn(S_)}
         modes[_pid(key)] = {"scenario": key[0], "inputs": {"select_base": key[1]} if key[1] else {}, "sm_jig": "none",
                             "result": U.jsonable(r), "side": None}
     return {"schema": 1, "made_by": "tests/doe/test_jig_modes.py (JIG_MODES_DUMP)", "modes": modes}

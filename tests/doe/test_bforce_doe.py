@@ -12,10 +12,13 @@ import numpy as np
 import pytest
 import synth_doe as sd
 import test_jig_stages as T
+import stage_patch
 
 from esl.doe import DEFAULTS
 from esl.doe import evaluate as ev
 from esl.doe import rank as rk
+from esl.doe import scenario as sc
+from esl.doe import stage_jig_view, stage_nodal, stage_nodal_view
 from esl.doe import stages as stg
 from esl.library import _util as U
 from esl.mech import bforce as bfm
@@ -96,25 +99,25 @@ def brun(tmp_path_factory):
 
 
 def _side(out):
-    return U.read_json(os.path.join(out, "post", stg.BF_VIEW_JSON))
+    return U.read_json(os.path.join(out, "post", stage_nodal_view.BF_VIEW_JSON))
 
 
 def test_v0240_bforce_view_and_block(brun):
     out = brun["out"]
     sd_ = _side(out)
-    assert sd_["schema"] == stg.BF_VIEW_SCHEMA and sd_["source"] == "bd_post"
+    assert sd_["schema"] == stage_nodal_view.BF_VIEW_SCHEMA and sd_["source"] == "bd_post"
     blk = sd_["bforce"]
     assert blk["status"] == "ok" and blk["grade_min"] == "contact" and blk["limits"] == ["BF_TIE_MISSING"]
     assert blk["limit_text"] == ["tie 체결력 미포함 — 조립 부품 하중 누락"] and blk["n_failed"] == 0
     v = sd_["rank_views"]["bforce"]
     assert v["metric"] == "bf" and v["n_ok"] == len(brun["ids"]) - 1
     for d in brun["ids"]:
-        sc_ = U.read_json(os.path.join(out, "run", "designs", d, stg.BF_DESIGN_JSON))
-        assert sc_["schema"] == stg.BF_DESIGN_SCHEMA and all(p["C_bf"] > 0 for p in sc_["per_esl"])
+        sc_ = U.read_json(os.path.join(out, "run", "designs", d, stage_nodal.BF_DESIGN_JSON))
+        assert sc_["schema"] == stage_nodal.BF_DESIGN_SCHEMA and all(p["C_bf"] > 0 for p in sc_["per_esl"])
     # 3D: 안 = <did>_bf, 기준 = d000_bf_e<kk>, 화살표용 하중이 manifest 에
     assert sd_["view3d_bf"] and all(os.path.isdir(os.path.join(out, "post", "view3d", n)) for n in sd_["view3d_bf"].values())
     assert all(os.path.isdir(os.path.join(out, "post", "view3d", n)) for n in sd_["view3d_bf_ref"].values())
-    prep = U.read_json(os.path.join(out, "prep", stg.BF_PREP_JSON))
+    prep = U.read_json(os.path.join(out, "prep", stage_nodal.BF_PREP_JSON))
     assert prep["status"] == "ok" and all(r["grade"] == "contact" and r["source"] for r in prep["entries"])
 
 
@@ -125,7 +128,7 @@ def test_v0240_h_views_independent(brun):
     for x in v["ranking"] + [v["baseline"]]:
         assert not ({"C_jig", "score_jig", "umax_jig", "score_solve", "C_solve", "imbalance_max", "C_bf"} & set(x))
         assert x["umax"] is not None and x["epsmax"] is not None
-    jv = U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    jv = U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     for key in ("jig", "full"):
         for x in jv["rank_views"][key]["ranking"]:
             assert "C_bf" not in json.dumps(x) and "umax_bf" not in json.dumps(x)
@@ -158,9 +161,9 @@ def test_v0240_d_no_inflation_vs_full_esl(brun):
 def test_v0240_c_stiffening_monotone(brun):
     """비드 강화(두께 1.0 → 1.5 → 2.0배, 같은 메시) → umax_bf·C_bf 단조 감소(경계력 하중 그대로 재풀이)."""
     out, mesh = brun["out"], brun["mesh"]
-    t, _ = stg.sc.load_base(os.path.join(out, "prep"))
+    t, _ = sc.load_base(os.path.join(out, "prep"))
     c = stg.Ctx({"stage": "bd_post", "out": out, "doe": brun["doe"]})
-    loads = stg._bf_loads(c, dict(t.mesh))
+    loads = stage_nodal._bf_loads(c, dict(t.mesh))
     X = np.asarray(t.mesh["x0"])
     mid = np.abs(X[np.asarray(t.mesh["conn"])[:, 0], 0] - X[:, 0].mean()) < 0.25 * np.ptp(X[:, 0])
     um, Cs = [], []
@@ -177,7 +180,7 @@ def _hashes(out):
     fs = [os.path.join(out, "post", n) for n in ("ranking.csv", "result.json", "per_esl.json", "designs.json")]
     fs += [os.path.join(out, "report.html")] + glob.glob(os.path.join(out, "run", "designs", "*", "result.json"))
     fs += glob.glob(os.path.join(out, "run", "designs", "*", "design.npz"))
-    fs += [os.path.join(out, "post", stg.JIG_VIEW_JSON)]
+    fs += [os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON)]
     return {f: hashlib.sha256(open(f, "rb").read()).hexdigest() for f in fs if os.path.isfile(f)}
 
 
@@ -186,17 +189,17 @@ def test_v0240_g_add_source_existing_study(tmp_path):
     mesh, doe, _ = _setup(tmp_path)
     old_cfg = {**doe["cfg"], "bead_doe": {**doe["cfg"]["bead_doe"], "bforce": {"enabled": False}}}
     out, post, ids = T.run(str(tmp_path / "o"), {**doe, "cfg": old_cfg}, mesh, rank=T.rank_snap())
-    assert not os.path.isfile(os.path.join(out, "post", stg.BF_VIEW_JSON))
-    assert not glob.glob(os.path.join(out, "run", "designs", "*", stg.BF_DESIGN_JSON))
+    assert not os.path.isfile(os.path.join(out, "post", stage_nodal_view.BF_VIEW_JSON))
+    assert not glob.glob(os.path.join(out, "run", "designs", "*", stage_nodal.BF_DESIGN_JSON))
     h0 = _hashes(out)
     spec = {"stage": "bd_post", "out": out, "doe": {**doe, "cfg": old_cfg, "rank": T.rank_snap(), "rev": 1,
                                                     "post_mode": "bforce", "bforce_cfg": {"enabled": True}}}
     r = stg.run_stage(spec, lambda s: None)
-    assert r["files"] == ["post/" + stg.BF_VIEW_JSON]
+    assert r["files"] == ["post/" + stage_nodal_view.BF_VIEW_JSON]
     assert _hashes(out) == h0                                  # 기존 결과 파일 바이트 불변
     sd_ = _side(out)
     assert sd_["source"] == "add" and sd_["rank_views"]["bforce"]["n_ok"] == len(ids) - 1
-    assert len(glob.glob(os.path.join(out, "run", "designs", "*", stg.BF_DESIGN_JSON))) == len(ids)
+    assert len(glob.glob(os.path.join(out, "run", "designs", "*", stage_nodal.BF_DESIGN_JSON))) == len(ids)
 
 
 def test_v0240_unavailable_grade_none(tmp_path):
@@ -233,11 +236,11 @@ def test_v0240_bf_on_plan_column_only():
         c.D = {"select_base": base} if base else {}
         want = tp.PLANS[pid]["bf"] == "base"
         try:
-            got = stg._bf_on(c)
+            got = stage_nodal._bf_on(c)
         except Exception:                               # noqa: BLE001 — select 는 스냅샷 기준 필요(plan_for 인자) — 열 값만 확인
             got = want
         assert got is want
     assert tp.plan_for("compare")["bf"] == "none"
-    assert stg._bf_on(types.SimpleNamespace(scn="compare", cfg=cfg, D={})) is False
-    src = inspect.getsource(stg)
+    assert stage_nodal._bf_on(types.SimpleNamespace(scn="compare", cfg=cfg, D={})) is False
+    src = stage_patch.source()
     assert "_bf_on(c)" in src and 'c.scn != "compare" and _bf_on' not in src

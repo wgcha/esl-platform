@@ -7,6 +7,8 @@
 - 바뀐 모듈을 직접 쓰는 서버 모듈(backend·worker)을 import 하는 시험,
 - 바뀐 모듈을 직접, 또는 시험 도우미를 거쳐 import 하는 시험.
 표에 없는 코드 파일이 하나라도 바뀌면 전체 시험(``bash scripts/test-all``)을 요구하고 실행하지 않는다.
+스터디 코드(esl/doe/*.py)만 바뀌면 tests/doe 안에서는 그 모듈의 함수를 실제로 실행한 시험 파일만 고른다 — 실행 기록 표
+``tests/doe_modules.json``(scripts/doe_test_map.py 가 만듦)이 없거나 읽지 못하면 폴더 전체. 다른 시험 폴더의 규칙은 그대로다.
 저장된 바이트 기록 시험(``recorded_golden``)은 환경에 따라 실패하므로 기본 제외한다(``--with-recorded`` 로 포함).
 옛 결과 동일 확인은 ``scripts/compare_runs.py`` 로 한다.
 
@@ -21,6 +23,8 @@ import ast
 import concurrent.futures as cf
 import dataclasses
 import functools
+import hashlib
+import json
 import os
 import re
 import shlex
@@ -35,6 +39,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = "tests/areas.yaml"
+DOE_SRC, DOE_TESTS, DOE_MAP = "esl/doe", "tests/doe", "tests/doe_modules.json"
 TEST_ROOTS = ("tests", "backend/tests", "worker/tests", "packages/beadgraph/tests")
 PROD_ROOTS = ("esl", "packages/beadgraph/src", "backend/esl_platform", "worker/esl_worker")
 SRC_ROOTS = ("packages/beadgraph/src", "backend", "worker", "scripts", "deploy", "")   # 앞이 우선(긴 접두)
@@ -196,7 +201,7 @@ class Tests:
 
     def auto(self, path: str, packages: dict[str, list[str]]) -> set[str]:
         """import 관계로 더하는 시험(머리말 참고)."""
-        out = self.importers(path)
+        out = set(self.importers(path))                       # 저장해 둔 집합을 고치지 않게 복사
         for p in {path, *self.product.users(path)}:
             for pat, dirs in packages.items():
                 if match(p, [pat]):
@@ -210,6 +215,8 @@ class Tests:
     def users(self, path: str) -> list[str]:
         """시험 폴더의 파일 하나가 바뀌었을 때: 시험이면 자신, conftest·자료면 그 폴더, 도우미면 쓰는 시험."""
         p = PurePosixPath(path)
+        if path == DOE_MAP:                                  # 시험 자료가 아니라 이 도구의 표(areas 의 dev_tools)
+            return []
         if self.is_test(path):
             return [path] if path in self.py else []
         if p.suffix != ".py" or p.name == "conftest.py":
@@ -231,6 +238,153 @@ class Tests:
         return [q for q in seen if q != path and self.is_test(q)]
 
 
+# ---------------------------------------------------------------- 스터디 시험 좁히기(실행 기록 표)
+def _doe_module(path: str) -> str:
+    return path.removeprefix(DOE_SRC + "/").removesuffix(".py").replace("/", ".")
+
+
+def test_digest(root: Path, test: str) -> str:
+    """시험 파일 + 그것이 (직접·간접으로) 가져오는 같은 폴더 도우미의 내용 해시. 기록 뒤에 고친 시험을 알아본다."""
+    return _digests(root)(test)
+
+
+test_digest.__test__ = False                                 # pytest 가 시험으로 모으지 않게
+
+
+def _digests(root: Path):
+    py: dict[str, set[str]] = {}
+    for f in sorted((root / DOE_TESTS).rglob("*.py")):
+        if "__pycache__" not in f.parts:
+            py[f.relative_to(root).as_posix()] = {x for m in _imports(f) for x in m.split(".")}
+
+    def digest(test: str) -> str:
+        seen, todo = {test}, [test]
+        while todo:
+            names = py[todo.pop()]
+            for q in py:
+                if q not in seen and PurePosixPath(q).stem in names:
+                    seen.add(q)
+                    todo.append(q)
+        h = hashlib.sha256()
+        for q in sorted(seen):
+            h.update(q.encode() + b"\0" + (root / q).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+        return h.hexdigest()[:16]
+    return digest
+
+
+def doe_links(root: Path) -> dict[str, list[str]]:
+    """esl/doe 모듈 → 그 모듈이 import 하는 esl/doe 모듈."""
+    src = {_doe_module(f.relative_to(root).as_posix()): f for f in sorted((root / DOE_SRC).rglob("*.py")) if "__pycache__" not in f.parts}
+    dot = DOE_SRC.replace("/", ".") + "."
+    out = {}
+    for m, f in src.items():
+        im = _imports(f, dot + m)
+        out[m] = sorted(x for x in src if x != m and dot + x in im)
+    return out
+
+
+def doe_sources(root: Path) -> dict[str, str]:
+    """esl/doe 모듈 → 내용 해시."""
+    return {_doe_module(f.relative_to(root).as_posix()): hashlib.sha256(f.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:16]
+            for f in sorted((root / DOE_SRC).rglob("*.py")) if "__pycache__" not in f.parts}
+
+
+def _constants(tree: ast.Module) -> set[str]:
+    """모듈 최상위에서 값을 주거나 가져와 다시 내놓는 이름(함수 정의 빼고). 이 모듈의 함수를 실행하지 않아도 다른 모듈의 동작을 바꾼다."""
+    out: set[str] = set()
+    for n in tree.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if isinstance(n, ast.ClassDef):
+            out.add(n.name)
+            continue
+        out |= {x.id for x in ast.walk(n) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+        out |= {(a.asname or a.name).split(".")[0] for x in ast.walk(n) if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
+    return out - {"annotations"}
+
+
+def _reads_constant(tree: ast.Module, module: str, names: set[str]) -> bool:
+    """tree 가 esl.doe.<module> 의 names 중 하나를 쓰는가(from … import 이름, 또는 모듈 별명.이름)."""
+    dot = DOE_SRC.replace("/", ".")
+    alias: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            if n.module == f"{dot}.{module}" and any(a.name in names or a.name == "*" for a in n.names):
+                return True
+            if n.module == dot:
+                alias |= {a.asname or a.name for a in n.names if a.name == module}
+        elif isinstance(n, ast.Import):
+            if any(a.name == f"{dot}.{module}" for a in n.names):
+                return True
+    return any(isinstance(n, ast.Attribute) and n.attr in names and isinstance(n.value, ast.Name) and n.value.id in alias for n in ast.walk(tree))
+
+
+def load_doe_map(root: Path) -> dict | None:
+    """실행 기록 표. 없거나 모양이 다르면 None(= 폴더 전체)."""
+    try:
+        t = json.loads((root / DOE_MAP).read_text(encoding="utf-8"))
+        ok = isinstance(t["links"], dict) and isinstance(t["sources"], dict) and t["tests"] and all(
+            isinstance(r["digest"], str) and isinstance(r["modules"], list) for r in t["tests"].values())
+        return t if ok else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+class DoeMap:
+    """esl/doe 모듈 하나가 바뀌었을 때 실행할 tests/doe 시험 파일."""
+
+    def __init__(self, root: Path, tests: Tests):
+        self.root, self.tests, self.table = root, tests, load_doe_map(root)
+        self.files = set(tests.expand(DOE_TESTS))
+        self.links = doe_links(root) if self.table else {}
+        self.trees = functools.cache(lambda m: ast.parse((root / DOE_SRC / (m.replace(".", "/") + ".py")).read_text(encoding="utf-8")))
+        self.always: set[str] = set()
+        if self.table:
+            digest = _digests(root)
+            for f in self.files:                             # 표에 없음 · 기록 뒤에 고침 · 기록 때 실패(끝까지 실행하지 못했을 수 있음)
+                r = self.table["tests"].get(f)
+                if r is None or r.get("failed") or r["digest"] != digest(f):
+                    self.always.add(f)
+
+    def watched(self, module: str) -> set[str]:
+        """module 과, 실행 기록만으로는 module 의 영향을 알 수 없는 모듈: module 의 상수를 쓰는 모듈(상수로 다시 상수를 만들면 이어서),
+        기록 뒤에 module 을 새로 쓰기 시작한 모듈."""
+        seen, todo = {module}, [module]
+        while todo:
+            m = todo.pop()
+            names = _constants(self.trees(m))
+            for y, uses in self.links.items():
+                if y in seen or m not in uses:
+                    continue
+                if m not in self.table["links"].get(y, []):
+                    seen.add(y)
+                elif _reads_constant(self.trees(y), m, names):
+                    seen.add(y)
+                    top = ast.Module([n for n in self.trees(y).body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))], [])
+                    if any(isinstance(x, ast.Name) and x.id in names for x in ast.walk(top)):
+                        todo.append(y)
+        return seen
+
+    def drift(self, changed: list[str]) -> list[str]:
+        """기록 뒤에 (이번 변경 말고) 이미 고쳐진 모듈. 새로 생긴 호출 관계는 기록에 없으므로 많아지면 표를 다시 만든다."""
+        now = doe_sources(self.root)
+        old = self.table["sources"] if self.table else {}
+        return sorted(m for m in now if m in old and now[m] != old[m] and m not in {_doe_module(f) for f in changed})
+
+    def select(self, path: str) -> set[str] | None:
+        """고를 시험 파일. None = 좁힐 수 없음(폴더 전체): 표 없음, 기본 설정(__init__), 새로 만들었거나 지운·이름 바꾼 모듈, 실행 기록이 없는 모듈."""
+        m = _doe_module(path)
+        if not self.table or m == "__init__" or m not in self.links or m not in self.table["links"]:
+            return None
+        w = self.watched(m)
+        if not w <= set(self.table["links"]):
+            return None
+        if not any(m in r["modules"] for r in self.table["tests"].values()):
+            return None                                      # 한 번도 실행되지 않은 모듈(다른 모듈을 내놓는 옛 경로 등): 좁힐 근거가 없다
+        ran = {f for f in self.files if w & set((self.table["tests"].get(f) or {"modules": ()})["modules"])}
+        return self.always | ran | (self.tests.importers(path) & self.files)
+
+
 # ---------------------------------------------------------------- 계획
 @dataclasses.dataclass
 class Plan:
@@ -243,6 +397,9 @@ class Plan:
     docs: list[str] = dataclasses.field(default_factory=list)
     unknown: list[str] = dataclasses.field(default_factory=list)
     full_by: list[str] = dataclasses.field(default_factory=list)
+    doe: list[str] = dataclasses.field(default_factory=list)                   # 바뀐 스터디 코드
+    doe_wide: list[str] = dataclasses.field(default_factory=list)              # 그중 실행 기록으로 좁히지 못한 것(tests/doe 전체)
+    doe_drift: list[str] = dataclasses.field(default_factory=list)             # 실행 기록 뒤에 먼저 고쳐진 스터디 모듈
 
     @property
     def full(self) -> bool:
@@ -252,7 +409,9 @@ class Plan:
 def make_plan(files: list[str], table: dict, root: Path = ROOT, tests: Tests | None = None) -> Plan:
     p = Plan()
     tests = tests or Tests(root)
+    doe = functools.cache(lambda: DoeMap(root, tests))
     for f in files:
+        picked: set[str] = set()
         hit = [(n, a) for n, a in table["areas"].items() if match(f, a["match"])]
         if not hit:
             (p.docs if match(f, table["docs"]) else p.unknown).append(f)
@@ -265,9 +424,9 @@ def make_plan(files: list[str], table: dict, root: Path = ROOT, tests: Tests | N
             if a.get("full"):
                 p.full_by.append(f)
             if a.get("self"):
-                p.pytest.update(tests.users(f))
+                picked.update(tests.users(f))
             for pat in a.get("pytest", []):
-                p.pytest.update(tests.expand(pat))
+                picked.update(tests.expand(pat))
             v = a.get("vitest")
             if v == "all":
                 p.vitest_all = True
@@ -280,7 +439,17 @@ def make_plan(files: list[str], table: dict, root: Path = ROOT, tests: Tests | N
                 p.vitest.update(v)
             p.commands += [c for c in a.get("run", []) if c not in p.commands]
         if f.endswith(".py"):
-            p.pytest.update(tests.auto(f, table["packages"]))
+            picked |= tests.auto(f, table["packages"])
+        if match(f, [DOE_SRC + "/**/*.py"]):
+            p.doe.append(f)
+            keep = doe().select(f)
+            if keep is None:
+                p.doe_wide.append(f)
+            else:
+                picked = {x for x in picked if not x.startswith(DOE_TESTS + "/")} | keep
+        p.pytest |= picked
+    if p.doe:
+        p.doe_drift = doe().drift(p.doe)
     return p
 
 
@@ -363,6 +532,13 @@ def print_plan(p: Plan, jobs: list[Job], verbose: bool) -> None:
         print(f"  ! 표에 없는 코드 파일: {f}")
     for f in p.full_by:
         print(f"  ! 전체 시험이 필요한 파일: {f}")
+    if p.doe:
+        n = sum(x.startswith(DOE_TESTS + "/") for x in p.pytest)
+        print(f"  {DOE_TESTS}: {n}개 — " + (f"좁히지 못함(실행 기록 {DOE_MAP} 에 없음): {', '.join(p.doe_wide[:4])}{' 등' if len(p.doe_wide) > 4 else ''}"
+                                     if p.doe_wide else f"실행 기록({DOE_MAP})으로 고름"))
+        if p.doe_drift:
+            print(f"  ! 실행 기록 뒤에 고쳐진 모듈 {len(p.doe_drift)}개 — 배포 전에 다시 만들기: python scripts/doe_test_map.py")
+        print("  ! 스터디 코드가 바뀌었음 — 고른 시험과 따로 항상 실행: python scripts/compare_runs.py --area doe (main 과 산출물 직접 비교)")
     print(f"실행 묶음 {len(jobs)}개, pytest 파일 {len(p.pytest)}개")
     for j in jobs:
         print(f"  [{j.name}] " + (shlex.join(j.argv) if verbose else f"{j.size}개" if j.size > 1 else j.argv[-1]))

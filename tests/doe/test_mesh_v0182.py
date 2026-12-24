@@ -14,12 +14,13 @@ import pytest
 import synth_many as smany
 import test_mesh_relaxed_v0174 as trx
 import test_step_compare as tsc
+import stage_patch
 from esl.doe import DEFAULTS
 from esl.doe import mesh_gmsh as mg
 from esl.doe import mesh_refine as mr
 from esl.doe import scenario as sc
 from esl.doe import settings
-from esl.doe import stages as stg
+from esl.doe import stage_mesh_ladder
 from esl.errors import EslError
 
 needs_gmsh = pytest.mark.skipif(not mg.available()[0], reason="gmsh 없음")
@@ -33,10 +34,10 @@ def test_defaults_relaxed_isolate_and_freeform_surfaces():
     assert rx["isolate"] is True and rx["timeout_s"] == 900.0 and rx["fidelity_samples"] == 20000
     assert DEFAULTS["compare"]["freeform"]["surfaces"] == "occ_faces"
     c = sc.compare_cfg(settings({"bead_doe": {"enabled": True}}))
-    d = stg._relaxed_defer_cfg(c)
+    d = stage_mesh_ladder._relaxed_defer_cfg(c)
     assert d["mesh"]["cad_relaxed"]["defer"] is True and "defer" not in c["mesh"]["cad_relaxed"]     # 사본만
     off = sc.compare_cfg(settings({"bead_doe": {"enabled": True, "compare": {"mesh": {"cad_relaxed": {"isolate": False}}}}}))
-    assert stg._relaxed_defer_cfg(off) is off
+    assert stage_mesh_ladder._relaxed_defer_cfg(off) is off
 
 
 def test_interrupted_relaxed_attempt_not_zero_seconds():
@@ -46,19 +47,19 @@ def test_interrupted_relaxed_attempt_not_zero_seconds():
     r0 = {"code": "MESH_FAILED", "message": "gmsh 메싱 실패: 자식 제한 시간 510 s 초과(시간 초과)"}
     pm = {"cad_relaxed": {"tried": True, "ok": False, "overrides": {}, "interrupted": True, "seconds": 290.4,
                           "cad_seconds": 219.0}}
-    a = stg._relaxed_cad_attempts(pm, r0, 3.0, 515.9)
-    assert stg._relaxed_state(pm) == "interrupted"
+    a = stage_mesh_ladder._relaxed_cad_attempts(pm, r0, 3.0, 515.9)
+    assert stage_mesh_ladder._relaxed_state(pm) == "interrupted"
     assert [(x["stage"], x["seconds"], bool(x.get("timed_out"))) for x in a] == [("cad", 225.5, False),
                                                                                  ("cad_relaxed", 290.4, True)]
     txt = mr.stage_times_text(mr.stage_times(a))
     assert "cad_relaxed 실패(시간 초과) 290.4 s" in txt and "0.0 s" not in txt, txt
     old = {"cad_relaxed": {"tried": True, "ok": False, "overrides": {}, "cad_seconds": 219.0}}   # v0.18.1 형식(끊김)
-    a = stg._relaxed_cad_attempts(old, r0, 3.0, 515.9)
-    assert stg._relaxed_state(old) == "interrupted" and a[1]["seconds"] == pytest.approx(296.9) and a[1]["timed_out"]
+    a = stage_mesh_ladder._relaxed_cad_attempts(old, r0, 3.0, 515.9)
+    assert stage_mesh_ladder._relaxed_state(old) == "interrupted" and a[1]["seconds"] == pytest.approx(296.9) and a[1]["timed_out"]
     done = {"cad_relaxed": {"tried": True, "ok": False, "error": "품질 오류", "seconds": 12.5}}
-    a = stg._relaxed_cad_attempts(done, r0, 3.0, 100.0)
-    assert stg._relaxed_state(done) == "done" and a[1]["seconds"] == 12.5 and "timed_out" not in a[1]
-    assert stg._relaxed_state({"cad_relaxed": {"deferred": True}}) == "deferred" and stg._relaxed_state({}) is None
+    a = stage_mesh_ladder._relaxed_cad_attempts(done, r0, 3.0, 100.0)
+    assert stage_mesh_ladder._relaxed_state(done) == "done" and a[1]["seconds"] == 12.5 and "timed_out" not in a[1]
+    assert stage_mesh_ladder._relaxed_state({"cad_relaxed": {"deferred": True}}) == "deferred" and stage_mesh_ladder._relaxed_state({}) is None
 
 
 _WATCH_RX = """
@@ -220,12 +221,12 @@ def test_tria_timeout_large_model(tmp_path, monkeypatch, large):
     """C2-D-46 tria 상한: 대형 모델이면 tria 시도 제한 = max(tria.timeout_s 300, large.tria_timeout_s 900)(남은 예산 안),
     대형 아니면 예전 300 s 그대로. cad 실패 주입 → 사다리 [cad, tria]."""
     seen = []
-    real = stg._cmp_remesh_one
+    real = stage_mesh_ladder._cmp_remesh_one
 
     def spy(c, row, h, ccfg, props, out_dir, timeout_s=None, kind="remesh"):
         seen.append((kind, timeout_s))
         return real(c, row, h, ccfg, props, out_dir, timeout_s=timeout_s, kind=kind)
-    monkeypatch.setattr(stg, "_cmp_remesh_one", spy)
+    stage_patch.patch(monkeypatch, "_cmp_remesh_one", spy)
     tsc._inject_cad_fail(monkeypatch, {"d001"})
     doe, _up = tsc._two(tmp_path, "TT", mesh_mode="auto", mesh_ladder=["cad", "tria"])
     if large:

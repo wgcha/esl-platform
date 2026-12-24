@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from _bg_util import CFG, bgr, bs, cf, esl_mesh
 
-from esl.doe import stages as stg
+from esl.doe import stage_select_prep
 from esl.doe import step_graph as sg
 
 pytestmark = [pytest.mark.perf, pytest.mark.slow]
@@ -145,7 +145,7 @@ def test_600001_too_large_elems_path():
     big["conn"] = np.tile(mesh["conn"], (reps, 1))[:n]
     st = bgr.prep_graph(big, (), CFG, "/nonexistent-never-written", limits=_step_limits())
     assert st["ok"] is False and st["code"] == "TOO_LARGE"
-    w = stg.graph_failed_warning(st["code"])
+    w = stage_select_prep.graph_failed_warning(st["code"])
     assert w["code"] == "GRAPH_FAILED" and w["detail"] == "TOO_LARGE"
     st2 = bgr.prep_graph(big, (), CFG, "/nonexistent-never-written")      # step 상한 없음(①②) = 같은 결과
     assert st2["code"] == "TOO_LARGE"

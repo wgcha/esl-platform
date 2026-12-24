@@ -72,7 +72,7 @@ class PrepareFailed(Exception):
 # ---------------------------------------------------------------- 준비
 
 # BD_POST 만 다시 하는 작업 종류(params.kind) — 등록 = DB 무변경(register_doe_view3d): v0.23.3 3D 다시 만들기, v0.24.0 경계력·내력 ESL
-# 추가 계산(코어 esl/doe/stages.py NODAL_SOURCES 의 kind 열 거울)
+# 추가 계산(코어 esl/doe/stage_sources.py NODAL_SOURCES 의 kind 열 거울)
 POST_ONLY_KINDS = frozenset({"VIEW3D", "BFORCE", "FINT"})
 
 def prepare(ex) -> tuple[str, dict[str, Any]]:

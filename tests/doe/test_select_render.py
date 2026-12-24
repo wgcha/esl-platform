@@ -16,6 +16,7 @@ from esl.doe import paicad_io as pio
 from esl.doe import scenario as sc
 from esl.doe import select_render as sr
 from esl.doe import settings
+from esl.doe import stage_common
 from esl.doe import stages as stg
 from esl.library import _util as U
 from esl.opt.png import decode_png_size
@@ -178,7 +179,7 @@ def test_select_stage_flow(tmp_path, G):
                                                           {"name": "B1_W", "lo": 52.0, "hi": 66.0}]}
     r = run("bd_matrix", rev=1, spec=spec)
     assert r["selection_sha256"] == sha and len(r["basis_sha256"]) == 64
-    tab = stg.params_table(stg.Ctx({"stage": "x", "out": str(out), "doe": {**doe, "rev": 1}}))
+    tab = stage_common.params_table(stg.Ctx({"stage": "x", "out": str(out), "doe": {**doe, "rev": 1}}))
     assert [p["name"] for p in tab] == ["B1_D1", "B1_D2", "B1_W", "B2_D1", "B2_W"]
     sdir = out / "select" / sha[:12]
     b1 = (sdir / "basis.npz").read_bytes()
@@ -397,11 +398,11 @@ def test_thumb_orientation_convex_concave_v0161():
 
 def test_sel_warn_lines_max_100():
     """SR-D-43: 받기 rad #ESL WARNING 줄 ≤ 100자(긴 노드 ID·큰 n 에서 나눠 씀), 짧은 ID 는 줄당 10개(v0.16.1 첫 판 그대로)."""
-    from esl.doe import stages as stg
-    short = stg.sel_warn_lines({"n": 12, "max_mm": 1.25}, list(range(1, 13)))
+    from esl.doe import stage_select
+    short = stage_select.sel_warn_lines({"n": 12, "max_mm": 1.25}, list(range(1, 13)))
     assert short[0] == "#ESL WARNING FIXED_MOVED n=12 max_mm=1.25 : fastener positions moved, check RBE2/TIE"
     assert short[1] == "#ESL WARNING FIXED_NODES " + " ".join(str(v) for v in range(1, 11)) and short[2].endswith("11 12")
-    big = stg.sel_warn_lines({"n": 10 ** 15, "max_mm": 123456.7891}, [9_000_000_000 + k for k in range(50)])
+    big = stage_select.sel_warn_lines({"n": 10 ** 15, "max_mm": 123456.7891}, [9_000_000_000 + k for k in range(50)])
     assert all(len(x) <= 100 for x in big) and big[1].startswith("#ESL WARNING FIXED_MOVED :")
     got = [int(v) for x in big if x.startswith("#ESL WARNING FIXED_NODES") for v in x.split()[3:]]
     assert got == [9_000_000_000 + k for k in range(50)]
