@@ -656,45 +656,52 @@ def _load_analysis(conn, aid: str, *, for_update: bool = False) -> dict[str, Any
     return a
 
 
+def select_analysis(conn, body) -> tuple[list[dict[str, Any]], dict[str, Any] | None, int]:
+    """분석 대상 고르기·확인(create_analysis·MCP plan_job 공용, 쓰기 없음) → (항목, 대상, 제외한 부적격 수)."""
+    f = body.filters
+    excluded = 0
+    if f.entry_ids:
+        rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", ids=f.entry_ids)
+        found = {e["id"] for e in rows}
+        miss = [i for i in f.entry_ids if i not in found]
+        if miss:
+            raise unprocessable("ENTRY_NOT_FOUND", "이 프로젝트의 활성 항목이 아닙니다", entry_ids=miss)
+        require_eligible(rows)                       # MR-D-10
+    else:
+        rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", model=f.model,
+                                     inch=[str(i) for i in f.inch] if f.inch else None, drop_type=f.drop_type,
+                                     drop_class=f.drop_class, orient=f.orient, scenario=f.scenario,
+                                     verdict=f.verdict)
+        keep = [e for e in rows if eligibility(e.get("quality"))[0]]
+        excluded = len(rows) - len(keep)             # 필터 분석: 부적격 제외 후 수만 알림
+        rows = keep
+    if not rows:
+        raise unprocessable("NO_MATCHING_ENTRIES", "필터에 맞는 활성 라이브러리 항목이 없습니다"
+                            + (f"(부적격 {excluded}개 제외)" if excluded else ""), excluded_ineligible=excluded)
+    rows.sort(key=lambda e: (e["registered_at"], e["id"]))
+    target = None
+    if body.target_entry_id:
+        target = lib_repo.get_entry(conn, body.target_entry_id)
+        if target is None or target["project_id"] != body.project_id or target["status"] != "ACTIVE":
+            raise unprocessable("TARGET_INVALID", "대상은 이 프로젝트의 활성 라이브러리 항목이어야 합니다")
+        require_eligible([target])
+    opts = body.options
+    _norm_check(opts.normalization, rows, target, opts)
+    _base_design_check(opts.base_design, rows, target)
+    if target is None:
+        grids = {tuple(((e["summary"] or {}).get("grid") or {}).get(k) for k in ("nx", "ny")) for e in rows}
+        if len(grids) != 1:
+            raise unprocessable("GRID_MISMATCH", f"대상 없는 분석은 같은 정규화 격자가 필요합니다(항목 격자 "
+                                f"{sorted(map(str, grids))})")
+    return rows, target, excluded
+
+
 def create_analysis(ctx: AppContext, principal: Principal, body) -> dict[str, Any]:
     require_execute(principal, body.project_id)
     lib_cfg = require_library_config(ctx)
-    f = body.filters
-    excluded = 0
+    f, opts = body.filters, body.options
     with ctx.engine.begin() as conn:
-        if f.entry_ids:
-            rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", ids=f.entry_ids)
-            found = {e["id"] for e in rows}
-            miss = [i for i in f.entry_ids if i not in found]
-            if miss:
-                raise unprocessable("ENTRY_NOT_FOUND", "이 프로젝트의 활성 항목이 아닙니다", entry_ids=miss)
-            require_eligible(rows)                       # MR-D-10
-        else:
-            rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", model=f.model,
-                                         inch=[str(i) for i in f.inch] if f.inch else None, drop_type=f.drop_type,
-                                         drop_class=f.drop_class, orient=f.orient, scenario=f.scenario,
-                                         verdict=f.verdict)
-            keep = [e for e in rows if eligibility(e.get("quality"))[0]]
-            excluded = len(rows) - len(keep)             # 필터 분석: 부적격 제외 후 수만 알림
-            rows = keep
-        if not rows:
-            raise unprocessable("NO_MATCHING_ENTRIES", "필터에 맞는 활성 라이브러리 항목이 없습니다"
-                                + (f"(부적격 {excluded}개 제외)" if excluded else ""), excluded_ineligible=excluded)
-        rows.sort(key=lambda e: (e["registered_at"], e["id"]))
-        target = None
-        if body.target_entry_id:
-            target = lib_repo.get_entry(conn, body.target_entry_id)
-            if target is None or target["project_id"] != body.project_id or target["status"] != "ACTIVE":
-                raise unprocessable("TARGET_INVALID", "대상은 이 프로젝트의 활성 라이브러리 항목이어야 합니다")
-            require_eligible([target])
-        opts = body.options
-        _norm_check(opts.normalization, rows, target, opts)
-        _base_design_check(opts.base_design, rows, target)
-        if target is None:
-            grids = {tuple(((e["summary"] or {}).get("grid") or {}).get(k) for k in ("nx", "ny")) for e in rows}
-            if len(grids) != 1:
-                raise unprocessable("GRID_MISMATCH", f"대상 없는 분석은 같은 정규화 격자가 필요합니다(항목 격자 "
-                                    f"{sorted(map(str, grids))})")
+        rows, target, excluded = select_analysis(conn, body)
         aid = str(uuid.uuid4())
         esl_subdir(ctx.settings, ANALYSIS_DIR, aid)        # 경로 안전성(실제 생성은 워커)
         filters = f.model_dump(exclude_none=True)

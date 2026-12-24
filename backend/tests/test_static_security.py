@@ -95,7 +95,9 @@ def test_only_allowed_upload_routes(client):
 def test_raw_body_read_only_in_upload_router():
     rx = re.compile(r"request\.(stream|body|form)\s*\(")
     hits = [str(p.relative_to(REPO)) for p in _files() if rx.search(p.read_text(encoding="utf-8"))]
-    assert hits == ["backend/esl_platform/api/routers/uploads.py"]
+    # mcp.py: JSON-RPC 본문을 256 KiB 상한까지만 읽는다(esl_mcp.md §2 — 파일 업로드 아님, 디스크에 쓰지 않음)
+    assert sorted(h.replace("\\", "/") for h in hits) == ["backend/esl_platform/api/routers/mcp.py",
+                                                          "backend/esl_platform/api/routers/uploads.py"]
 
 
 def test_core_called_only_via_adapter():

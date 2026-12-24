@@ -98,6 +98,20 @@ export const GUIDE: GuideGroup[] = [
         label: "새 Case 열기",
       },
       {
+        id: "mcp",
+        title: "AI 도구에서 결과 묻기(Claude Code·Gemini CLI)",
+        what: "내 PC의 Claude Code CLI·Gemini CLI 에서 ESL 결과를 말로 묻고, Case 생성과 계산 실행까지 합니다.",
+        steps: [
+          "저장소 클론 폴더 맨 위의 ESL_mcp.bat 을 더블클릭합니다.",
+          "처음이면 서버 주소와 6자리 코드를 묻습니다. 코드는 새 Case → 'PC에서 추출해 올리기' 탭 → 'PC 연결 코드 만들기'.",
+          "'등록됨'이 보이면 CLI 를 다시 시작하고 말해 봅니다: \"ESL Case 목록 보여줘\", \"가장 최근 Case 의 검증 결과 알려줘\", \"이 Case 의 ESL 계산 계획을 보여 줘\".",
+          "무거운 계산은 계획을 보여 줍니다. 확인한 뒤에 실행됩니다.",
+        ],
+        tip: "연결한 프로젝트의 조회·Case 생성·계산 실행이 됩니다. t* 확정·지지점·재료·라이브러리 등록·삭제는 웹에서만 합니다. 사용 기록이 남습니다. 올리기 도구의 연결과 별개이며 '연결된 PC'에서 MCP 항목을 폐기하면 끊깁니다. Gemini CLI 는 신뢰한 폴더에서 실행해야 연결됩니다.",
+        target: { kind: "new", tab: "pc" },
+        label: "연결 코드 만들기 열기",
+      },
+      {
         id: "scx-drive",
         title: "새 Case — SCX 드라이브에서 고르기",
         what: "낙하 해석 결과가 SCX 드라이브(대시보드 공용 계정의 공유 폴더)에 있을 때. 브라우저·PC를 거치지 않고 서버가 대시보드를 통해 rad·include·h3d를 내 업로드 폴더로 직접 받습니다. 드라이브에는 쓰지 않습니다(읽기만).",

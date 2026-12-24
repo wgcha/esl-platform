@@ -195,6 +195,8 @@ export interface ClientCodeOut {
 export interface ClientExchange {
   code: string;
   device_name: string;
+  /** 받을 토큰 종류: upload(업로드) | mcp(AI CLI 연결) */
+  purpose?: "upload" | "mcp";
 }
 
 export interface ClientExchangeOut {
@@ -215,6 +217,7 @@ export interface ClientTokenOut {
   device_name: string;
   expires_at: string;
   id: string;
+  kind: "upload" | "mcp";
   last_used_at?: string | null;
   project_id: string;
   project_name?: string | null;

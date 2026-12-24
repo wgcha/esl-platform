@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -97,6 +100,19 @@ def queue_lane_all(conn: Connection, lane: str) -> tuple[list[dict[str, Any]], l
 
 
 # ---------------------------------------------------------------- 생성(E1)
+@dataclass(frozen=True)
+class JobOrigin:
+    """MCP 토큰으로 만드는 작업의 출처(계약 esl_mcp.md §3.1). 웹·워커가 만드는 작업에는 없다.
+    before·after 는 작업 INSERT 와 같은 트랜잭션에서 불린다 — 예외를 내면 작업도 만들어지지 않는다."""
+
+    client_token_id: str
+    before: Callable[[Connection], None]
+    after: Callable[[Connection, str], None]
+
+
+job_origin: ContextVar[JobOrigin | None] = ContextVar("esl_job_origin", default=None)
+
+
 def insert_job(
     conn: Connection,
     *,
@@ -121,6 +137,9 @@ def insert_job(
     h3d = Case 입력이 h3d(CASE_EXTRACT 에 H3D_EXTRACT step 포함). run_all_id = 일괄 실행 체인이 만든 작업(v0.13.0)."""
     check_transition(None, QUEUED)
     jt = JOB_TYPES[job_type]
+    origin = job_origin.get()
+    if origin is not None:
+        origin.before(conn)
     job_id = str(uuid.uuid4())
     seq = conn.execute(select(job_queue_seq.next_value())).scalar_one()
     conn.execute(insert(jobs).values(
@@ -131,8 +150,10 @@ def insert_job(
         stage=jt.stage, lane=jt.lane,
         state=QUEUED, holds_slot=False, queue_seq=seq, queued_at=func.now(), params=params,
         created_by=created_by, created_by_name=created_by_name, retry_of_job_id=retry_of_job_id,
-        resume_from_step=resume_from_step,
+        resume_from_step=resume_from_step, client_token_id=origin.client_token_id if origin is not None else None,
     ))
+    if origin is not None:
+        origin.after(conn, job_id)
     for no, sd in enumerate(steps_for(job_type, h3d=h3d), start=1):
         state = "SKIPPED" if resume_from_step and no < resume_from_step else "PENDING"
         conn.execute(insert(job_steps).values(

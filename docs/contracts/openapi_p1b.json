@@ -1316,6 +1316,16 @@
             "minLength": 1,
             "title": "Device Name",
             "type": "string"
+          },
+          "purpose": {
+            "default": "upload",
+            "description": "받을 토큰 종류: upload(업로드) | mcp(AI CLI 연결)",
+            "enum": [
+              "upload",
+              "mcp"
+            ],
+            "title": "Purpose",
+            "type": "string"
           }
         },
         "required": [
@@ -1401,6 +1411,14 @@
             "title": "Id",
             "type": "string"
           },
+          "kind": {
+            "enum": [
+              "upload",
+              "mcp"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "last_used_at": {
             "anyOf": [
               {
@@ -1464,6 +1482,7 @@
         },
         "required": [
           "id",
+          "kind",
           "token_prefix",
           "project_id",
           "device_name",
@@ -21015,7 +21034,7 @@
     },
     "/esl/api/client-tokens/exchange": {
       "post": {
-        "description": "PC 도구: 코드 → 토큰 esl_ct_…(응답에서 한 번만 보임). 실패 잠금(출발지별 5회 또는 구분 불가 시 서버 전체 30회 / 15분, 429). 세션·CSRF 헤더 불필요.",
+        "description": "PC 도구: 코드 → 토큰 esl_ct_…(업로드) 또는 esl_at_…(purpose \"mcp\" — MCP 전용). 응답에서 한 번만 보임. 실패 잠금(출발지별 5회 또는 구분 불가 시 서버 전체 30회 / 15분, 429). 세션·CSRF 헤더 불필요.",
         "operationId": "exchange_esl_api_client_tokens_exchange_post",
         "requestBody": {
           "content": {

@@ -166,7 +166,7 @@ export function PcPanel({ projectId, projectName, allowed, reason }: { projectId
             {tokens.map((t) => (
               <tr key={t.id}>
                 <td>
-                  {t.device_name} <span className="muted small mono">{t.token_prefix}…</span>
+                  {t.device_name} {t.kind === "mcp" && <Badge kind="info">MCP</Badge>} <span className="muted small mono">{t.token_prefix}…</span>
                 </td>
                 <td>
                   <Badge kind={STATE_KIND[t.state]}>{STATE_LABEL[t.state]}</Badge>
@@ -187,7 +187,8 @@ export function PcPanel({ projectId, projectName, allowed, reason }: { projectId
         </div>
       )}
       {tokens !== null && <ErrorLine text={listError} />}
-      <p className="small muted">PC를 잃어버렸거나 더 쓰지 않으면 "폐기"하세요 — 그 PC의 도구는 다음 올리기에서 연결 코드를 다시 묻습니다.</p>
+      <p className="small muted">PC를 잃어버렸거나 더 쓰지 않으면 "폐기"하세요 — 그 PC의 도구는 다음 올리기에서 연결 코드를 다시 묻습니다.
+        {tokens?.some((t) => t.kind === "mcp") && " MCP 표시는 AI 도구(Claude Code·Gemini CLI) 연결이며 ESL_mcp.bat 을 다시 실행해 연결합니다."}</p>
     </div>
   );
 }

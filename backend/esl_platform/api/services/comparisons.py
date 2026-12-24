@@ -58,39 +58,45 @@ def _load(conn, cid: str, *, for_update: bool = False) -> dict[str, Any]:
     return c
 
 
+def select_comparison(conn, body) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], int]:
+    """비교 대상 고르기·확인(create_comparison·MCP plan_job 공용, 쓰기 없음) → (기준 버전, 기준 항목, 비교 항목, 짝 수)."""
+    f = body.filters
+    rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", model=[body.model],
+                                 inch=[str(i) for i in f.inch] if f.inch else None, drop_type=f.drop_type,
+                                 drop_class=f.drop_class, orient=f.orient, scenario=f.scenario, verdict=f.verdict)
+    rows.sort(key=lambda e: (e["registered_at"], e["id"]))          # 같은 키가 여럿이면 마지막(최근 등록)
+    versions = core_adapter.sort_versions({_version(e) for e in rows})
+    if body.new_version not in versions:
+        raise unprocessable("VERSION_NOT_FOUND", f"모델 {body.model} 에 비교 버전 {body.new_version} 의 활성 항목이 "
+                            "없습니다", versions=versions)
+    base_v = body.base_version or core_adapter.previous_version(versions, body.new_version)
+    if base_v is None:
+        raise unprocessable("NO_PAIRED_SCENES", f"비교 버전 {body.new_version} 이전 버전이 없습니다",
+                            versions=versions)
+    if base_v == body.new_version:
+        raise unprocessable("INVALID_PARAMS", "기준 버전과 비교 버전이 같습니다")
+    if base_v not in versions:
+        raise unprocessable("VERSION_NOT_FOUND", f"모델 {body.model} 에 기준 버전 {base_v} 의 활성 항목이 없습니다",
+                            versions=versions)
+    base = {scene_key(e): e for e in rows if _version(e) == base_v}
+    new = {scene_key(e): e for e in rows if _version(e) == body.new_version}
+    paired = sorted(set(base) & set(new))
+    if not paired:
+        raise unprocessable("NO_PAIRED_SCENES", "기준·비교 버전에 같은 씬 키(시나리오·seq·낙하 유형·round·scene·"
+                            "orient·suffix)의 항목이 없습니다", base_version=base_v, new_version=body.new_version)
+    used = [base[k] for k in paired] + [new[k] for k in paired]
+    grids = {tuple(((e["summary"] or {}).get("grid") or {}).get(k) for k in ("nx", "ny")) for e in used}
+    if len(grids) != 1:
+        raise unprocessable("GRID_MISMATCH", f"비교는 같은 정규화 격자가 필요합니다(항목 격자 {sorted(map(str, grids))})")
+    return base_v, list(base.values()), list(new.values()), len(paired)
+
+
 def create_comparison(ctx: AppContext, principal: Principal, body) -> dict[str, Any]:
     require_execute(principal, body.project_id)
     lib_cfg = require_library_config(ctx)
     f = body.filters
     with ctx.engine.begin() as conn:
-        rows = lib_repo.list_entries(conn, project_id=body.project_id, status="ACTIVE", model=[body.model],
-                                     inch=[str(i) for i in f.inch] if f.inch else None, drop_type=f.drop_type,
-                                     drop_class=f.drop_class, orient=f.orient, scenario=f.scenario, verdict=f.verdict)
-        rows.sort(key=lambda e: (e["registered_at"], e["id"]))          # 같은 키가 여럿이면 마지막(최근 등록)
-        versions = core_adapter.sort_versions({_version(e) for e in rows})
-        if body.new_version not in versions:
-            raise unprocessable("VERSION_NOT_FOUND", f"모델 {body.model} 에 비교 버전 {body.new_version} 의 활성 항목이 "
-                                "없습니다", versions=versions)
-        base_v = body.base_version or core_adapter.previous_version(versions, body.new_version)
-        if base_v is None:
-            raise unprocessable("NO_PAIRED_SCENES", f"비교 버전 {body.new_version} 이전 버전이 없습니다",
-                                versions=versions)
-        if base_v == body.new_version:
-            raise unprocessable("INVALID_PARAMS", "기준 버전과 비교 버전이 같습니다")
-        if base_v not in versions:
-            raise unprocessable("VERSION_NOT_FOUND", f"모델 {body.model} 에 기준 버전 {base_v} 의 활성 항목이 없습니다",
-                                versions=versions)
-        base = {scene_key(e): e for e in rows if _version(e) == base_v}
-        new = {scene_key(e): e for e in rows if _version(e) == body.new_version}
-        paired = sorted(set(base) & set(new))
-        if not paired:
-            raise unprocessable("NO_PAIRED_SCENES", "기준·비교 버전에 같은 씬 키(시나리오·seq·낙하 유형·round·scene·"
-                                "orient·suffix)의 항목이 없습니다", base_version=base_v, new_version=body.new_version)
-        used = [base[k] for k in paired] + [new[k] for k in paired]
-        grids = {tuple(((e["summary"] or {}).get("grid") or {}).get(k) for k in ("nx", "ny")) for e in used}
-        if len(grids) != 1:
-            raise unprocessable("GRID_MISMATCH", f"비교는 같은 정규화 격자가 필요합니다(항목 격자 {sorted(map(str, grids))})")
-        b_rows, n_rows = list(base.values()), list(new.values())
+        base_v, b_rows, n_rows, n_paired = select_comparison(conn, body)
         cid = str(uuid.uuid4())
         esl_subdir(ctx.settings, COMPARE_DIR, cid)          # 경로 안전성(실제 생성은 워커)
         filters = f.model_dump(exclude_none=True)
@@ -98,7 +104,7 @@ def create_comparison(ctx: AppContext, principal: Principal, body) -> dict[str, 
         c = lib_repo.insert_comparison(
             conn, id=cid, project_id=body.project_id, title=body.title, model=body.model, base_version=base_v,
             new_version=body.new_version, filters=filters, options=options,
-            base_entry_ids=[e["id"] for e in b_rows], new_entry_ids=[e["id"] for e in n_rows], n_paired=len(paired),
+            base_entry_ids=[e["id"] for e in b_rows], new_entry_ids=[e["id"] for e in n_rows], n_paired=n_paired,
             dir_rel=f"{COMPARE_DIR}/{cid}", created_by=principal.user_id, created_by_name=principal.display_name)
         params = {"settings": copy.deepcopy(lib_cfg), "comparison_id": cid, "title": body.title, "model": body.model,
                   "base_version": base_v, "new_version": body.new_version, "options": options, "filters": filters,

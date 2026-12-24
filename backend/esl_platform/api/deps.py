@@ -1,7 +1,7 @@
 """FastAPI 의존성: 인증(401) → CSRF 헤더(403 `CSRF_HEADER_REQUIRED`) → 문맥.
 
-P3-UX §9.1: `Authorization: Bearer esl_ct_...`(PC 연결 토큰)은 대시보드 세션 대신 토큰 표(해시)로 인증한다 — 범위 밖 경로는
-403 `CLIENT_TOKEN_SCOPE`, CSRF 헤더 면제(브라우저가 자동으로 붙이지 않는 헤더라 CSRF 대상이 아님).
+P3-UX §9.1: `Authorization: Bearer esl_ct_...`(업로드)·`esl_at_...`(MCP, 계약 esl_mcp.md M-2)는 대시보드 세션 대신 토큰 표(해시)로
+인증하고 대시보드로 보내지 않는다 — 범위 밖 경로는 403 `CLIENT_TOKEN_SCOPE`, CSRF 헤더 면제(브라우저가 자동으로 붙이지 않는 헤더라 CSRF 대상이 아님).
 """
 
 from __future__ import annotations
@@ -16,7 +16,10 @@ from .context import AppContext
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSRF_HEADER = "X-ESL-Request"
-CLIENT_TOKEN_PREFIX = "esl_ct_"
+CLIENT_TOKEN_PREFIX = "esl_ct_"      # 업로드용
+MCP_TOKEN_PREFIX = "esl_at_"         # MCP 전용
+CONFIRM_TOKEN_PREFIX = "esl_cf_"     # MCP 실행 확인(plan_job → run_job) — 인증에 쓰지 않음
+OWN_PREFIXES = (CLIENT_TOKEN_PREFIX, MCP_TOKEN_PREFIX, CONFIRM_TOKEN_PREFIX)
 
 
 def get_ctx(request: Request) -> AppContext:
@@ -36,15 +39,16 @@ def extract_token(request: Request, cookie_name: str) -> str | None:
     if tok:
         return tok
     scheme, _, value = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() == "bearer" and value.strip():
-        return value.strip()
+    value = value.strip()
+    if scheme.lower() == "bearer" and value and not value.startswith(OWN_PREFIXES):   # ESL 토큰은 대시보드로 보내지 않는다
+        return value
     return None
 
 
 def client_bearer(request: Request) -> str | None:
     scheme, _, value = request.headers.get("authorization", "").partition(" ")
     value = value.strip()
-    if scheme.lower() == "bearer" and value.startswith(CLIENT_TOKEN_PREFIX):
+    if scheme.lower() == "bearer" and value.startswith((CLIENT_TOKEN_PREFIX, MCP_TOKEN_PREFIX)):
         return value
     return None
 
@@ -56,7 +60,7 @@ def get_principal(request: Request) -> Principal:
         from .services import client_tokens
 
         principal = client_tokens.authenticate(ctx, ct)
-        client_tokens.check_scope(ctx, request.method, request.url.path)
+        client_tokens.check_scope(ctx, principal.token_kind, request.method, request.url.path)
         request.state.principal = principal
         return principal
     token = extract_token(request, ctx.settings.auth.cookie_name)

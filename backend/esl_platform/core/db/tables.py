@@ -141,6 +141,7 @@ jobs = Table(
     # 0013(esl_run_all.md §2): 일괄 실행 체인이 만든 작업만(입양 작업은 NULL). run_alls.cur_job_id 와 순환 FK → use_alter
     Column("run_all_id", ID, ForeignKey("run_alls.id", use_alter=True, name="fk_jobs_run_all_id_run_alls"),
            nullable=True),
+    Column("client_token_id", ID, nullable=True),      # 0018: MCP 토큰으로 만든 작업만(웹·워커 = NULL)
     Column("project_id", String, nullable=False),
     Column("job_type", String, nullable=False),
     Column("stage", SmallInteger, nullable=False),
@@ -226,6 +227,7 @@ Index("ix_jobs_verify_drop", jobs.c.verify_drop_id, postgresql_where=text("verif
 Index("ux_jobs_verify_drop_active", jobs.c.verify_drop_id, unique=True,
       postgresql_where=text("verify_drop_id IS NOT NULL AND state NOT IN ('SUCCEEDED','FAILED','CANCELED','INTERRUPTED')"))
 Index("ix_jobs_run_all", jobs.c.run_all_id, postgresql_where=text("run_all_id IS NOT NULL"))   # 0013
+Index("ix_jobs_client_token", jobs.c.client_token_id, postgresql_where=text("client_token_id IS NOT NULL"))   # 0018
 
 job_steps = Table(
     "job_steps",
@@ -778,7 +780,7 @@ client_tokens = Table(
     metadata,
     Column("id", ID, primary_key=True),
     Column("token_hash", String(64), nullable=False, unique=True),
-    Column("token_prefix", String(16), nullable=False),        # 표시용 앞부분(esl_ct_xxxx)
+    Column("token_prefix", String(16), nullable=False),        # 표시용 앞부분(esl_ct_xxxx·esl_at_xxxx)
     Column("project_id", String, nullable=False),
     Column("project_name", String, nullable=True),
     Column("user_id", String, nullable=False),
@@ -791,8 +793,10 @@ client_tokens = Table(
     Column("last_used_at", TS, nullable=True),
     Column("revoked_at", TS, nullable=True),
     Column("revoked_by", String, nullable=True),
+    Column("kind", String(8), nullable=False, server_default="upload"),   # 0018: upload(esl_ct_) | mcp(esl_at_)
     CheckConstraint("role IN ('power','admin')", name="ck_client_tokens_role"),
     CheckConstraint("expires_at > created_at", name="ck_client_tokens_expires"),
+    CheckConstraint("kind IN ('upload','mcp')", name="ck_client_tokens_kind"),
 )
 Index("ix_client_tokens_user", client_tokens.c.user_id, client_tokens.c.created_at.desc())
 
@@ -849,6 +853,46 @@ Index("ix_deletions_project", deletions.c.project_id, deletions.c.deleted_at.des
 Index("ux_deletions_kind_item", deletions.c.kind, deletions.c.item_id, unique=True)
 Index("ix_deletions_purge", deletions.c.purge_state, deletions.c.deleted_at)
 
+# ---------------------------------------------------------------- 0018: MCP 확인 토큰·사용 기록(계약 esl_mcp.md §3.1, v0.27.0)
+mcp_plans = Table(
+    "mcp_plans",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("confirm_hash", String(64), nullable=False, unique=True),     # sha256(esl_cf_…) — 원문은 plan_job 응답에만
+    Column("client_token_id", ID, nullable=False),
+    Column("project_id", String, nullable=False),
+    Column("kind", String(32), nullable=False),
+    Column("case_id", ID, nullable=True),                                # 프로젝트 대상 종류는 NULL
+    Column("params_sha256", String(64), nullable=False),
+    Column("created_at", TS, nullable=False, server_default=func.now()),
+    Column("expires_at", TS, nullable=False),
+    Column("used_at", TS, nullable=True),
+    Column("used_job_id", ID, nullable=True),
+    CheckConstraint("(used_at IS NULL) = (used_job_id IS NULL)", name="ck_mcp_plans_used"),
+)
+Index("ix_mcp_plans_expires", mcp_plans.c.expires_at)
+
+# 인수 값·경로·토큰 원문은 저장하지 않는다(params 는 sha256 만)
+api_audit = Table(
+    "api_audit",
+    metadata,
+    Column("id", ID, primary_key=True),
+    Column("occurred_at", TS, nullable=False, server_default=func.now()),
+    Column("user_id", String, nullable=False),
+    Column("username", String, nullable=False),
+    Column("client_token_id", ID, nullable=True),
+    Column("project_id", String, nullable=True),
+    Column("tool", String(40), nullable=False),
+    Column("kind", String(32), nullable=True),
+    Column("target_id", ID, nullable=True),
+    Column("job_id", ID, nullable=True),
+    Column("result_code", String(64), nullable=False),                   # OK 또는 오류 코드
+    Column("duration_ms", Integer, nullable=True),
+    Column("params_sha256", String(64), nullable=True),
+    Column("client_name", String(64), nullable=True),                    # CLI 가 스스로 밝힌 이름(표시용)
+)
+Index("ix_api_audit_occurred", api_audit.c.occurred_at.desc(), api_audit.c.id.desc())
+
 __all__ = [
     "metadata", "job_queue_seq", "cases", "jobs", "job_steps", "support_sets", "esl_runs", "validations",
     "artifacts", "notifications", "worker_slot", "worker_heartbeats", "library_entries", "analysis_runs",
@@ -856,5 +900,5 @@ __all__ = [
     "DOE_PHASES", "DOE_JOB_TYPES", "UPLOAD_STATES", "verify_drops", "scx_submissions", "VERIFY_PHASES",
     "SUBMISSION_STATES", "VERIFY_JOB_TYPES", "LANES", "CK_JOBS_LANE", "client_codes", "client_tokens", "client_code_failures",
     "TERMINAL_STATES", "JOB_TYPES", "ARTIFACT_KINDS", "run_alls", "RUN_ALL_STATUSES", "RUN_ALL_STEPS",
-    "deletions", "DELETION_KINDS", "PURGE_STATES",
+    "deletions", "DELETION_KINDS", "PURGE_STATES", "mcp_plans", "api_audit",
 ]

@@ -185,7 +185,7 @@ areas:
     vitest: [src/__tests__/p3.test.tsx]
   windows_tools:
     why: 내 PC 추출·올리기 스크립트
-    match: ["scripts/windows/**"]
+    match: ["scripts/windows/**", ESL_mcp.bat]
     pytest: [tests/windows, tests/test_windows_scripts.py, tests/deploy, backend/tests/test_p3_pc_tokens.py, backend/tests/test_p3_ux.py]
 
   # ---- 화면 ----

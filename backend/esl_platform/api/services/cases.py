@@ -55,6 +55,8 @@ log = logging.getLogger("esl_platform.cases")
 
 
 def _projects(ctx: AppContext, principal: Principal, token: str | None, rid: str) -> list[dict]:
+    if principal.token_project_id is not None:      # MCP 토큰: 묶인 프로젝트만 — 대시보드에 묻지 않는다
+        return [{"id": principal.token_project_id}]
     return ctx.auth.projects(principal, token, rid)
 
 
