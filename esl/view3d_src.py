@@ -1,6 +1,6 @@
 """v0.24.1 3D 보기 하중 출처 표(계약 docs/contracts/esl_view3d_sources.md §2.1·§2.3·§2.5) — 선언 + 순수 함수만.
 
-- 출처 키 하나 ``KEYS = ("jig", "jig_disp", "jig_spring", "full", "bforce", "fint")`` = 스터디 ``esl.doe.stages.RANK_SOURCES`` 키
+- 출처 키 하나 ``KEYS = ("jig", "jig_disp", "jig_spring", "full", "bforce", "fint")`` = 스터디 ``esl.doe.stage_sources.RANK_SOURCES`` 키
   순서 = 화면 ``frontend/src/view3d/sources.ts:SOURCE_ROWS`` (시험이 셋이 같음을 확인). v0.24.4(esl_jig_case.md §2·§5.4): 지그 3방식
   (jig = 고정·jig_disp = 강제 변위·jig_spring = 스프링 — 방식 표 ``esl.mech.jig_bc.METHODS`` 열 src)이 Case 행을 가짐.
 - Case 계획 표 ``CASE_PLAN``: 행 = 출처 1개, 모든 행이 모든 열(``COLUMNS``)을 가짐(누락 = CONFIG_INVALID, 값 None = "이 출처에 없음").

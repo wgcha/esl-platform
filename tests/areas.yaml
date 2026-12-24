@@ -27,7 +27,8 @@ commands:
 
 # 계산 코어 코드 → 그 코드의 시험 폴더. 바뀐 모듈을 직접·간접으로 쓰는(지연 import 포함) 코드가 있으면 그쪽 폴더도 전부 실행한다.
 # 서버(backend·worker)는 거의 모든 시험이 모든 코어 모듈에 닿으므로 여기 적지 않는다: 바뀐 모듈을 직접 쓰는 서버 모듈의 시험만
-# 자동으로 더하고, 전체 흐름 시험은 areas 에 적는다. esl 에 새 폴더를 만들면 여기에 줄을 더한다(시험이 확인).
+# 자동으로 더하고, 전체 흐름 시험은 areas 에 적는다. 예외: esl/doe/*.py 가 바뀌면 tests/doe 는 폴더 전체가
+# 아니라 실행 기록 tests/doe_modules.json(scripts/doe_test_map.py 가 만듦)으로 고른다. 기록이 없으면 폴더 전체. esl 에 새 폴더를 만들면 여기에 줄을 더한다(시험이 확인).
 packages:
   "esl/doe/**": [tests/doe]
   "esl/export/**": [tests/export]
@@ -211,7 +212,7 @@ areas:
   # ---- 도구·시험 ----
   dev_tools:
     why: 개발 도구
-    match: [scripts/compare_runs.py, scripts/test_affected.py, tests/areas.yaml]
+    match: [scripts/compare_runs.py, scripts/test_affected.py, scripts/doe_test_map.py, tests/areas.yaml, tests/doe_modules.json]
     pytest: [tests/tools]
   bench:
     why: 성능 측정·브라우저 시험 스크립트. 스스로 실행하는 도구라 pytest 가 없다

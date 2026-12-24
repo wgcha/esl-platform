@@ -407,7 +407,7 @@ def frame_tols(cfg: dict | None, h: float) -> dict:
 
 def placement_of(fc: dict) -> dict:
     """②③ 배치 auto 판정(LT-23) — ``frame_check`` 결과 → 배치: 구멍 frame 일치(ok) → global, 강체 맞춤 ok → rigid(R, t),
-    아니면 frame(정규화 사상). 순수 함수(v0.25.3 esl_library_analysis_v2.md §3.2 — ``stages._lt_decide_placement`` 에서 꺼내
+    아니면 frame(정규화 사상). 순수 함수(v0.25.3 esl_library_analysis_v2.md §3.2 — ``stage_load._lt_decide_placement`` 에서 꺼내
     스터디·종합분석 v2 가 같이 부름, 결과 불변)."""
     fit = fc.get("fit") or {}
     if fc.get("ok"):
@@ -742,9 +742,9 @@ def tri_frac(mesh: dict) -> float:
 def mesh_mode(c) -> tuple[str, list[str]]:
     """④ 규칙(스냅샷 mesh_mode·mesh_ladder) → 없으면 설정 compare.mesh.mode(④ 기존 스터디의 cad 기본과 다름 — SG-D-4)."""
     from esl.doe import mesh_refine as mr
-    from esl.doe import stages as stg
+    from esl.doe import stage_common as sco
     if c.D.get("mesh_mode"):
-        return stg._cmp_mode(c)
+        return sco._cmp_mode(c)
     return str(((c.cfg.get("compare") or {}).get("mesh") or {}).get("mode") or "auto"), mr.ladder(c.cfg, None)
 
 
@@ -760,7 +760,8 @@ def mesh0(c, echo) -> dict:
     → save_base(scenario select) — 반환은 워커 작업 결과(STABLE INTERFACE 위)."""
     from esl.doe import mesh_gmsh as mg
     from esl.doe import scenario as sc
-    from esl.doe import stages as stg
+    from esl.doe import stage_common as sco
+    from esl.doe import stage_mesh_ladder as sml
     c.progress(0)
     ok, ver = mg.available()
     if not ok:
@@ -772,7 +773,7 @@ def mesh0(c, echo) -> dict:
     ccfg = sc.compare_cfg(c.cfg)
     h = mg.check_h(float(prof["size_mm"]), prof)
     mode, lad = mesh_mode(c)
-    remesh_ok = bool({"remesh", "freeform"} & set(lad)) and stg._remesh_ready(c)
+    remesh_ok = bool({"remesh", "freeform"} & set(lad)) and sml._remesh_ready(c)
     avail = None
     if mode == "auto" and any(s.startswith("refine_") for s in lad):
         from esl.mech.shell import available_memory_bytes
@@ -783,10 +784,10 @@ def mesh0(c, echo) -> dict:
     echo(f"[bd_mesh0] ③ STEP → ④ 사다리 gmsh {ver} h {h:g} mm · 메시 방식 {mode}"
          + (f" · 사다리 {' → '.join(lad)}" if mode == "auto" else ""))
     c._cmp_echo = echo
-    r = stg._cmp_mesh_shape(c, row, h, ccfg, props, mode, lad, remesh_ok, avail, mesh_dir=d)
+    r = sml._cmp_mesh_shape(c, row, h, ccfg, props, mode, lad, remesh_ok, avail, mesh_dir=d)
     if r.get("status") != "READY":
         code = "MESH_TOO_LARGE" if r.get("code") == "MESH_TOO_LARGE" else "MESH_FAILED"
-        raise EslError(code, f"③ STEP 기준 메시 실패: {stg._ladder_fail_text(r)}")
+        raise EslError(code, f"③ STEP 기준 메시 실패: {sml._ladder_fail_text(r)}")
     c.progress(60)
     mesh = mg.load_mesh(d)
     meth = method_of(r)
@@ -796,8 +797,8 @@ def mesh0(c, echo) -> dict:
     if (r.get("route") or {}).get("path") == "cad_relaxed":  # v0.21.0 SH-21: 완화 직행 준비 정보(경고 아님)
         infos_s.append(text("MESH_ROUTE_RELAXED", id=ROW_ID, name=stem, n_faces=r["route"].get("n_faces"),
                             min_faces=r["route"].get("min_faces")))
-    if stg._bs(c, "bs_mq") == "base" and isinstance(r.get("quality"), dict):   # v0.21.0 SH-23: 기준 메시 품질 미달 = 준비 경고 1건
-        fl = mroute.rank_flag(r["quality"], stg._shape(c)["mesh_route"]["rank_quality"])
+    if sco._bs(c, "bs_mq") == "base" and isinstance(r.get("quality"), dict):   # v0.21.0 SH-23: 기준 메시 품질 미달 = 준비 경고 1건
+        fl = mroute.rank_flag(r["quality"], sco._shape(c)["mesh_route"]["rank_quality"])
         if fl is not None:
             warns_s.append(text("MESH_QUALITY_RANK", fail_ratio=f"{float(r['quality']['fail_ratio']) * 100:.1f} %",
                                 tria_pct=f"{float(r['quality'].get('tria_pct') or 0.0):.1f}"))
@@ -821,7 +822,7 @@ def mesh0(c, echo) -> dict:
     st = r.get("stage_times")
     mrec = {"method": meth, "n_nodes": int(np.asarray(mesh["node_id"]).size),
             "n_elems": int(np.asarray(mesh["elem_type"]).size), "tri_frac": _r3(tf), "stage_times": st}
-    if stg._shape(c) is not None:                           # v0.21.0 SH-21(새 스냅샷만 — 옛 input.json 바이트 불변): 경로·메시 품질 기록
+    if sco._shape(c) is not None:                           # v0.21.0 SH-21(새 스냅샷만 — 옛 input.json 바이트 불변): 경로·메시 품질 기록
         if r.get("route"):
             mrec["route"] = r["route"]
         qy = r.get("quality")

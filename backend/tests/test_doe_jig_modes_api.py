@@ -110,8 +110,8 @@ def test_jig_views_reach_results_api(client, world, engine, esl_root, pid):
 
 def test_rank_views_fields_cover_core_sources():
     """응답 모델 DoeRankViewsOut 필드 ⊇ 코어 출처 표 RANK_SOURCES 키(extra=ignore 로 조용히 빠지는 키 방지 — #88)."""
-    from esl.doe import stages as stg
+    from esl.doe import stage_sources
     from esl_platform.api.schemas import DoeRankViewsOut, DoeRankViewOut
 
-    assert {s["key"] for s in stg.RANK_SOURCES} <= set(DoeRankViewsOut.model_fields)
-    assert set(stg.VIEW_KEYS) <= set(DoeRankViewOut.model_fields)
+    assert {s["key"] for s in stage_sources.RANK_SOURCES} <= set(DoeRankViewsOut.model_fields)
+    assert set(stage_sources.VIEW_KEYS) <= set(DoeRankViewOut.model_fields)

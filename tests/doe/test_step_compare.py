@@ -15,10 +15,12 @@ import pytest
 
 import synth_compare as scmp
 import synth_doe as sd
+import stage_patch
 from esl.doe import DEFAULTS, opt_settings, settings
 from esl.doe import mesh_gmsh as mg
 from esl.doe import mesh_quality as mq
 from esl.doe import scenario as sc
+from esl.doe import stage_common, stage_compare_post, stage_design, stage_mesh_ladder
 from esl.doe import stages as stg
 from esl.errors import EslError
 from esl.library import _util as U
@@ -202,7 +204,7 @@ def test_compare_pipeline_frame_fixed(tmp_path):
     from esl.library.entry import load
     E = [load(e["dir"]) for e in ents]
     for did in ("d000", "d001", "d002"):
-        mesh, sup, loads, _info = stg._cmp_design_mesh(c, t, did)
+        mesh, sup, loads, _info = stage_design._cmp_design_mesh(c, t, did)
         dt = sc.compare_target(mesh, t.frame)
         assert U.jsonable(dt.frame) == base["frame"]                       # 바이트 동일(같은 dict)
         assert sup == tg.auto_supports(mesh) and len(sup) == 3
@@ -269,7 +271,7 @@ def test_case_reference(tmp_path):
     assert inp["loads"]["method"] == "cell_mapping"
     c = stg.Ctx(spec("bd_eval"))
     t, _ = sc.load_base(c.p("prep"))
-    _mesh, sup, _loads, _ = stg._cmp_design_mesh(c, t, "d000")
+    _mesh, sup, _loads, _ = stage_design._cmp_design_mesh(c, t, "d000")
     assert sup == tg.auto_supports(t.mesh)                                           # ESL 3-2-1 아님
     for did in ("d000", "d001", "d002"):
         assert stg.run_stage(spec("bd_eval", design=did), lambda m: None)["status"] == "OK"
@@ -389,18 +391,18 @@ def _two(tmp_path, sid: str, **doe_kw):
 
 
 def _inject_cad_fail(monkeypatch, ids, code="MESH_FAILED", err=None):
-    """cad 시도(stages._cmp_mesh_one)만 실패 주입 — 사다리 다음 단계는 실제 gmsh(시험용 monkeypatch, 설정 키 아님)."""
-    real = stg._cmp_mesh_one
+    """cad 시도(stage_mesh_ladder._cmp_mesh_one)만 실패 주입 — 사다리 다음 단계는 실제 gmsh(시험용 monkeypatch, 설정 키 아님)."""
+    real = stage_mesh_ladder._cmp_mesh_one
 
     def fake(c, row, h, ccfg, props, *, fail_info=False, timeout_s=None, **kw):   # v0.17.4 += large
         if row["id"] in ids:
-            d = stg._cmp_mesh_dir(c, row["id"])
+            d = stage_common._cmp_mesh_dir(c, row["id"])
             c.writer.makedirs(d)
             if err is not None:
                 U.write_json(os.path.join(d, mg.MESH_ERROR), err)
             return {"id": row["id"], "status": "FAILED_MESH", "code": code, "message": "주입된 CAD 실패"}
         return real(c, row, h, ccfg, props, fail_info=fail_info, timeout_s=timeout_s, **kw)
-    monkeypatch.setattr(stg, "_cmp_mesh_one", fake)
+    stage_patch.patch(monkeypatch, "_cmp_mesh_one", fake)
 
 
 def _shape(out, did):
@@ -626,8 +628,8 @@ def test_ladder_all_fail_reference_message_and_tries(tmp_path, monkeypatch):
     md2 = tmp_path / "_doe" / "F2" / "prep" / "shapes" / "d000" / "mesh"
     assert sorted(p for p in os.listdir(md2) if p.startswith("try_")) == ["try_1", "try_2", "try_3", "try_4"]
     # 문구 함수: cad_error 없으면 원 message, 모두 건너뛰면 사유
-    assert stg._ladder_fail_text({"message": "m"}) == "m"
-    assert stg._ladder_fail_text({"message": "m", "cad_error": {"code": "MESH_FAILED", "message": "c"},
+    assert stage_mesh_ladder._ladder_fail_text({"message": "m"}) == "m"
+    assert stage_mesh_ladder._ladder_fail_text({"message": "m", "cad_error": {"code": "MESH_FAILED", "message": "c"},
                                   "attempts": [{"stage": "remesh", "skipped": True, "reason": "time"}]}) == \
         "CAD 메시 실패: c → 세분화·재메시는 건너뜀(time)"
 
@@ -681,7 +683,7 @@ def test_refine_convergence_check(tmp_path, monkeypatch):
     c = stg.Ctx(spec("bd_post"))
     doc = {"reference_source": "case", "shapes": [{"id": "d000", "source": "case"},
                                                   {"id": "d001", "name": "b", "mesh_method": "refine", "refine": {"h_mm": 4}}]}
-    bias, w, info = stg._cmp_refine_bias(c, None, doc, [{"id": "d001", "status": "OK"}], 1e-6, lambda m: None)
+    bias, w, info = stage_compare_post._cmp_refine_bias(c, None, doc, [{"id": "d001", "status": "OK"}], 1e-6, lambda m: None)
     assert bias == {} and w == [] and info[0].startswith("REFINE_CONVERGENCE_SKIPPED")
 
 
@@ -727,15 +729,15 @@ def test_ladder_defeature_stage(tmp_path, monkeypatch):
     assert any(w.startswith("MESH_DEFEATURED") and "1개 억제(bead 1)" in w and "d001" in w for w in ws), ws
     assert any(w.startswith("COMPARE_MESH_METHOD_MIXED") and "defeature" in w for w in ws), ws
     prof = U.read_json(str(out / "prep" / "base.json"))["profile"]["defeature"]
-    assert not set(prof) & set(stg.DEFEAT_NEW_KEYS_V0161) and "min_bead_height_mm" in prof
+    assert not set(prof) & set(stage_design.DEFEAT_NEW_KEYS_V0161) and "min_bead_height_mm" in prof
     from esl.doe import report_doe as rd
     html = rd.render_compare({"study": {"id": "DF"}, "shapes": cmp["shapes"], "profile": cmp["profile"],
-                              "defeature_lists": stg._defeat_lists(stg.Ctx(spec("bd_eval")), cmp["shapes"])})
+                              "defeature_lists": stage_compare_post._defeat_lists(stg.Ctx(spec("bd_eval")), cmp["shapes"])})
     assert "작은 형상 억제" in html and "형상 단순화" in html and "딤플·비드 1" in html
     # 이어하기 해시(SR-D-21b): 새 키 = defeature 형상만, diag = 불변
     def shas(cfg):
         c = stg.Ctx({"stage": "bd_eval", "out": str(out), "doe": {**doe, "cfg": cfg}})
-        return stg._cmp_sha(c, "d000"), stg._cmp_sha(c, "d001")
+        return stage_design._cmp_sha(c, "d000"), stage_design._cmp_sha(c, "d001")
     base = shas(_cfg())
     new_key = shas(_cfg(defeature={"hole_max_d_mm": 6.0}))
     diag = shas(_cfg(mesh_input={"diag": {"enabled": False}}))
@@ -783,7 +785,7 @@ def test_ladder_defeature_compound_retry_and_skips(tmp_path, monkeypatch):
         if name == "retry":
             assert calls == [True, False]
             assert att[1:] == [("defeature", "FAILED_MESH", True, None), ("defeature", "FAILED_MESH", False, None)]
-            t = stg._ladder_fail_text(s)
+            t = stage_mesh_ladder._ladder_fail_text(s)
             assert t.startswith("[단계별: cad 실패 0.0 s → defeature 실패 ") and t.endswith(
                 "] CAD 메시 실패: 주입된 CAD 실패 → 형상 단순화도 실패: defeature 주입 2"), t
         elif name == "other":

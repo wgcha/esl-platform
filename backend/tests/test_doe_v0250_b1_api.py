@@ -412,12 +412,13 @@ def test_tie_ids_come_from_core_function(client, world, engine, esl_root, monkey
 def test_tie_ids_same_as_worker_regardless_of_pos_u(client, world, engine, esl_root, monkeypatch, pos_u):  # noqa: F811
     """INT-1: 가상 비드 있는 선택의 derive tie_node_ids = 코어 ``jig_tie_ids_at``(워커 ``_pos_u_tie_ids`` 와 같은 함수) — 스터디 pos_u 블록
     없음·enabled false·켬 세 경우 모두 같은 집합(옛 동작: pos_u 없으면 빈 배열 → VB_FIXED 가 워커와 달랐음)."""
+    from esl.doe import stage_pos_u
     from esl.doe import stages
     from esl_platform.api.services import doe_select
 
-    monkeypatch.setattr(stages, "_jig", lambda c: {"fix_kinds": ["bolt"]})
-    monkeypatch.setattr(stages, "_lt_plan", lambda c: {"jig_fix": "fixed", "vbead": "plate"})
-    monkeypatch.setattr(stages, "_jig_nodes", lambda c, plan, mesh, J, infos: {"node_id": np.array([7, 3, 11])})
+    monkeypatch.setattr(stage_pos_u, "_jig", lambda c: {"fix_kinds": ["bolt"]})
+    monkeypatch.setattr(stage_pos_u, "_lt_plan", lambda c: {"jig_fix": "fixed", "vbead": "plate"})
+    monkeypatch.setattr(stage_pos_u, "_jig_nodes", lambda c, plan, mesh, J, infos: {"node_id": np.array([7, 3, 11])})
     s, sha = ready2(client, world, engine, esl_root)
     blk = {"absent": None, "off": {"schema": 1, "enabled": False}, "on": {"schema": 1, "range_rel": 0.25}}[pos_u]
     with engine.begin() as cn:
@@ -429,7 +430,7 @@ def test_tie_ids_same_as_worker_regardless_of_pos_u(client, world, engine, esl_r
     doe_select.reset_caches()
     s = api(client, "GET", f"/doe/studies/{s['id']}").json()
     assert derive(client, s, sel2(sha, gbead("b1", 11), virtual_beads=[VB])).status_code == 200
-    worker = stages._pos_u_tie_ids(stages._ReadCtx({"scenario": "select"}, str(esl_root)), {"node_id": np.arange(3)})
+    worker = stage_pos_u._pos_u_tie_ids(stage_pos_u._ReadCtx({"scenario": "select"}, str(esl_root)), {"node_id": np.arange(3)})
     assert KW[-1]["tie"] == worker.tolist() == [7, 3, 11]
 
 

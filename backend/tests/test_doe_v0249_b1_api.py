@@ -270,7 +270,7 @@ def test_derive_passes_snapshot_pos_u_to_core(client, world, engine, esl_root): 
 
 
 def test_derive_passes_core_tie_node_ids(client, world, engine, esl_root, monkeypatch):  # noqa: F811
-    """PU-14(통합): 백엔드 derive_v2 tie_node_ids = 코어 ``stages.pos_u_tie_ids_at``(준비 스냅샷 doe·스터디 폴더) 결과 그대로."""
+    """PU-14(통합): 백엔드 derive_v2 tie_node_ids = 코어 ``stage_pos_u.pos_u_tie_ids_at``(준비 스냅샷 doe·스터디 폴더) 결과 그대로."""
     from esl_platform.api.services import doe_select
     from esl_platform.core import opt_core
 

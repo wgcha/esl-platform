@@ -1,6 +1,6 @@
 """사용자 문구 읽기 — ``resources/doe_messages.json``(스터디와 같은 원본) 읽기 전용 (v0.24.4, 계약 esl_jig_case.md §4.1·§5.7).
 
-Case 지그 경고·정보 문구가 스터디(``esl.doe.load_messages`` → ``stages._cmp_text``)와 같은 원본·같은 형식을 쓰게 한다.
+Case 지그 경고·정보 문구가 스터디(``esl.doe.load_messages`` → ``stage_common._cmp_text``)와 같은 원본·같은 형식을 쓰게 한다.
 ``esl.doe`` 를 import 하지 않는다(Case 파이프라인 import 그래프). 쓰기 없음.
 """
 from __future__ import annotations
@@ -63,7 +63,7 @@ def template(code: str, path: str | None = None) -> str:
 
 
 def text(_code: str, /, **kw) -> str:
-    """'CODE: 문구'(틀 자리 표시자를 kw 로 채움 — 누락은 그대로). ``stages._cmp_text`` 와 같은 형식. 파일을 못 읽으면 코드만."""
+    """'CODE: 문구'(틀 자리 표시자를 kw 로 채움 — 누락은 그대로). ``stage_common._cmp_text`` 와 같은 형식. 파일을 못 읽으면 코드만."""
     try:
         tpl = template(_code)
     except EslError:                              # 문구 누락으로 실패하지 않음(스터디와 같은 규칙)

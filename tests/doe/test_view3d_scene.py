@@ -24,9 +24,11 @@ sys.path.insert(0, os.path.join(HERE, "golden_v0251_c1"))
 import golden_vl as GV  # noqa: E402
 import synth_doe as sd  # noqa: E402
 import synth_jig_grid as SG  # noqa: E402
+import stage_patch
 
 from esl.doe import DEFAULTS, settings  # noqa: E402
 from esl.doe import evaluate as ev  # noqa: E402
+from esl.doe import stage_common, stage_design, stage_scene, stage_sources  # noqa: E402
 from esl.doe import stages as stg  # noqa: E402
 from esl.errors import EslError  # noqa: E402
 from esl.library import _util as U  # noqa: E402
@@ -72,7 +74,7 @@ def w_cmp_lt(tmp_path_factory):
 
 
 def _side(out):
-    return U.read_json(os.path.join(out, "post", stg.SCENE_VIEW_JSON))
+    return U.read_json(os.path.join(out, "post", stage_scene.SCENE_VIEW_JSON))
 
 
 def _per(out, did, row):
@@ -84,8 +86,8 @@ def _per(out, did, row):
             return os.path.join(out, *a)
     c = _C()
     if row["values"] == "nodal":
-        ns = stg.NODAL_BY_KEY[row["key"]]
-        doc = U.read_json(os.path.join(out, "run", "designs", did, stg._nf(ns, "design")))
+        ns = stage_sources.NODAL_BY_KEY[row["key"]]
+        doc = U.read_json(os.path.join(out, "run", "designs", did, stage_sources._nf(ns, "design")))
         return {p["entry_id"]: p for p in doc["per_esl"]}
     _ = c
     return {p["entry_id"]: p for p in by[did]["per_esl"]}
@@ -94,11 +96,11 @@ def _per(out, did, row):
 def _scenes(out):
     """[(row, did, entry_id, manifest, pack_dir)] 사이드카의 모든 씬."""
     side = _side(out)
-    rows = {r["key"]: r for r in stg.SCENE_SOURCES}
+    rows = {r["key"]: r for r in stage_scene.SCENE_SOURCES}
     got = []
     for key, pk in side["packs"].items():
         for did, d in pk["designs"].items():
-            od = os.path.join(out, "post", stg.SCENE_DIR, d["dir"])
+            od = os.path.join(out, "post", stage_scene.SCENE_DIR, d["dir"])
             pack = U.read_json(os.path.join(od, v3.PACK_JSON))
             for s in pack["scenes"]:
                 got.append((rows[key], did, s["entry_id"], U.read_json(os.path.join(od, s["manifest"])), od))
@@ -207,9 +209,9 @@ def test_v0251_5_diff_identity_bitwise():
 def test_v0251_5_study_diff_sum_equals_delta_c(w_all6):
     n = {"fu": 0, "mixed": 0}
     sc = _scenes(w_all6)
-    base = {(r["key"], e): m for r, d, e, m, _o in sc if d == stg.BASELINE}
+    base = {(r["key"], e): m for r, d, e, m, _o in sc if d == stage_common.BASELINE}
     for row, did, e, man, _od in sc:
-        if did == stg.BASELINE:
+        if did == stage_common.BASELINE:
             assert man["dc"] is None and man["ranges"]["dc"] is None
             assert [a["key"] for a in man["values"]["arrays"]] == ["pa", "fn", "fmag", "u", "c"]
             continue
@@ -261,15 +263,15 @@ def test_v0251_6_study_grid_diff(w_cmp_lt, w_cmp_grid):
     n = 0
     for out in (w_cmp_lt, w_cmp_grid):
         sc = _scenes(out)
-        base = {(r["key"], e): m for r, d, e, m, _o in sc if d == stg.BASELINE}
+        base = {(r["key"], e): m for r, d, e, m, _o in sc if d == stage_common.BASELINE}
 
         def nid(od):
             js, b = v3.read_glb(os.path.join(od, v3.GEOMETRY))
             a = js["accessors"][1]
             return np.frombuffer(b, "<u4", count=a["count"], offset=js["bufferViews"][1]["byteOffset"])
-        n0 = {r["key"]: nid(o) for r, d, e, m, o in sc if d == stg.BASELINE}
+        n0 = {r["key"]: nid(o) for r, d, e, m, o in sc if d == stage_common.BASELINE}
         for row, did, e, man, od in sc:
-            if did == stg.BASELINE:
+            if did == stage_common.BASELINE:
                 continue
             b = base[(row["key"], e)]
             dc = man["dc"]
@@ -310,7 +312,7 @@ def test_v0251_7_study_pins_equal_table(w_all6, w_legacy, w_cmp_grid, w_cmp_lt):
             assert (pin["kind"] == "ev") == (p.get(k_ev) is not None)
             assert man["top"] is not None and 0 <= pin["vertex"] < man["n_nodes"]
             kinds.setdefault(row["key"], set()).add(pin["kind"])
-    assert set(kinds) == {r["key"] for r in stg.SCENE_SOURCES}
+    assert set(kinds) == {r["key"] for r in stage_scene.SCENE_SOURCES}
     assert {"ev"} <= kinds["full"] and "mask" in kinds["jig"] and "all" in kinds["bforce"]
 
 
@@ -361,7 +363,7 @@ def test_v0251_8_quantization_and_float_sum(tmp_path):
 def test_v0251_9_pack_glb_equals_build_view(w_all6, w_cmp_lt):
     for out in (w_all6, w_cmp_lt):
         a = open(os.path.join(out, "post", "view3d", "d000", "part.glb"), "rb").read()
-        b = open(os.path.join(out, "post", stg.SCENE_DIR, "sv", "d000", "part.glb"), "rb").read()
+        b = open(os.path.join(out, "post", stage_scene.SCENE_DIR, "sv", "d000", "part.glb"), "rb").read()
         assert a == b
 
 
@@ -464,7 +466,7 @@ def test_v0251_11_budget(tmp_path):
     sk = [x for x in pk["skipped"] if x["code"] == "SCENE_BUDGET"]
     assert side["entries"] == [{"entry_id": f"F{k}", "kk": k} for k in range(4)]     # 못 만든 씬도 entries 에(§15.1 #2)
     for x in pk["skipped"]:                                            # §15.1 #3: detail = 화면 문구 — 경로·예외 원문 없음
-        assert x["code"] in stg.SCENE_SKIP_CODES and len(x.get("detail") or "") <= 80
+        assert x["code"] in stage_scene.SCENE_SKIP_CODES and len(x.get("detail") or "") <= 80
         assert not re.search(r"[/\\]|Traceback|\.py", x.get("detail") or "")
     assert {x["entry_id"] for x in sk} == {f"F{k}" for k in range(4)} - worst
     b = side["budget"]
@@ -475,7 +477,7 @@ def test_v0251_11_budget(tmp_path):
     order = sorted(c0, key=lambda e: (-c0[e]["C"], int(e[1:])))
     nxt = next(e for e in order if e not in worst)
     n_nodes = len(U.load_npz(os.path.join(out, "prep", "base_mesh.npz"))["node_id"])
-    E_ = stg.SCENE_EST
+    E_ = stage_scene.SCENE_EST
     need = len(shown) * E_["geom_b"] * n_nodes + sum(
         (E_["val_b_base"] if d == "d000" else E_["val_b"]) * n_nodes + E_["manifest_b"] for d in shown) * (len(worst) + 1)
     out2, _p = _many_world(str(tmp_path / "b"), (need + 10) / E_["mb"])
@@ -497,18 +499,18 @@ def test_v0251_12_supplement_old_study(tmp_path, monkeypatch):
     bd["view3d"] = {"scene": {"enabled": False, "max_mb": 1024, "diff_cell_h_mult": 2.0}}      # v0.25.0 와 같은 파일 집합
     old_doe = {**doe, "cfg": {**doe["cfg"], "bead_doe": bd}}
     out, _post, ids = T.run(os.path.join(t, "o"), old_doe, mesh, rank=rank)
-    assert not os.path.exists(os.path.join(out, "post", stg.SCENE_VIEW_JSON))
+    assert not os.path.exists(os.path.join(out, "post", stage_scene.SCENE_VIEW_JSON))
     before = _tree(out)
     snap = {**doe, "rank": rank, "rev": 1}
     sha0 = {d: stg.design_sha(stg.Ctx({"stage": "bd_eval", "out": out, "doe": {**snap, "design": d}}), d) for d in ids}
     r = stg.run_stage({"stage": "bd_post", "out": out, "doe": {**snap, "post_mode": "scene"}}, lambda s: None)
-    assert r["files"] == ["post/" + stg.SCENE_VIEW_JSON] and r["result"] is None
+    assert r["files"] == ["post/" + stage_scene.SCENE_VIEW_JSON] and r["result"] is None
     after = _tree(out)
     new = sorted(set(after) - set(before))
     assert new and all(k.startswith(GV.NEW_PREFIX) for k in new)
     assert {k: after[k] for k in before} == before                 # 기존 파일 바이트 불변
     side = _side(out)
-    assert side["source"] == "regen" and set(side["packs"]) == {r_["key"] for r_ in stg.SCENE_SOURCES}
+    assert side["source"] == "regen" and set(side["packs"]) == {r_["key"] for r_ in stage_scene.SCENE_SOURCES}
     assert side["entries"] == [{"entry_id": e["id"], "kk": k} for k, e in enumerate(snap["entries"])]   # §15.1 #2 전부·같은 순서
     # 두 번째 실행 = 다시 쓰지 않음(파일·바이트·mtime 그대로)
     mt = {k: os.stat(os.path.join(out, k)).st_mtime_ns for k in new}
@@ -523,10 +525,10 @@ def test_v0251_12_supplement_old_study(tmp_path, monkeypatch):
         assert stg.run_stage({"stage": "bd_eval", "out": out, "doe": {**snap, "rev": 1, "design": d}},
                              lambda s: None)["reused"]
     # 빠진 씬 1개(묶음 폴더 삭제) → 기존 post_mode view3d(3D 다시 만들기)도 같은 함수로 채움
-    shutil.rmtree(os.path.join(out, "post", stg.SCENE_DIR, "jd", ids[1]))
+    shutil.rmtree(os.path.join(out, "post", stage_scene.SCENE_DIR, "jd", ids[1]))
     r3 = stg.run_stage({"stage": "bd_post", "out": out, "doe": {**snap, "post_mode": "view3d"}}, lambda s: None)
-    assert "post/" + stg.SCENE_VIEW_JSON in r3["files"]
-    assert os.path.isfile(os.path.join(out, "post", stg.SCENE_DIR, "jd", ids[1], v3.PACK_JSON))
+    assert "post/" + stage_scene.SCENE_VIEW_JSON in r3["files"]
+    assert os.path.isfile(os.path.join(out, "post", stage_scene.SCENE_DIR, "jd", ids[1], v3.PACK_JSON))
     assert set(_side(out)["packs"]["jig_disp"]["designs"]) == set(side["packs"]["jig_disp"]["designs"])
 
 
@@ -564,21 +566,21 @@ def test_v0251_14_cfield_imports_and_io():
 
 
 def test_v0251_14_scene_sources_table_and_no_name_branch():
-    keys = [r["key"] for r in stg.SCENE_SOURCES]
-    assert len(set(keys)) == len(keys) and set(keys) == {r["key"] for r in stg.RANK_SOURCES}
-    for r in stg.SCENE_SOURCES:
-        assert set(r) == set(stg.SCENE_COLS)
-        for k in stg.SCENE_COLS:
+    keys = [r["key"] for r in stage_scene.SCENE_SOURCES]
+    assert len(set(keys)) == len(keys) and set(keys) == {r["key"] for r in stage_sources.RANK_SOURCES}
+    for r in stage_scene.SCENE_SOURCES:
+        assert set(r) == set(stage_scene.SCENE_COLS)
+        for k in stage_scene.SCENE_COLS:
             assert r[k] not in (None, "", ()), (r["key"], k)
-        assert callable(getattr(stg, r["provider"])) and callable(getattr(stg, r["ready"]))
-        assert r["c_kind"] in stg.SCENE_C_KINDS and r["values"] in stg.SCENE_VALUES and len(r["pin"]) == 2
-    tags = [r["tag"] for r in stg.SCENE_SOURCES]
+        assert callable(stage_patch.get(r["provider"])) and callable(stage_patch.get(r["ready"]))
+        assert r["c_kind"] in stage_scene.SCENE_C_KINDS and r["values"] in stage_scene.SCENE_VALUES and len(r["pin"]) == 2
+    tags = [r["tag"] for r in stage_scene.SCENE_SOURCES]
     assert len(set(tags)) == len(tags)
-    for r in stg.RANK_SOURCES:                                      # 폴더 꼬리표 = 기존 v3d_tag(전 노드 = sv)
-        s = next(x for x in stg.SCENE_SOURCES if x["key"] == r["key"])
+    for r in stage_sources.RANK_SOURCES:                                      # 폴더 꼬리표 = 기존 v3d_tag(전 노드 = sv)
+        s = next(x for x in stage_scene.SCENE_SOURCES if x["key"] == r["key"])
         assert s["tag"] == (r["v3d_tag"] or "sv")
-    names = {r["key"] for r in stg.SCENE_SOURCES} | {r["tag"] for r in stg.SCENE_SOURCES}
-    for fn in (stg._scene_post, stg._scn_plan, stg._scn_scenes, stg._scn_sidecar, stg._post_scene):
+    names = {r["key"] for r in stage_scene.SCENE_SOURCES} | {r["tag"] for r in stage_scene.SCENE_SOURCES}
+    for fn in (stage_scene._scene_post, stage_scene._scn_plan, stage_scene._scn_scenes, stage_scene._scn_sidecar, stage_scene._post_scene):
         code = inspect.getsource(fn)
         lits = set(re.findall(r'"([a-z_]+)"', code))
         assert not (lits & names), (fn.__name__, lits & names)
@@ -624,7 +626,7 @@ def test_v0251_hash_outside_view3d_scene(tmp_path):
     bd = copy.deepcopy(doe["cfg"]["bead_doe"])
     bd["view3d"] = {"scene": {"enabled": False, "max_mb": 5, "diff_cell_h_mult": 3.0}}
     b = stg.Ctx({"stage": "bd_eval", "out": str(tmp_path / "o"), "doe": {**doe, "cfg": {**doe["cfg"], "bead_doe": bd}}})
-    assert stg._cfg_hash(a) == stg._cfg_hash(b)
+    assert stage_design._cfg_hash(a) == stage_design._cfg_hash(b)
     _ = (hashlib, json)
 
 
@@ -659,7 +661,7 @@ def test_v0251_factorization_reused(tmp_path):
             got[en] = cnt["f"]
     assert got[True] == got[False] > 0, got
     side = _side(out)
-    assert set(side["packs"]) == {r["key"] for r in stg.SCENE_SOURCES} and not side["warnings"]
+    assert set(side["packs"]) == {r["key"] for r in stage_scene.SCENE_SOURCES} and not side["warnings"]
     assert 0.0 <= side["seconds"]
 
 
@@ -670,7 +672,7 @@ def test_int10_real_scene_manifests_pass_api_schema(w_all6, w_legacy, w_cmp_grid
     schemas = pytest.importorskip("esl_platform.api.schemas")
     n, keys = 0, set()
     for out in (w_all6, w_legacy, w_cmp_grid):
-        for dp, _dn, fns in os.walk(os.path.join(out, "post", stg.SCENE_DIR)):
+        for dp, _dn, fns in os.walk(os.path.join(out, "post", stage_scene.SCENE_DIR)):
             if "pack.json" not in fns:
                 continue
             pk = U.read_json(os.path.join(dp, "pack.json"))

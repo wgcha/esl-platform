@@ -113,10 +113,10 @@ def test_build_recon_writes_bin_then_json(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- V-4 계획 표
 def test_keys_equal_rank_sources_and_plan_columns():
-    from esl.doe import stages as stg
+    from esl.doe import stage_sources
     from esl.mech import jig_bc
 
-    assert vs.KEYS == tuple(r["key"] for r in stg.RANK_SOURCES)
+    assert vs.KEYS == tuple(r["key"] for r in stage_sources.RANK_SOURCES)
     # v0.24.4(V-0244-JIG-10): KEYS 6 — 지그 3방식 행(방식 표 열 src) + full·bforce·fint, 지그 행 = 행 load 파일 bc 지지·kabsch 재현
     assert vs.KEYS == ("jig", "jig_disp", "jig_spring", "full", "bforce", "fint")
     srcs = [r["src"] for r in jig_bc.METHODS.values()]

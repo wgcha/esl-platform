@@ -403,14 +403,14 @@ def test_select_grid_cancel_kills_core_and_retry(client, engine, worker_factory,
 def _core_v0162() -> tuple[bool, bool]:
     import importlib.util
 
-    from esl.doe import stages
+    from esl.doe import stage_input
 
-    return importlib.util.find_spec("esl.doe.bead_auto") is not None, hasattr(stages, "_mesh_base")
+    return importlib.util.find_spec("esl.doe.bead_auto") is not None, hasattr(stage_input, "_mesh_base")
 
 
 CORE_AUTO, CORE_MESH_BASE = _core_v0162()
 needs_core_auto = pytest.mark.skipif(not CORE_AUTO, reason="코어 esl.doe.bead_auto·select STEP 사본(v0.16.2 Impl-Core) 병합 후")
-needs_core_mesh = pytest.mark.skipif(not CORE_MESH_BASE, reason="코어 stages._mesh_base(v0.16.2 Impl-Core) 병합 후")
+needs_core_mesh = pytest.mark.skipif(not CORE_MESH_BASE, reason="코어 stage_input._mesh_base(v0.16.2 Impl-Core) 병합 후")
 AUTO_CMDS = ["extract", "extract", "tag"]       # extract0(1차) · extract · tag (가짜 paicad 명령 이름)
 
 

@@ -7,10 +7,14 @@ import os
 import numpy as np
 import pytest
 import test_jig_stages as T
+import stage_patch
 
 from esl.doe import jig as jg
 from esl.doe import rank as rk
+from esl.doe import scenario as sc
+from esl.doe import stage_jig, stage_jig_view, stage_sources
 from esl.doe import stages as stg
+from esl.errors import EslError
 from esl.library import _util as U
 from esl.view3d import unpack_values
 
@@ -28,16 +32,16 @@ def jrun(tmp_path_factory):
 
 
 def _side(out):
-    return U.read_json(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    return U.read_json(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
 
 
 def _basis(out):
     z = U.load_npz(os.path.join(out, "prep", "jig.npz"))
-    return z, stg._jig_basis_of(z, int(z["a"].shape[1]))
+    return z, stage_jig._jig_basis_of(z, int(z["a"].shape[1]))
 
 
 def _mesh(out):
-    return dict(stg.sc.load_base(os.path.join(out, "prep"))[0].mesh)
+    return dict(sc.load_base(os.path.join(out, "prep"))[0].mesh)
 
 
 # ---------------------------------------------------------------- V-0233-1 순수 함수
@@ -83,7 +87,7 @@ def test_diag_report_out_of_plane_fraction():
 def test_diag_outputs_match_superposition(jrun):
     out, post, ids, _doe = jrun
     side = _side(out)
-    assert side["schema"] == stg.JIG_VIEW_SCHEMA and side["source"] == "bd_post" and side["warnings"] == []
+    assert side["schema"] == stage_jig_view.JIG_VIEW_SCHEMA and side["source"] == "bd_post" and side["warnings"] == []
     assert "view3d_jig" not in side                                           # BD_POST 는 result.json 에(불변)
     dg = side["jig_diag"]
     jd = U.read_json(os.path.join(out, "prep", "jig.json"))
@@ -115,7 +119,7 @@ def test_diag_outputs_match_superposition(jrun):
         F_reg = jg.kind_forces(basis, a, N)["region"].sum(axis=0)              # 화살표 합 = 영역 합력 합
         np.testing.assert_allclose(e["F_region_sum"], F_reg, rtol=1e-9, atol=1e-9 * max(1.0, np.abs(F_reg).max()))
         np.testing.assert_allclose(np.sum([f["F"] for f in e["forces"]], axis=0), e["F_region_sum"], rtol=1e-12, atol=1e-12)
-        rg = U.read_json(os.path.join(d, stg.JIG_REGIONS_JSON))
+        rg = U.read_json(os.path.join(d, stage_jig_view.JIG_REGIONS_JSON))
         assert [r["vertices"] for r in rg["regions"]] == [v.tolist() for v in rv]
         assert [r["kind"] for r in rg["regions"]] == [r["kind"] for r in jd["regions"]]
         tg = U.read_json(os.path.join(out, "post", "view3d", e["dirs"]["tgt"], "manifest.json"))
@@ -128,11 +132,11 @@ def test_diag_off_and_legacy(tmp_path):
     mesh, doe = T.build_same(tmp_path / "a")
     doe["cfg"] = {**T.CFG_FULL, "bead_doe": {"enabled": True, "view3d": {"jig_diag": False}}}
     out, post, ids = T.run(str(tmp_path / "a" / "o"), doe, mesh, rank=T.rank_snap())
-    assert not os.path.exists(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    assert not os.path.exists(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     assert not glob.glob(os.path.join(out, "post", "view3d", "*jigdiag*"))
     mesh, doe = T.build_same(tmp_path / "b")
     out, post, ids = T.run(str(tmp_path / "b" / "o"), doe, mesh)                     # 지그 없는 스냅샷 = 사이드카 없음
-    assert not os.path.exists(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    assert not os.path.exists(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
 
 
 # ---------------------------------------------------------------- V-0233-3 하중 정의 보기
@@ -149,14 +153,14 @@ def test_rank_views_consistent_and_unmixed(jrun):
         assert [x["worst_entry_id"] for x in v["ranking"]] == [x["worst_entry_id"] for x in R["ranking"]]
         assert "sensitivity" in v and "sensitivity_reason" in v and v["per_esl_inline"] is True
     for x in rv["jig"]["ranking"] + [rv["jig"]["baseline"]]:
-        assert not set(stg.VIEW_DROP_JIG) & set(x) and x["epsmax"] is None
+        assert not set(stage_sources.VIEW_DROP_JIG) & set(x) and x["epsmax"] is None
         for p in x.get("per_esl") or []:
             assert not {"C_solve", "rho", "imbalance_rel", "umax_def"} & set(p)
     by = {r["id"]: {p["entry_id"]: p for p in r["per_esl"]} for r in results}
     for x in rv["jig"]["ranking"]:
         assert x["umax"] == by[x["id"]][x["worst_entry_id"]]["umax_jig"]           # 지그 umax(mm)
     for x in rv["full"]["ranking"] + [rv["full"]["baseline"]]:
-        assert not set(stg.VIEW_DROP_FULL) & set(x)
+        assert not set(stage_sources.VIEW_DROP_FULL) & set(x)
     assert [x["id"] for x in rv["jig"]["ranking"]] == [x["id"] for x in post["ranking"]]   # metric jig 스터디 = 주 순위와 같음
 
 
@@ -186,12 +190,12 @@ def test_regen_keeps_result_files(tmp_path):
     import shutil
     for d in glob.glob(os.path.join(out, "post", "view3d", "*jig*")):
         shutil.rmtree(d)
-    os.remove(os.path.join(out, "post", stg.JIG_VIEW_JSON))
+    os.remove(os.path.join(out, "post", stage_jig_view.JIG_VIEW_JSON))
     before = _hashes(out)
     assert any(k.startswith("run/designs/") for k in before) and "report.html" in before
     spec = {"stage": "bd_post", "out": out, "doe": {**doe, "rank": T.rank_snap(), "rev": 1, "post_mode": "view3d"}}
     r = stg.run_stage(spec, lambda s: None)
-    assert r["result"] is None and r["files"] == ["post/" + stg.JIG_VIEW_JSON]
+    assert r["result"] is None and r["files"] == ["post/" + stage_jig_view.JIG_VIEW_JSON]
     assert _hashes(out) == before                                                  # 결과 파일 바이트 불변
     side = _side(out)
     assert side["source"] == "view3d_regen"
@@ -244,7 +248,7 @@ def test_regen_requires_result(tmp_path):
     mesh, doe = T.build_same(tmp_path)
     out = str(tmp_path / "o")
     os.makedirs(os.path.join(out, "post"))
-    with pytest.raises(stg.EslError) as ei:
+    with pytest.raises(EslError) as ei:
         stg.run_stage({"stage": "bd_post", "out": out, "doe": {**doe, "rev": 1, "post_mode": "view3d"}}, lambda s: None)
     assert ei.value.code == "RESULT_NOT_READY"
 
@@ -279,7 +283,7 @@ def test_tie_groups_in_diag(jrun):
         assert max(e["tie_rel_groups"]) == pytest.approx(je["tie_rel"], rel=1e-9)        # 그룹 최대 = 전체 tie_rel
     contact = [r for r in dg["regions"] if r["kind"] == "contact"]
     assert contact and {r["part"]: r["part_title"] for r in contact} == {8: "NEIGHBOR_SHELL", 9: "NEIGHBOR_BLOCK"}
-    rg = U.read_json(os.path.join(out, "post", "view3d", dg["entries"][0]["dirs"]["fit"], stg.JIG_REGIONS_JSON))
+    rg = U.read_json(os.path.join(out, "post", "view3d", dg["entries"][0]["dirs"]["fit"], stage_jig_view.JIG_REGIONS_JSON))
     assert len(rg["jig_groups"]) == len(rg["jig_vertices"]) and set(rg["jig_groups"]) == set(range(len(dg["tie_groups"])))
     assert [r["part_title"] for r in rg["regions"]] == [r["part_title"] for r in dg["regions"]]
 
@@ -288,17 +292,17 @@ def test_v0244_rank_sources_jig_method_rows_s2min():
     """v0.24.4 S2-min(esl_jig_case.md §6.1): jig_disp·jig_spring 행 = 사이드카 jig·need C_jd·C_js(P2c 가 채움)·drop 은 다른 지그
     방식 값 제외·drop_pe = jig 행과 같음, VIEW_METRICS jd·js(보기 전용 지표)."""
     from esl.doe import stiffness_metric as smm
-    rows = {s["key"]: s for s in stg.RANK_SOURCES}
-    assert [s["key"] for s in stg.RANK_SOURCES][:3] == ["jig", "jig_disp", "jig_spring"]
+    rows = {s["key"]: s for s in stage_sources.RANK_SOURCES}
+    assert [s["key"] for s in stage_sources.RANK_SOURCES][:3] == ["jig", "jig_disp", "jig_spring"]
     assert all(set(r) == set(rows["jig"]) for r in rows.values())                # 모든 행 모든 열
     for k, pe, other in (("jig_disp", "jd", "js"), ("jig_spring", "js", "jd")):
         r = rows[k]
         assert (r["metric"], r["need"], r["sidecar"], r["umax_pe"], r["eps_pe"], r["uev_pe"]) == (
             pe, f"C_{pe}", "jig", f"umax_{pe}", None, f"umax_{pe}_ev")
         assert r["drop_pe"] == rows["jig"]["drop_pe"]
-        assert set(r["drop"]) == set(stg.VIEW_DROP_JIG) | {"C_jig", "umax_jig", f"C_{other}", f"umax_{other}"}
+        assert set(r["drop"]) == set(stage_sources.VIEW_DROP_JIG) | {"C_jig", "umax_jig", f"C_{other}", f"umax_{other}"}
         assert smm.VIEW_METRICS[pe] == f"C_{pe}" and smm.metric_key(pe) == f"C_{pe}"
-    assert rows["jig"]["drop"] == stg.VIEW_DROP_JIG and rows["jig"]["need"] == "C_jig"           # jig 행 그대로
+    assert rows["jig"]["drop"] == stage_sources.VIEW_DROP_JIG and rows["jig"]["need"] == "C_jig"           # jig 행 그대로
 
 
 def test_rank_sources_table_drives_views(jrun, tmp_path, monkeypatch):
@@ -307,7 +311,7 @@ def test_rank_sources_table_drives_views(jrun, tmp_path, monkeypatch):
     out0, post, ids, doe = jrun
     out = str(tmp_path / "o")
     shutil.copytree(out0, out)
-    monkeypatch.setattr(stg, "RANK_SOURCES", tuple(s for s in stg.RANK_SOURCES if s["key"] != "full"))
+    stage_patch.patch(monkeypatch, "RANK_SOURCES", tuple(s for s in stage_sources.RANK_SOURCES if s["key"] != "full"))
     stg.run_stage({"stage": "bd_post", "out": out, "doe": {**doe, "post_mode": "view3d"}}, lambda s: None)
     assert set(_side(out)["rank_views"]) == {"jig"}       # v0.24.4 jig_disp·jig_spring 행 = need(C_jd·C_js) 없음 → 보기 없음
-    assert {s["key"] for s in stg.RANK_SOURCES} == {"jig", "jig_disp", "jig_spring", "bforce", "fint"}   # v0.24.0 경계력·내력 행(사이드카 bforce·fint — jig_view 무관)
+    assert {s["key"] for s in stage_sources.RANK_SOURCES} == {"jig", "jig_disp", "jig_spring", "bforce", "fint"}   # v0.24.0 경계력·내력 행(사이드카 bforce·fint — jig_view 무관)

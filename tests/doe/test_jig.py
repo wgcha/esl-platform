@@ -8,6 +8,7 @@ V-JIG-5 전부 패치, V-JIG-16 혼합 보충, V-JIG-6(모듈) 지그 없음·�
 from __future__ import annotations
 
 import ast
+import glob
 import os
 import re
 import time
@@ -25,7 +26,7 @@ from esl.mech import kabsch
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 JIG_PY = os.path.join(ROOT, "esl", "doe", "jig.py")
-STAGES_PY = os.path.join(ROOT, "esl", "doe", "stages.py")
+STAGES_PY = sorted(glob.glob(os.path.join(ROOT, "esl", "doe", "stage*.py")))             # 진입점 stages.py + 기능별 stage_*.py
 
 JIG = {"contact_gap_mm": 2.0, "knn": 8, "chunk_nodes": 65536, "max_regions": 8, "min_regions": 2, "min_region_nodes": 3,
        "min_region_area_mm2": 25.0, "patch_count": 6, "body_force": True, "basis_tangential": True, "n_modes": 4,
@@ -762,10 +763,9 @@ def test_v_jig_15_deterministic(exact):
 
 def test_v_jig_15_stages_no_scenario_branch():
     from esl.doe.transfer_plan import PLANS
-    if not os.path.exists(STAGES_PY):
-        pytest.skip("stages.py 없음")
+    assert len(STAGES_PY) > 10 and any("jig" in os.path.basename(p) for p in STAGES_PY)
     names = list(PLANS) + ["scenario"]
-    for ln in open(STAGES_PY, encoding="utf-8").read().splitlines():
+    for ln in "\n".join(open(p, encoding="utf-8").read() for p in STAGES_PY).splitlines():
         if re.search(r"jig", ln, re.I):
             assert not any(n in ln for n in names), ln
 

@@ -22,10 +22,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ---------------------------------------------------------------- V-4 계획 표
 def test_v4_plan_keys_columns_legacy_dirs():
-    from esl.doe import stages as stg
+    from esl.doe import stage_sources
 
     assert vs.KEYS is view3d_src.KEYS
-    assert tuple(r["key"] for r in vs.VAL_PLAN) == vs.KEYS == tuple(r["key"] for r in stg.RANK_SOURCES)
+    assert tuple(r["key"] for r in vs.VAL_PLAN) == vs.KEYS == tuple(r["key"] for r in stage_sources.RANK_SOURCES)
     assert tuple(r["key"] for r in view3d_src.CASE_PLAN) == vs.KEYS
     assert all(tuple(r) == vs.COLUMNS for r in vs.VAL_PLAN)                  # 모든 행 모든 열(같은 순서)
     leg = [r for r in vs.VAL_PLAN if r["legacy"]]

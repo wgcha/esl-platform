@@ -2,7 +2,7 @@
 
 합성: 판(synth_opt.plate) 엔트리 raw + 손으로 만든 Case 폴더(04_esl: u_rel·지그 3방식·경계력 npz/json, 엔트리 스냅샷·runs/* 후보).
 - ``source_load.find``: 출처별 하중·bc(노드 ID)·사유, 탐색 순서(스냅샷 → runs 최근 → Case), u_rel 불일치 후보 무시.
-- 스터디 ``stages._ns_find`` = find(load=False) 와 같은 값·같은 문구(스터디 바이트 동일 근거 — 골든은 tests/doe).
+- 스터디 ``stage_nodal._ns_find`` = find(load=False) 와 같은 값·같은 문구(스터디 바이트 동일 근거 — 골든은 tests/doe).
 - 비드 최적화: 출처 하중 주입(S1 노드 직접 — entry_load 와 같은 재배열), 지그 지지 = translation·fixed 만 J 123(선정 컴플라이언스·덱
   SPC1 이 같은 지지), 그 밖 LOAD_SOURCE_UNSUPPORTED·구속 없음 LOAD_SOURCE_UNAVAILABLE, load_source 없음 = 지금 경로 그대로.
 """
@@ -124,24 +124,24 @@ def test_find_order_mismatch_and_reasons(world, tmp_path):
 
 def test_study_ns_find_same_values_and_text(world):
     """스터디 _ns_find = source_load.find(load=False) — 찾음·없음 모두 같은 (dir, json, 사유)·옛 문구 그대로."""
-    from esl.doe import stages as stg
-    ns = stg.NODAL_BY_KEY["bforce"]
+    from esl.doe import stage_nodal, stage_sources
+    ns = stage_sources.NODAL_BY_KEY["bforce"]
     raw, meta = world["raw"], world["meta"]
-    d, jd, why = stg._ns_find(ns, meta, raw)
+    d, jd, why = stage_nodal._ns_find(ns, meta, raw)
     assert d == os.path.join(str(world["case"]), "04_esl") and jd["grade"] == "A" and why == ""
     os.remove(os.path.join(d, "bforce.npz"))
     os.remove(os.path.join(d, "bforce.json"))
-    d, jd, why = stg._ns_find(ns, meta, raw)
+    d, jd, why = stage_nodal._ns_find(ns, meta, raw)
     assert (d, jd) == (None, None)
     assert why == "BF_NOT_FOUND: Case 에 경계력 ESL 결과가 없음 — Case 에서 h3d 추출(v0.24.0)·ESL 을 다시 실행"
-    ns = stg.NODAL_BY_KEY["fint"]
-    assert stg._ns_find(ns, meta, raw)[2].startswith("FINT_NOT_FOUND: Case 에 내력 ESL 결과가 없음")
+    ns = stage_sources.NODAL_BY_KEY["fint"]
+    assert stage_nodal._ns_find(ns, meta, raw)[2].startswith("FINT_NOT_FOUND: Case 에 내력 ESL 결과가 없음")
 
 
 def test_plan_table_matches_source_keys():
     from esl import view3d_src as v3s
-    from esl.doe import stages as stg
-    assert tuple(srcl.SOURCES) == v3s.KEYS == tuple(s_["key"] for s_ in stg.RANK_SOURCES)
+    from esl.doe import stage_sources
+    assert tuple(srcl.SOURCES) == v3s.KEYS == tuple(s_["key"] for s_ in stage_sources.RANK_SOURCES)
     for k in srcl.SOURCES:
         r = srcl.row(k)
         assert r["npz"].endswith(".npz") and (r["json"] is None) == (r["accept"] == "raw")

@@ -378,8 +378,9 @@ def test_v20_imports_and_no_name_branch():
     bad = {"esl.doe.stages", "esl.doe.scenario", "esl.library.source_load", "esl.library.xcompare", "esl.pipeline",
            "esl.doe.DEFAULTS", "esl.doe.settings"}
     assert not (jg & bad), jg & bad
+    assert not any(x.startswith("esl.doe.stage") for x in jg)              # 진입점 stages 와 기능별 stage_*
     assert not any(x.startswith(("esl_platform", "esl_worker")) for x in jg)
-    assert "esl.doe.stages" not in _imports(os.path.join(ROOT, "esl", "library", "xcompare.py"))
+    assert not any(x.startswith("esl.doe.stage") for x in _imports(os.path.join(ROOT, "esl", "library", "xcompare.py")))
     src_keys = "|".join(re.escape(k) for k in xc.SOURCES)
     pat = re.compile(rf"(==|!=|\bin)\s*\(?\s*[\"'](?:{src_keys})[\"']|[\"'](?:{src_keys})[\"']\s*(==|!=)")
     for p in (os.path.join(ROOT, "esl", "library", "xcompare.py"), os.path.join(ROOT, "esl", "doe", "jig_grid.py")):

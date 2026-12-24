@@ -20,6 +20,7 @@ import synth_jig_grid as G  # noqa: E402
 import test_grid_map as TG  # noqa: E402
 
 from esl.doe import DEFAULTS, check_tie_force, settings  # noqa: E402
+from esl.doe import stage_jig_grid, stage_sources  # noqa: E402
 from esl.doe import stages as stg  # noqa: E402
 from esl.errors import EslError  # noqa: E402
 from esl.mech import grid_map as gm  # noqa: E402
@@ -228,7 +229,7 @@ def test_v0252_15_distance_independent(world, delta, capsys):
         Sx = {**S, "x0": Xs}
         exp, _d = _brute(world, Sx, cap, q)
         assert np.array_equal(np.sort(cap["idx"][(cap["q"] == q) & (cap["via"] == gm.VIA_FORCE)]), exp), q
-    w = stg._jg_force_warns("d001", t, CFG_STG)
+    w = stage_jig_grid._jg_force_warns("d001", t, CFG_STG)
     codes = [x.split(":", 1)[0] for x in w]
     assert codes == ["JIG_GRID_TIE_FORCED", "JIG_GRID_TIE_FAR"]
     assert f"{nq}/{nq}곳(100 %)" in w[0] and "지그 순위는 참고용입니다" in w[0] and "10 mm 넘는 곳 6곳" in w[0]
@@ -239,7 +240,7 @@ def test_v0252_15_distance_independent(world, delta, capsys):
     t2 = r2["map"]["tie"]
     assert t2["n_miss"] == nq and t2["n_force"] == 0 and t2["force"]["limit_mm"] == 20.0
     assert all(m["status"] == "failed" and m["code"] == "JIG_GRID_TIE_MISS" for m in r2["methods"].values())
-    w2 = stg._jg_force_warns("d001", t2, {**CFG_STG, "tie_force": cfg20["tie_force"]})
+    w2 = stage_jig_grid._jg_force_warns("d001", t2, {**CFG_STG, "tie_force": cfg20["tie_force"]})
     assert [x.split(":", 1)[0] for x in w2] == ["JIG_GRID_TIE_UNPLACED"]
     assert "(거리 한도 20 mm)" in w2[0] and "순위에서 빠집니다" in w2[0] and all(mk["via"] == "miss" for mk in t2["marks"])
     with capsys.disabled():
@@ -252,11 +253,11 @@ def test_v0252_16_ref_rule(world):
     S = G.holes(G.plate(3.0, node_base=900001), [1])                           # 1/6 강제(17 % > 10 %) · 거리 ≈ 4 mm
     t = _run(world, S, CFG_F)[0]["map"]["tie"]
     assert t["n_force"] == 1 and t["n_far"] == 0 and t["ref"] is True
-    w = stg._jg_force_warns("d001", t, CFG_STG)
+    w = stage_jig_grid._jg_force_warns("d001", t, CFG_STG)
     assert w[0].endswith(" — 지그 순위는 참고용입니다") and len(w) == 1
     c2 = {**CFG_F, "tie_miss_frac_max": 0.5}                                    # 비율 아래 · 먼 강제 없음 = 참고용 아님
     t2 = _run(world, S, c2)[0]["map"]["tie"]
-    assert t2["ref"] is False and not stg._jg_force_warns("d001", t2, {**CFG_STG, **c2})[0].endswith("참고용입니다")
+    assert t2["ref"] is False and not stage_jig_grid._jg_force_warns("d001", t2, {**CFG_STG, **c2})[0].endswith("참고용입니다")
     c3 = {**c2, "tie_force_far_warn_mm": 2.0}                                   # 먼 강제 ≥ 1 = 참고용
     r3 = _run(world, S, c3)[0]
     assert r3["map"]["tie"]["n_far"] == 1 and r3["map"]["tie"]["ref"] is True
@@ -276,7 +277,7 @@ def test_v0252_17_tie_force_ranges(tf):
         settings({"bead_doe": {"rank": {"jig_grid": {"tie_force": tf}}}})
     g = {**copy.deepcopy(DEFAULTS["rank"]["jig_grid"]), "tie_force": {**FORCE, **tf}}
     with pytest.raises(EslError) as ei:
-        stg._jg_cfg(_ctx(g))
+        stage_jig_grid._jg_cfg(_ctx(g))
     assert ei.value.code == "CONFIG_INVALID"
 
 
@@ -295,9 +296,9 @@ def test_v0252_17_defaults_snapshot_and_hash():
     # 옛 스냅샷(tie_force 키 없음) = 끔(DEFAULTS 에서 채우지 않음), 새 스냅샷 = 그 값
     old = G.rank_snap(grid=True)["jig_grid"]
     assert "tie_force" not in old
-    assert stg._jg_cfg(_ctx(old))["tie_force"] is None and not stg._jg_force_on(_ctx(old))
+    assert stage_jig_grid._jg_cfg(_ctx(old))["tie_force"] is None and not stage_sources._jg_force_on(_ctx(old))
     new = G.rank_snap(grid=True, force=True)["jig_grid"]
-    assert stg._jg_cfg(_ctx(new))["tie_force"] == FORCE and stg._jg_force_on(_ctx(new))
+    assert stage_jig_grid._jg_cfg(_ctx(new))["tie_force"] == FORCE and stage_sources._jg_force_on(_ctx(new))
     # 해시 = 키 있으면 포함, max_dist_mm null ↔ 값 = 바뀜, 표시 임계 = 불변
     h_old, h_new = gm.hash_view(old), gm.hash_view(new)
     assert h_old != h_new and "tie_force" in h_new and "tie_force_far_warn_mm" not in h_new

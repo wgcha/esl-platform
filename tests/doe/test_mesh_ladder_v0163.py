@@ -20,7 +20,7 @@ import test_step_compare as tsc
 from esl.doe import mesh_gmsh as mg
 from esl.doe import mesh_quality as mq
 from esl.doe import mesh_refine as mr
-from esl.doe import stages as stg
+from esl.doe import stage_mesh_ladder
 from esl.errors import EslError
 from esl.library import _util as U
 
@@ -214,7 +214,7 @@ def test_stage_caps_and_budget(tmp_path, monkeypatch):
     tria = calls[-1]["timeout"]
     assert tria >= budget * share["tria"] - 0.05                                  # tria 몫은 앞 단계가 못 씀
     assert sum(c["timeout"] for c in calls) <= budget + 1e-6
-    txt = stg._ladder_fail_text(s)
+    txt = stage_mesh_ladder._ladder_fail_text(s)
     assert "[단계별: cad 실패(시간 초과) " in txt and "tria 실패(시간 초과) " in txt, txt
     with pytest.raises(EslError):
         raise EslError("X", txt)

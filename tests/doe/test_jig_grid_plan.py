@@ -2,11 +2,14 @@
 import copy
 import inspect
 import re
+from collections import Counter
 
 import pytest
 import synth_jig_grid as G
+import stage_patch
 
 from esl.doe import DEFAULTS, load_messages
+from esl.doe import stage_design, stage_jig_grid, stage_sources
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.errors import EslError
@@ -62,7 +65,7 @@ def test_callers_read_columns_not_scenario_names():
     """격자 지그 호출부(_jg_*)는 계획 열·지그 종류 값만 읽음 — 시나리오·계획 이름 문자열 비교 없음(정적)."""
     names = ("same", "mesh", "step", "compare", "select", "case_once", "bmesh_once", "step_once", "step_per_design",
              "compare_per_shape")
-    for nm, fn in inspect.getmembers(stg, inspect.isfunction):
+    for nm, fn in stage_patch.functions().items():
         if not nm.startswith("_jg_"):
             continue
         src = inspect.getsource(fn)
@@ -117,13 +120,13 @@ def _scn_lines(src: str) -> dict:
 
 
 def test_no_new_scenario_name_branches_since_v0247():
-    """stages.py 전체: 시나리오 이름 비교 줄(내용·개수) = v0.24.7 머지 헤드 그대로. transfer_plan.py 의 계획 행 정의 밖 비교도 늘지 않음."""
-    got = _scn_lines(inspect.getsource(stg))
+    """단계 코드 전체(stages.py + stage_*.py — v0.26.2 에 나눔): 시나리오 이름 비교 줄(내용·개수) = v0.24.7 머지 헤드 그대로. transfer_plan.py 의 계획 행 정의 밖 비교도 늘지 않음."""
+    got = _scn_lines(stage_patch.source())
     assert got == _SCN_CMP_V0247, {k: v for k, v in got.items() if _SCN_CMP_V0247.get(k) != v}
 
 
 def test_v0248_added_lines_have_no_scenario_branch():
-    """git 이 있으면: v0.24.7 머지 헤드 → 지금 사이에 stages.py·transfer_plan.py·grid_map.py 에 더해진 줄 전부에 시나리오 이름 비교 0."""
+    """git 이 있으면: v0.24.7 머지 헤드 → 지금 사이에 단계 코드(그때 stages.py → 지금 stages.py + stage_*.py)·transfer_plan.py·grid_map.py 에 더해진 줄 전부에 시나리오 이름 비교 0."""
     import os
     import shutil
     import subprocess
@@ -132,13 +135,16 @@ def test_v0248_added_lines_have_no_scenario_branch():
     if shutil.which("git") is None:
         pytest.skip("git 없음")
     # v0.24.9 PU(계약 esl_bead_pos_u.md §5-10): 같은 정적 시험이 v0.24.9 추가 줄도 봄 — 위치 변수·하중 공간 고정·지그 표식 파일 추가
-    files = ["esl/doe/stages.py", "esl/doe/transfer_plan.py", "esl/mech/grid_map.py", "esl/doe/bead_graph.py",
+    files = ["esl/doe/transfer_plan.py", "esl/mech/grid_map.py", "esl/doe/bead_graph.py",
              "esl/morph/section.py", "esl/doe/matrix.py", "esl/morph/core.py", "esl/mech/jig_bc.py", "esl/view3d.py"]
     r = subprocess.run(["git", "-C", root, "diff", "-U0", "6030b213", "--", *files], capture_output=True, text=True)
     if r.returncode != 0:
         pytest.skip("기준 커밋 6030b213 없음(얕은 복제·배포본)")
     added = [ln[1:] for ln in r.stdout.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
-    assert len(added) > 100                                   # v0.24.8 변경이 실제로 보임
+    # 단계 코드는 v0.26.2 에 파일을 나눴으므로 파일 diff 대신 줄 묶음의 차: 옮긴 줄은 빠지고 새 줄·더 늘어난 같은 줄은 남는다
+    old = subprocess.run(["git", "-C", root, "show", "6030b213:esl/doe/stages.py"], capture_output=True, text=True, check=True).stdout
+    added += list((Counter(stage_patch.source().splitlines()) - Counter(old.splitlines())).elements())
+    assert len(added) > 1000                                  # v0.24.8 이후 변경이 실제로 보임
     bad = [ln.strip() for ln in added if _SCN_CMP.search(ln)]
     assert bad == [], bad
 
@@ -159,7 +165,7 @@ def test_cfg_ranges(key, val):
     g = copy.deepcopy(DEFAULTS["rank"]["jig_grid"])
     g[key] = val
     with pytest.raises(EslError) as ei:
-        stg._jg_cfg(_ctx(grid=g))
+        stage_jig_grid._jg_cfg(_ctx(grid=g))
     assert ei.value.code == "CONFIG_INVALID"
 
 
@@ -174,7 +180,7 @@ def test_defaults_keys_match_contract():
                                             "tie_force": {"enabled": True, "max_dist_mm": None, "normal_deg": 90.0},
                                             "tie_force_far_warn_mm": 10.0}
     assert set(gm.HASH_EXCLUDE) <= set(DEFAULTS["rank"]["jig_grid"])
-    assert stg._jg_cfg(_ctx(grid=True))["cell_mm"] == 3.0
+    assert stage_jig_grid._jg_cfg(_ctx(grid=True))["cell_mm"] == 3.0
 
 
 # ---------------------------------------------------------------- V-0248-JG-12 해시 · V-11 base 모드 해시 불변
@@ -192,9 +198,9 @@ def test_hash_view_excludes_and_base_mode_ignores_grid(tmp_path):
         if tp.plan_for(scn, sb)["sm_jig"] != "base":
             continue
         kw = {"select_base": sb} if sb else {}
-        a = stg._cfg_hash(_ctx(grid=None, scn=scn, **kw))
-        b = stg._cfg_hash(_ctx(grid=True, scn=scn, **kw))
-        assert a == b and stg._jg_kind(_ctx(grid=True, scn=scn, **kw)) == "base", (scn, sb)
+        a = stage_design._cfg_hash(_ctx(grid=None, scn=scn, **kw))
+        b = stage_design._cfg_hash(_ctx(grid=True, scn=scn, **kw))
+        assert a == b and stage_sources._jg_kind(_ctx(grid=True, scn=scn, **kw)) == "base", (scn, sb)
 
 
 def test_grid_hash_changes_with_raw_and_prep(tmp_path):
@@ -206,8 +212,8 @@ def test_grid_hash_changes_with_raw_and_prep(tmp_path):
              "load_transfer": dict(G.LT)}
         if prep is not None:
             import json
-            (out / "prep" / stg.JG_JSON).write_text(json.dumps(prep))
-        return stg._cfg_hash(stg.Ctx({"stage": "bd_eval", "out": str(out), "doe": d}))
+            (out / "prep" / stage_sources.JG_JSON).write_text(json.dumps(prep))
+        return stage_design._cfg_hash(stg.Ctx({"stage": "bd_eval", "out": str(out), "doe": d}))
     old = h(None)
     g = copy.deepcopy(DEFAULTS["rank"]["jig_grid"])
     h0 = h(g, {"status": "ok", "groups": [{"sha256": "a"}], "seconds": 1.0})

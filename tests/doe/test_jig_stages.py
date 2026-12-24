@@ -10,8 +10,12 @@ import types
 import numpy as np
 import pytest
 import synth_doe as sd
+import stage_patch
 
 from esl.doe import DEFAULTS
+from esl.doe import evaluate as ev
+from esl.doe import scenario as sc
+from esl.doe import stage_design, stage_jig, stage_jig_post, stage_rank, stage_sources, stage_stiffness
 from esl.doe import stages as stg
 from esl.doe import transfer_plan as tp
 from esl.library import _util as U
@@ -194,7 +198,7 @@ def test_case_once_contact_regions_and_outputs(case_run):
         assert x["score"] == pytest.approx(x["score_jig"], rel=1e-12) and x["umax_jig"] is not None
         assert set(x["C_jig"]) == {"E0", "E1"}
     head, rows = _csv(out)
-    assert head[-4:] == stg.JIG_CSV_COLS and rows[0][-2] == rows[1][-2]                  # 스터디 공통 열
+    assert head[-4:] == stage_jig.JIG_CSV_COLS and rows[0][-2] == rows[1][-2]                  # 스터디 공통 열
     base = next(r for r in rows if r[0] == "d000")
     assert float(base[-4]) == pytest.approx(1.0) and float(base[-3]) == pytest.approx(1.0)
     assert "지그" in _txt(os.path.join(out, "report.html"))
@@ -219,9 +223,9 @@ def test_jig_view3d_outputs(case_run):
         assert man["esl_run_id"] == want
         assert {s["dof"] for s in man["supports"]} == {"123"} and len(man["supports"]) == min(jd["fix"]["n_jig"], 64)
         # 같은 하중·같은 지그 재풀이 u 와 일치(u_max)
-        mesh = dict(stg.sc.load_base(os.path.join(out, "prep"))[0].mesh)
-        mesh["x0"] = stg.ev.load_design(os.path.join(out, "run", "designs", d))["x"]
-        basis = stg._jig_basis_of(z, int(z["a"].shape[1]))
+        mesh = dict(sc.load_base(os.path.join(out, "prep"))[0].mesh)
+        mesh["x0"] = ev.load_design(os.path.join(out, "run", "designs", d))["x"]
+        basis = stage_jig._jig_basis_of(z, int(z["a"].shape[1]))
         F = jg.forces(basis, z["a"][[str(e) for e in z["entry_ids"].tolist()].index(want)], z["node_id"].size)
         u = jg.design_response(mesh, z["jig_idx"], [(want, F)], {"backend": "superlu"}, keep_u=True)["rows"][0]["u"]
         assert man["ranges"]["u_max"] == pytest.approx(float(np.linalg.norm(u, axis=1).max()), rel=1e-6)
@@ -308,14 +312,14 @@ def test_legacy_snapshots_have_no_jig(tmp_path):
     assert not os.path.exists(os.path.join(out, "prep", "jig.json")) and "jig" not in post and "metric" not in post
     assert "view3d_jig" not in post and not [n for n in os.listdir(os.path.join(out, "post", "view3d")) if "jig" in n]
     head, _ = _csv(out)
-    assert not set(stg.JIG_CSV_COLS) & set(head)
+    assert not set(stage_jig.JIG_CSV_COLS) & set(head)
     assert all("C_jig" not in p for p in U.read_json(os.path.join(out, "run", "designs", "d000", "result.json"))["per_esl"])
     mesh, doe = build_same(tmp_path / "m")
     out, post, ids = run(str(tmp_path / "m" / "o"), doe, mesh, rank={"schema": 1, "metric": "lin", "lin_form": "ritz"})   # (b) jig 없음
     assert not os.path.exists(os.path.join(out, "prep", "jig.npz")) and "jig" not in post and post["metric"] == "lin"
     assert all("score_jig" not in x for x in post["ranking"])
     head, _ = _csv(out)
-    assert not set(stg.JIG_CSV_COLS) & set(head) and head[head.index("metric")] == "metric"
+    assert not set(stage_jig.JIG_CSV_COLS) & set(head) and head[head.index("metric")] == "metric"
     r0 = U.read_json(os.path.join(out, "run", "designs", "d000", "result.json"))
     assert "jig" not in r0["sm"] and all("C_jig" not in p for p in r0["per_esl"])
     mesh, doe = build_same(tmp_path / "k")
@@ -331,22 +335,22 @@ def _ctx(tmp_path, rank, scn="same"):
 
 def test_sm_metric_default_and_hash(tmp_path):
     c = _ctx(tmp_path, {"schema": 1, "lin_form": "ritz"})
-    assert stg._sm(c)["metric"] == "solve" and stg._sm(c)["jig"] is None and stg._jig(c) is None
+    assert stage_stiffness._sm(c)["metric"] == "solve" and stage_stiffness._sm(c)["jig"] is None and stage_jig._jig(c) is None
     c = _ctx(tmp_path, rank_snap())
     # v0.24.5 D-0.24.5-VT-16: 옛 스냅샷(methods 키 없음)의 병합값 = 설정 기본 + 호환 상수(v0.24.4 기본 methods — 해시 불변)
-    legacy_merged = {**DEFAULTS["rank"]["jig"], **{k: list(v) for k, v in stg.LEGACY_JIG_MERGE.items()}}
-    assert stg._jig(c) == legacy_merged and stg._sm(c)["metric"] == "jig"
-    h_on = stg._cfg_hash(c)
-    h_off = stg._cfg_hash(_ctx(tmp_path, rank_snap(jig=False, metric="solve")))
+    legacy_merged = {**DEFAULTS["rank"]["jig"], **{k: list(v) for k, v in stage_stiffness.LEGACY_JIG_MERGE.items()}}
+    assert stage_jig._jig(c) == legacy_merged and stage_stiffness._sm(c)["metric"] == "jig"
+    h_on = stage_design._cfg_hash(c)
+    h_off = stage_design._cfg_hash(_ctx(tmp_path, rank_snap(jig=False, metric="solve")))
     assert h_on != h_off
     for k, v in (("mac_min", 0.5), ("umax_err_max", 0.9), ("tie_rel_warn", 0.5), ("cancel_warn", 0.9), ("work_eff_min", 0.5),
                  ("rho_t_mm3", 3e-8), ("modes_ref321", True), ("tie_spread_min", 0.5)):     # HASH_EXCLUDE = 해시 밖
-        assert stg._cfg_hash(_ctx(tmp_path, rank_snap(jig=jcfg(**{k: v})))) == h_on
+        assert stage_design._cfg_hash(_ctx(tmp_path, rank_snap(jig=jcfg(**{k: v})))) == h_on
     for k, v in (("contact_gap_mm", 3.0), ("n_modes", 2), ("modes_sigma", -1.0), ("modes_tol", 1e-6), ("modes_maxiter", 500),
                  ("w_inplane", 0.5), ("reg_force", 1e-2), ("reg_modes", 1e-2), ("basis_tangential", False)):
-        assert stg._cfg_hash(_ctx(tmp_path, rank_snap(jig=jcfg(**{k: v})))) != h_on, k     # 하중을 바꾸는 키 = 해시 안
-    assert stg._cfg_hash(_ctx(tmp_path, rank_snap(metric="solve"))) == h_on                  # metric 도 해시 밖(SM-6)
-    assert stg._jig(_ctx(tmp_path, rank_snap(jig=jcfg(enabled=False), metric="solve"))) is None
+        assert stage_design._cfg_hash(_ctx(tmp_path, rank_snap(jig=jcfg(**{k: v})))) != h_on, k     # 하중을 바꾸는 키 = 해시 안
+    assert stage_design._cfg_hash(_ctx(tmp_path, rank_snap(metric="solve"))) == h_on                  # metric 도 해시 밖(SM-6)
+    assert stage_jig._jig(_ctx(tmp_path, rank_snap(jig=jcfg(enabled=False), metric="solve"))) is None
 
 
 # ---------------------------------------------------------------- v0.24.5 옛 스냅샷 해시 호환(D-0.24.5-VT-16, Verifier 결함)
@@ -379,8 +383,8 @@ def test_v0245_legacy_snapshot_hash_equals_v0244(tmp_path):
     rank = rank_snap(jig=copy.deepcopy(LEGACY_JIG_V0243))
     for scn in ("same", "mesh"):
         c = _ctx(tmp_path, copy.deepcopy(rank), scn=scn)
-        assert stg._cfg_hash(c) == V0244_LEGACY_CFG_HASH, scn
-        assert stg._jig_plan(c) == ("translation", ("fixed",))
+        assert stage_design._cfg_hash(c) == V0244_LEGACY_CFG_HASH, scn
+        assert stage_sources._jig_plan(c) == ("translation", ("fixed",))
     mesh, doe = build_same(tmp_path / "s")
     out, post, ids = run(str(tmp_path / "s" / "o"), doe, mesh, rank=copy.deepcopy(rank))
     got = {d: U.read_json(os.path.join(out, "run", "designs", d, "done.json"))["input_sha256"] for d in ids}
@@ -388,33 +392,33 @@ def test_v0245_legacy_snapshot_hash_equals_v0244(tmp_path):
     assert post["metric_effective"] == "jig"                                  # 옛 스냅샷 순위 = C_jig 그대로
     # 호환 상수는 키가 없을 때만 — 스냅샷에 명시된 methods 는 그대로 해시·계산에
     c1 = _ctx(tmp_path, rank_snap(jig={**copy.deepcopy(LEGACY_JIG_V0243), "methods": ["spring"]}))
-    assert stg._jig(c1)["methods"] == ["spring"] and stg._cfg_hash(c1) != V0244_LEGACY_CFG_HASH
+    assert stage_jig._jig(c1)["methods"] == ["spring"] and stage_design._cfg_hash(c1) != V0244_LEGACY_CFG_HASH
 
 
 def test_v0245_new_snapshot_uses_new_default_methods(tmp_path):
     """새 스터디(스냅샷 rank.jig = 설정 전체 고정 — 백엔드 rank_snapshot): 새 기본 [prescribed, spring] 그대로, 첫 방식 = 순위 출처
     jig_disp, 해시는 옛 스냅샷과 다름(호환 상수 무관)."""
     assert DEFAULTS["rank"]["jig"]["methods"] == ["prescribed", "spring"]
-    assert list(stg.LEGACY_JIG_MERGE["methods"]) != DEFAULTS["rank"]["jig"]["methods"]
+    assert list(stage_stiffness.LEGACY_JIG_MERGE["methods"]) != DEFAULTS["rank"]["jig"]["methods"]
     c = _ctx(tmp_path, rank_snap(jig=copy.deepcopy(DEFAULTS["rank"]["jig"])))
-    assert stg._jig(c)["methods"] == ["prescribed", "spring"] and stg._jig(c) == DEFAULTS["rank"]["jig"]
-    assert stg._jig_plan(c)[1] == ("prescribed", "spring") and stg._jig_rank_src(c) == "jig_disp"
-    assert stg._cfg_hash(c) != V0244_LEGACY_CFG_HASH
+    assert stage_jig._jig(c)["methods"] == ["prescribed", "spring"] and stage_jig._jig(c) == DEFAULTS["rank"]["jig"]
+    assert stage_sources._jig_plan(c)[1] == ("prescribed", "spring") and stage_sources._jig_rank_src(c) == "jig_disp"
+    assert stage_design._cfg_hash(c) != V0244_LEGACY_CFG_HASH
 
 
 # ---------------------------------------------------------------- ④·옛 ③ unsupported, ③ xfer(스텁 — gmsh 불필요)
 def test_post_unsupported_plans(tmp_path):
     for scn in ("compare", "step"):
         c = _ctx(tmp_path, rank_snap(), scn=scn)
-        assert stg._jig(c) is None and stg._jig_snap(c) is not None
-        blk, w = stg._jig_post(c, stg._sm_post(c), {})
+        assert stage_jig._jig(c) is None and stage_jig._jig_snap(c) is not None
+        blk, w = stage_jig_post._jig_post(c, stage_rank._sm_post(c), {})
         assert blk["status"] == "unsupported" and blk["code"] == "JIG_UNSUPPORTED" and blk["entries"] == []
         assert blk["th"]["mac_min"] == DEFAULTS["rank"]["jig"]["mac_min"] and any("JIG_UNSUPPORTED" in x for x in w)
-        sm = stg._sm_post(c)
+        sm = stage_rank._sm_post(c)
         assert sm["metric"] == "jig" and sm["metric_effective"] == "solve" and sm["cross_mesh"] is True
     c = _ctx(tmp_path, rank_snap(metric="solve"), scn="compare")
-    assert stg._jig_post(c, stg._sm_post(c), {})[1] == []                                   # metric solve = 경고 없음(블록만)
-    assert stg._jig_post(_ctx(tmp_path, {"schema": 1, "metric": "lin"}), None, {}) == (None, [])
+    assert stage_jig_post._jig_post(c, stage_rank._sm_post(c), {})[1] == []                                   # metric solve = 경고 없음(블록만)
+    assert stage_jig_post._jig_post(_ctx(tmp_path, {"schema": 1, "metric": "lin"}), None, {}) == (None, [])
 
 
 def test_step_xfer_nodes_unfiltered(tmp_path):
@@ -427,14 +431,14 @@ def test_step_xfer_nodes_unfiltered(tmp_path):
     c.D["select_base"] = "step"
     plan = tp.plan_for("select", "step")
     infos = []
-    sel = stg._jig_nodes(c, plan, mesh, jcfg(), infos)
+    sel = stage_jig._jig_nodes(c, plan, mesh, jcfg(), infos)
     assert sel["code"] is None and sel["idx"].size == len(ids) and sel["source"] == "xfer"
     assert any(i.startswith("JIG_FIX_UNFILTERED") for i in infos)
 
 
 # ---------------------------------------------------------------- V-JIG-15 호출부는 시나리오 이름으로 분기하지 않음
 def test_stages_no_scenario_branch_in_jig():
-    src = "".join(inspect.getsource(getattr(stg, n)) for n in dir(stg) if n.startswith("_jig"))
+    src = "".join(inspect.getsource(f) for n, f in stage_patch.functions().items() if n.startswith("_jig"))
     assert "c.scn" not in src and "scenario" not in src
     assert not re.search(r"""["'](case_once|bmesh_once|step_once|step_per_design|compare_per_shape)["']""", src)
 
@@ -565,11 +569,11 @@ def test_surface_deck_link_or_escape_rejected(tmp_path):
         c = stg.Ctx({"stage": "bd_post", "out": str(out), "doe": {**doe, "base": {**doe["base"], "rad_path": rad,
                                                                                   "case_dir": case_dir}}})
         warns = []
-        surf, why, info = stg._jig_surface(c, plan, mesh, fit, J, warns)
+        surf, why, info = stage_jig._jig_surface(c, plan, mesh, fit, J, warns)
         assert surf is None and why == "surf_failed" and info is None
         assert len(warns) == 1 and warns[0].startswith("JIG_SURF_UNAVAILABLE") and "PATH_OUTSIDE_ROOT" in warns[0]
     c = stg.Ctx({"stage": "bd_post", "out": str(out), "doe": doe})                            # 정상 경로 = 읽음
-    surf, why, info = stg._jig_surface(c, plan, mesh, fit, J, [])
+    surf, why, info = stage_jig._jig_surface(c, plan, mesh, fit, J, [])
     assert surf is not None and why is None and info["n_tris"] > 0
 
 

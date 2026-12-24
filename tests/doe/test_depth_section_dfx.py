@@ -5,7 +5,7 @@ from _bg_util import CFG, cf, prepared
 
 from esl.doe import DEFAULTS
 from esl.doe import bead_graph as bgr
-from esl.doe import stages as stg
+from esl.doe import stage_pos_u
 
 FF = {"depth_section": "floor_fixed", "section_rules": dict(DEFAULTS["depth_section_rules"])}
 
@@ -67,11 +67,11 @@ def test_sec_diag_keys_v26():
     w1 = {"name": "B1_W", "kind": "W1",
           "info": {"ext": 6.0, "floor_nominal": 20.0,
                    "one_side": {"3": {"fixed": {"child": 0, "shared": 1, "junction": 0, "edge": 0, "own_wall": 0}}}}}
-    s = stg._sec_diag(df, [df, w1])
+    s = stage_pos_u._sec_diag(df, [df, w1])
     assert {"mode", "cot_min_deg", "cot_med_deg", "cot_max_deg", "floor_plan_max_mm", "angle_dev_mm", "entry_clipped_n",
             "entry_guard_n", "entry_guard_left", "band_clipped", "wall_no_entry_n"} <= set(s)
     assert s["entry_guard_n"] == 7 and s["entry_guard_left"] == 0 and s["band_clipped"] is True
-    o = stg._sec_diag(w1, [df, w1])["one_side"]
+    o = stage_pos_u._sec_diag(w1, [df, w1])["one_side"]
     assert {"segs", "fixed", "steep_deg", "center_shift_mm"} <= set(o)
     assert o["steep_deg"] == [45.0, 52.1] and o["center_shift_mm"] == 3.0
-    assert stg._sec_diag(w1, [w1])["one_side"]["steep_deg"] is None
+    assert stage_pos_u._sec_diag(w1, [w1])["one_side"]["steep_deg"] is None

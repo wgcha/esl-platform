@@ -364,7 +364,7 @@ def run_step(doe: dict, out: str, A: dict, *, post: bool = True) -> dict | None:
     return run_stage(out, doe, "bd_post", rev=1) if post else None
 
 
-# ---------------------------------------------------------------- 순수 모듈 시험용(grid_map 입력 — stages._jg_prep·_jg_shape 와 같은 조립)
+# ---------------------------------------------------------------- 순수 모듈 시험용(grid_map 입력 — stage_jig_grid._jg_prep·_jg_shape 와 같은 조립)
 GRID_CFG = {"tie_capture_rel": 0.25, "tie_snap_rel": 0.75, "tie_normal_deg": 30.0, "tie_miss_frac_max": 0.1, "sample_nbr": 1,
             "sample_normal_deg": 45.0}
 
@@ -387,7 +387,7 @@ def frame_of(mesh: dict) -> dict:
 
 
 def grid_group(A: dict, us: list, cjs: list, methods, cell: float = 3.0, sup=None) -> dict:
-    """엔트리들(u_rel, Case 지그) → grid_map 묶음(stages._jg_prep 과 같은 조립: tie = 스프링 출처 우선)."""
+    """엔트리들(u_rel, Case 지그) → grid_map 묶음(stage_jig_grid._jg_prep 과 같은 조립: tie = 스프링 출처 우선)."""
     from esl.mech import grid_map as gm
     from esl.mech import jig
     from esl.mech import jig_bc
@@ -408,7 +408,7 @@ def grid_group(A: dict, us: list, cjs: list, methods, cell: float = 3.0, sup=Non
 
 
 def shape_loads(A: dict, mesh_S: dict, Fs: list, cell: float = 3.0, h: float = 3.0) -> list:
-    """Case 맞춤 하중 → 형상 셀 전달(공용 실행기 run_transfer_plan — stages._plan_loads 와 같은 함수)."""
+    """Case 맞춤 하중 → 형상 셀 전달(공용 실행기 run_transfer_plan — stage_load._plan_loads 와 같은 함수)."""
     from esl.doe import DEFAULTS
     from esl.doe import load_transfer as ltm
     fr_A, fr_S = frame_of(A), frame_of(mesh_S)

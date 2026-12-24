@@ -4,9 +4,11 @@ import inspect
 import re
 
 import pytest
+import stage_patch
 
 from esl.doe import DEFAULTS
-from esl.doe import stages as stg
+from esl.doe import stage_common, stage_compare_load, stage_compare_post, stage_load, stage_mesh, stage_mesh_ladder
+from esl.doe import stage_post, stage_select, stage_select_prep, stage_solve, stage_stiffness
 from esl.doe import transfer_plan as tp
 from esl.errors import EslError
 
@@ -67,17 +69,17 @@ def test_resolve_and_defaults():
 
 
 def test_stages_single_load_site():
-    src = inspect.getsource(stg._plan_loads)
+    src = inspect.getsource(stage_load._plan_loads)
     assert "c.scn" not in src and "scenario" not in src                            # 계획 필드만 읽음
-    whole = inspect.getsource(stg)
+    whole = stage_patch.source()
     calls = re.findall(r"run_transfer_plan\(", whole)
     assert len(calls) == 1                                                         # 공용 실행기 호출 = _plan_loads 안 1곳
-    for fn in (stg._lt_base_loads, stg._lt_design, stg._lt_target_loads, stg._lt_mesh_loads, stg._cmp_loads_lt,
-               stg._lt_eval):
+    for fn in (stage_load._lt_base_loads, stage_load._lt_design, stage_load._lt_target_loads, stage_compare_load._lt_mesh_loads, stage_compare_load._cmp_loads_lt,
+               stage_solve._lt_eval):
         assert "_plan_loads(" in inspect.getsource(fn), fn.__name__
-    assert "_view3d_input(" in inspect.getsource(stg._view3d)                      # v0.25.1: 3D 입력부 = _view3d_input(씬 묶음 공용)
+    assert "_view3d_input(" in inspect.getsource(stage_post._view3d)                      # v0.25.1: 3D 입력부 = _view3d_input(씬 묶음 공용)
     for name in ("bd_loads", "_sel_loads", "_design_mesh", "_view3d_input", "_cmp_design_mesh", "_cmp_refine_bias"):
-        s = inspect.getsource(getattr(stg, name))
+        s = inspect.getsource(stage_patch.get(name))
         assert re.search(r"_lt_(base_loads|target_loads|design|mesh_loads)\(|_cmp_loads_lt\(", s) or \
             name == "_cmp_design_mesh" and "_lt_design(" in s, name
     calls_lt = re.findall(r"_plan_loads\(([^)]*)\)", whole)
@@ -110,7 +112,7 @@ def test_plan_sm_columns():
     assert DEFAULTS["rank"]["lin_valid"] == 0.3 and DEFAULTS["rank"]["imbalance_warn"] == 0.02
     w = DEFAULTS["load_transfer"]["work"]
     assert (w["fail_dist_mm"], w["fail_frac"]) == (20.0, 0.2)
-    src = inspect.getsource(stg._sm_eval)
+    src = inspect.getsource(stage_stiffness._sm_eval)
     assert "c.scn" not in src and "BASELINE" in src                                # 계획 열만 — did 분기는 참조 생성 1회뿐
 
 
@@ -181,12 +183,12 @@ def test_shape_plan_columns_and_resolve():
 
 def test_stages_read_shape_columns_only():
     """SH-2: 형상 규칙 호출 쪽(stages·step_graph)은 계획 열 값만 읽고 시나리오 이름으로 분기하지 않는다(코드 검사)."""
-    for fn in (stg._route_of, stg._bs, stg._cmp_mq_flags, stg._cmp_mq_rank, stg._sel_mq_base, stg._sel_range_guard,
-               stg._sel_guard_selection, stg._guard_rows):
+    for fn in (stage_mesh_ladder._route_of, stage_common._bs, stage_mesh._cmp_mq_flags, stage_compare_post._cmp_mq_rank, stage_compare_post._sel_mq_base, stage_select_prep._sel_range_guard,
+               stage_select._sel_guard_selection, stage_select._guard_rows):
         src = inspect.getsource(fn)
         assert not re.search(r"c\.scn\b|scenario\s*==|select_base\(", src), fn.__name__
-    assert "bs_route" in inspect.getsource(stg._route_of) and "bs_mq" in inspect.getsource(stg._cmp_mq_rank)
-    assert 'bs_guard' in inspect.getsource(stg._sel_prepare) and 'bs_guard' in inspect.getsource(stg._sel_loads)
+    assert "bs_route" in inspect.getsource(stage_mesh_ladder._route_of) and "bs_mq" in inspect.getsource(stage_compare_post._cmp_mq_rank)
+    assert 'bs_guard' in inspect.getsource(stage_select_prep._sel_prepare) and 'bs_guard' in inspect.getsource(stage_select_prep._sel_loads)
 
 
 def test_redrop_column():

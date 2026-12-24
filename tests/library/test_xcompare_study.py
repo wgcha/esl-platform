@@ -4,7 +4,7 @@
 - V-1: 같은 라이브러리 항목 2개로 강성 스터디(같은 모델 ①, 순위 = 풀이, 평가 영역 = 자유 모서리 제외)를 d000 까지 실제로
   돌리고(bd_input → bd_loads → bd_matrix → bd_eval d000), 그 ``run/designs/d000/result.json`` per_esl 의 C · umax_ev 와
   종합분석 v2 ``self`` 칸(같은 솔버·반력 임계·평가 영역 = 스터디 Ctx 에서 그대로)을 비교.
-- V-26: §3.2 로 스터디에서 꺼낸 배치 판정(``step_graph.placement_of``) = 062dfd7c ``stages._lt_decide_placement`` 기록 골든
+- V-26: §3.2 로 스터디에서 꺼낸 배치 판정(``step_graph.placement_of``) = 062dfd7c ``stage_load._lt_decide_placement`` 기록 골든
   (``golden/v0252_placement.json`` — 판정·정보 문구 글자까지). 스터디 기존 골든 묶음(depth_section·jig_grid·pos_u·v0252·vbead·
   lt_modes·load_transfer·step_graph_fixed·transfer_plan)은 tests/doe 에서 그대로 돈다(공용 함수 무변경).
 """
@@ -19,6 +19,7 @@ DOE_TESTS = os.path.join(os.path.dirname(HERE), "doe")
 if DOE_TESTS not in sys.path:
     sys.path.insert(0, DOE_TESTS)
 
+from esl.doe import stage_load  # noqa: E402
 from esl.doe import stages as stg  # noqa: E402
 from esl.doe import step_graph as sg  # noqa: E402
 from esl.library import _util as U  # noqa: E402
@@ -68,7 +69,7 @@ def test_v26_placement_same_as_v0252_study():
     g = json.load(open(os.path.join(HERE, "golden", "v0252_placement.json"), encoding="utf-8"))
     assert len(g["cases"]) >= 12
     for case in g["cases"]:
-        pl, info = stg._lt_decide_placement(None, {"placement": case["placement"]}, None, None, 1.0, case["fc"])
+        pl, info = stage_load._lt_decide_placement(None, {"placement": case["placement"]}, None, None, 1.0, case["fc"])
         assert U.jsonable(pl) == case["pl"] and list(info) == case["info"], case
         if case["placement"] == "auto":
             assert U.jsonable(sg.placement_of(case["fc"])) == case["pl"]

@@ -320,7 +320,7 @@ def test_v0244_jig_1_defaults_old_keys_unchanged():
 
 def test_v0244_jig_1_messages_same_source_as_study():
     from esl.doe import load_messages
-    from esl.doe import stages as stg
+    from esl.doe import stage_common
     from esl.io import messages as msg
 
     assert msg.messages() == load_messages()["messages"]
@@ -328,7 +328,7 @@ def test_v0244_jig_1_messages_same_source_as_study():
                      ("JIG_FAILED", {"stage": "basis"}), ("JIG_AUX_REACTION", {"aux_reaction_rel": 0.1,
                                                                               "aux_reaction_warn": 0.05}),
                      ("NO_SUCH_CODE", {})):
-        assert msg.text(code, **kw) == stg._cmp_text(code, **kw)
+        assert msg.text(code, **kw) == stage_common._cmp_text(code, **kw)
     for code in ("JIG_DISABLED", "JIG_NOT_PREPARED", "JIG_FIXED_SKIPPED", "JIG_FIXED_FAILED", "JIG_FAILED",
                  "JIG_METHOD_NOT_RUN", "JIG_AUX_REACTION", "JIG_DISP_FROM_TARGET"):
         assert msg.template(code) != code, code

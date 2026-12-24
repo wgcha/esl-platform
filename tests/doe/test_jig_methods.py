@@ -19,9 +19,10 @@ import numpy as np
 import pytest
 import synth_doe as sd
 import test_jig_stages as T
+import stage_patch
 
 from esl.doe import DEFAULTS
-from esl.doe import stages as stg
+from esl.doe import stage_jig, stage_jig_methods, stage_jig_post, stage_jig_view, stage_rank, stage_sources
 from esl.library import _util as U
 from esl.mech import jig_bc
 
@@ -139,7 +140,7 @@ def test_three_methods_monotone_bead_depth(study):
     by_f[1.0] = b
     rec = {}
     for m, row in jig_bc.METHODS.items():
-        pe = stg._jig_pe(row["src"])
+        pe = stage_jig_methods._jig_pe(row["src"])
         z = U.load_npz(os.path.join(study["out"], "prep", f"{row['src']}.npz"))
         eids = [str(e) for e in z["entry_ids"].tolist()]
         for p in b["per_esl"]:                                  # 기준 C_<pe> = E_0
@@ -179,11 +180,11 @@ def test_files_blocks_views_csv(study):
     assert set(side["rank_views"]) == {"jig", "full", "jig_disp", "jig_spring"}
     for src in ("jig_disp", "jig_spring"):
         v = side["rank_views"][src]
-        assert v["metric"] == stg._jig_src_row(src)["metric"] and v["ranking"]
+        assert v["metric"] == stage_sources._jig_src_row(src)["metric"] and v["ranking"]
         assert "C_jig" not in v["ranking"][0] and v["ranking"][0]["umax"] is not None
     rows = list(csv.reader(_read(os.path.join(out, "post", "ranking.csv")).splitlines()))
     head = rows[0]
-    assert head[-8:] == stg.JIG_CSV_COLS + ["C_jd", "umax_jd", "C_js", "umax_js"]
+    assert head[-8:] == stage_jig.JIG_CSV_COLS + ["C_jd", "umax_jd", "C_js", "umax_js"]
     base = next(r for r in rows[1:] if r[0] == "d000")
     assert [float(v) for v in base[-4:]] == pytest.approx([1.0, 1.0, 1.0, 1.0])
     res = designs(out)
@@ -203,7 +204,7 @@ def test_factor_sharing_and_spring_k_reuse(study):
     diag = 1                                                    # 지그 진단 3D(_jig_diag — 고정 npz 의 BC 로 1회)
     v3 = len(study["post"].get("view3d_jig") or {}) + (1 if study["post"].get("view3d_jig_ref") else 0)
     side = U.read_json(os.path.join(study["out"], "post", "jig_view.json"))     # v0.24.6 §8.1 지그 변위·스프링 3D(사이드카) — 방식마다
-    for row in [r_ for r_ in stg.RANK_SOURCES if r_["v3d_store"] == "sidecar"]:   # 고정 3D 와 같은 분해 횟수(표시 안 + 기준 1)
+    for row in [r_ for r_ in stage_sources.RANK_SOURCES if r_["v3d_store"] == "sidecar"]:   # 고정 3D 와 같은 분해 횟수(표시 안 + 기준 1)
         v3 += len(side.get(row["v3d"][0]) or {}) + (1 if side.get(row["v3d"][2]) else 0)
     assert study["calls"]["spring_k"] == 1
     assert study["calls"]["factorize"] == groups * (1 + n_designs) + diag + v3, study["calls"]
@@ -278,19 +279,19 @@ def test_design_spring_group_failure_isolated(tmp_path, mp_mod):
         if state["base_done"] and np.asarray(BC["sp_node"]).size:
             raise RuntimeError("synthetic design spring crash")
         return f0(sm, BC)
-    b0 = stg._jig_methods_base
+    b0 = stage_jig_methods._jig_methods_base
 
     def base(*a, **kw):
         out = b0(*a, **kw)
         state["base_done"] = True
         return out
     mp_mod.setattr(jig_bc, "factorize", fz)
-    mp_mod.setattr(stg, "_jig_methods_base", base)
+    stage_patch.patch(mp_mod, "_jig_methods_base", base)
     try:
         r = run_study(tmp_path, mp_mod)
     finally:
         mp_mod.setattr(jig_bc, "factorize", f0)
-        mp_mod.setattr(stg, "_jig_methods_base", b0)
+        stage_patch.patch(mp_mod, "_jig_methods_base", b0)
     res = designs(r["out"])
     assert all(p["C_js"] is not None for p in res["d000"]["per_esl"])
     for d, rr in res.items():
@@ -345,10 +346,10 @@ def test_no_method_or_source_name_branch_in_study_and_a3_code():
     from esl.opt import target as tg
     names = "|".join(list(jig_bc.METHODS) + list(jig_bc.TIE_DOFS) + list(view3d_src.KEYS))
     pat = re.compile(rf"""(==|!=|\bin\b)\s*\(?\s*["']({names})["']""")
-    for fn in (stg._jig_plan, stg._jig_single_legacy, stg._jig_legacy, stg._jig_tie_legacy, stg._jig_stage,
-               stg._jig_method_base, stg._jig_methods_base, stg._jig_design_multi, stg._jig_apply_multi, stg._jig_apply,
-               stg._jig_post, stg._jig_csv_arg, stg._jig_resp_rows, stg._jig_any_ready, stg._jig_extras,
-               stg._ls_rank_input, stg._ns_merge, tg.jig_support_reason, tg.jig_supports, tg.source_supports):
+    for fn in (stage_sources._jig_plan, stage_sources._jig_single_legacy, stage_jig._jig_legacy, stage_jig._jig_tie_legacy, stage_jig._jig_stage,
+               stage_jig_methods._jig_method_base, stage_jig_methods._jig_methods_base, stage_jig_methods._jig_design_multi, stage_jig_methods._jig_apply_multi, stage_jig_post._jig_apply,
+               stage_jig_post._jig_post, stage_jig_post._jig_csv_arg, stage_jig_view._jig_resp_rows, stage_sources._jig_any_ready, stage_jig_view._jig_extras,
+               stage_rank._ls_rank_input, stage_rank._ns_merge, tg.jig_support_reason, tg.jig_supports, tg.source_supports):
         assert not pat.findall(inspect.getsource(fn)), fn.__name__
     src = inspect.getsource(srcl)
     assert not pat.findall(src)
@@ -363,9 +364,9 @@ def test_v0245_default_snapshot_excludes_fixed_bforce_fint(study, tmp_path_facto
     assert not os.path.exists(os.path.join(out, "prep", "jig.json")) and not os.path.exists(os.path.join(out, "prep", "jig.npz"))
     for src in ("jig_disp", "jig_spring"):
         assert U.read_json(os.path.join(out, "prep", f"{src}.json"))["status"] == "ok"
-    for ns in stg.NODAL_SOURCES:
-        assert not os.path.exists(os.path.join(out, "post", stg._nf(ns, "view")))
-        assert not os.path.exists(os.path.join(out, "prep", stg._nf(ns, "prep")))
+    for ns in stage_sources.NODAL_SOURCES:
+        assert not os.path.exists(os.path.join(out, "post", stage_sources._nf(ns, "view")))
+        assert not os.path.exists(os.path.join(out, "prep", stage_sources._nf(ns, "prep")))
     assert post["metric_effective"] == "jd" and post["metric"] == "jd"               # 순위 = C_jd
     b = designs(out)["d000"]
     assert all(p.get("C_jig") is None and p.get("C_jd") is not None for p in b["per_esl"])

@@ -17,6 +17,7 @@
 - ``export_mesh`` : ③ 메시 산출물 ch_r.rad·ch_r.fem
 - ``report_doe``  : 자체 완결 보고서 HTML(방법·출처·한계 절)
 - ``stages``      : 워커 진입점 bd_input·bd_mesh0·bd_loads·bd_matrix·bd_eval·bd_post·bd_select_grid
+- ``stage_*``     : 그 단계들의 기능별 코드(파일 → 기능 표·층 = AGENTS.md "코드 구조 원칙", tests/doe/test_stage_modules.py)
 - ``bead_select`` : v0.15.0 비드 직접 선택(정규화·derive·선형 기저 모핑·고정 판정·단면·평면도 자료)
 - ``select_render``: v0.15.0 미리보기 3D 썸네일(깊이 버퍼 래스터, paicad 비의존)
 """

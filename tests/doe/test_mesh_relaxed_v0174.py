@@ -12,10 +12,12 @@ import pytest
 import synth_compare as scmp
 import synth_many as smany
 import test_step_compare as tsc
+import stage_patch
 from esl.doe import DEFAULTS
 from esl.doe import mesh_gmsh as mg
 from esl.doe import scenario as sc
 from esl.doe import settings
+from esl.doe import stage_mesh_ladder
 from esl.doe import stages as stg
 from esl.errors import EslError
 from esl.library import _util as U
@@ -108,8 +110,8 @@ def test_large_model_cad_share(tmp_path, monkeypatch):
     def fake(c, row, h, ccfg, props, *, fail_info=False, timeout_s=None, large=False):
         seen.append((timeout_s, large))
         return {"id": row["id"], "status": "READY", "code": None, "message": None}
-    monkeypatch.setattr(stg, "_cmp_mesh_one", fake)
-    monkeypatch.setattr(stg, "_cmp_mesh_dir", lambda c, did: str(tmp_path / did))
+    stage_patch.patch(monkeypatch, "_cmp_mesh_one", fake)
+    stage_patch.patch(monkeypatch, "_cmp_mesh_dir", lambda c, did: str(tmp_path / did))
     big = smany.many_dimple_step(tmp_path / "m.step", nx=3, ny=2, Lx=60.0, Ly=40.0, panels=(1, 1), holes_every=0)
     flat = scmp.dimple_plate_step(tmp_path / "f.step", [])
 
@@ -119,7 +121,7 @@ def test_large_model_cad_share(tmp_path, monkeypatch):
     lad = ["cad", "refine_local", "refine_global", "freeform", "defeature", "tria"]
     cc = _ccfg()
     for src in (big, flat):
-        stg._cmp_mesh_shape(C(), {"id": "d001", "rel": src}, 3.0, cc, tsc.PROPS, "auto", lad, True, None)
+        stage_mesh_ladder._cmp_mesh_shape(C(), {"id": "d001", "rel": src}, 3.0, cc, tsc.PROPS, "auto", lad, True, None)
     assert seen[0] == (pytest.approx(0.15 * 3600), True)
     assert seen[1] == (pytest.approx(3600 * 0.3), False)          # 기존 몫(뒤 단계 몫 0.7 예약)
 
@@ -197,8 +199,8 @@ def test_log_face_parse(tmp_path):
     assert mg.log_face(str(lp)) == {"id": 9, "type": None, "error": "Impossible to mesh periodic surface 9"}
     assert mg.log_face(str(tmp_path / "none.log")) is None
     m = {"face_fail": DEFAULTS["compare"]["mesh"]["face_fail"], "fallback": {"periodic_types": ["Sphere"]}}
-    assert stg._cmp_timeout_face(str(tmp_path), {"log_face": {"id": 7, "type": "Sphere"}}, {"mesh": m})["match"] == "Sphere"
-    assert stg._cmp_timeout_face(str(tmp_path), {"log_face": {"id": 3, "type": "Plane"}}, {"mesh": m}) is None
+    assert stage_mesh_ladder._cmp_timeout_face(str(tmp_path), {"log_face": {"id": 7, "type": "Sphere"}}, {"mesh": m})["match"] == "Sphere"
+    assert stage_mesh_ladder._cmp_timeout_face(str(tmp_path), {"log_face": {"id": 3, "type": "Plane"}}, {"mesh": m}) is None
 
 
 # ---------------------------------------------------------------- 현장 진단(이슈 #63) 반영 V-C2-37~41

@@ -59,12 +59,13 @@ def test_v0160_hashes_unchanged():
     """V-SR-10(상수): 기본 설정 _cfg_hash·_sel_cfg_sha·선택 sha = v0.16.0 값, hold_fixed 1 → 선택 sha 다름."""
     from esl.doe import bead_select as bs
     from esl.doe import settings
+    from esl.doe import stage_design, stage_select
     from esl.doe import stages as stg
 
     td = tempfile.mkdtemp()
     c = stg.Ctx({"stage": "bd_eval", "out": td,
                  "doe": {"id": "R1", "scenario": "select", "cfg": {"bead_doe": {"enabled": True}}, "entries": []}})
-    assert stg._cfg_hash(c) == V0160_CFG_HASH and stg._sel_cfg_sha(c) == V0160_SEL_CFG_SHA
+    assert stage_design._cfg_hash(c) == V0160_CFG_HASH and stage_select._sel_cfg_sha(c) == V0160_SEL_CFG_SHA
     cfg = settings({"bead_doe": {"enabled": True}})
     g = sb.generate(10.0)
     sel = sb.selection(g)

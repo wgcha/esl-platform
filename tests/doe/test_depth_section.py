@@ -10,6 +10,7 @@ from _bg_util import CFG, cf, esl_mesh
 
 from esl.doe import DEFAULTS
 from esl.doe import bead_graph as bgr
+from esl.doe import stage_select
 from esl.doe import stages as stg
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "golden_v0247_c1"))
@@ -62,7 +63,7 @@ def test_floor_fixed_matrix_outputs(tmp_path):
     c_old = stg.Ctx({"stage": "x", "out": out, "doe": {k: v for k, v in doe.items()
                                                        if k not in ("depth_section", "depth_section_rules")}})
     c_ent = stg.Ctx({"stage": "x", "out": out, "doe": {**doe, "depth_section": "entry_fixed"}})
-    assert stg._sel_cfg_sha(c_new) != stg._sel_cfg_sha(c_old) == stg._sel_cfg_sha(c_ent)
+    assert stage_select._sel_cfg_sha(c_new) != stage_select._sel_cfg_sha(c_old) == stage_select._sel_cfg_sha(c_ent)
     # DF 기저: 깊이면(달성 노드) 평면 0
     z = np.load(os.path.join(d, "basis.npz"), allow_pickle=False)
     assert z.files

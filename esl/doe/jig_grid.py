@@ -25,7 +25,7 @@ LOAD_KEYS = ("dF_rel_before", "dM_rel_before", "dF_rel", "dM_rel", "corr_rel", "
 BC_ID_KEYS = ("bc_node", "sp_node")
 
 
-# ---------------------------------------------------------------- 준비 (stages._jg_prep 본문)
+# ---------------------------------------------------------------- 준비 (stage_jig_grid._jg_prep 본문)
 def mesh_of_raw(raw: dict) -> dict:
     """엔트리 raw → 격자 지그 메시 사전(노드·좌표·연결·두께·재료)."""
     return {k: raw[k] for k in ("node_id", "x0", "conn", "elem_type", "thickness", "E", "nu")}
@@ -167,7 +167,7 @@ def build(group: dict, cell_mm: float, methods) -> tuple[dict, dict, dict]:
     return G, arr, gdoc
 
 
-# ---------------------------------------------------------------- 형상 1개 실행 (stages._jg_shape 묶음 몸통)
+# ---------------------------------------------------------------- 형상 1개 실행 (stage_jig_grid._jg_shape 묶음 몸통)
 def run_group(mesh_S, sup_idx, G: dict, arrays, eids, *, raws: dict, methods, cell_mm: float, placement: dict, frame_A,
               frame_dst, load_fn, tie_dofs: str, jig_params: dict, cfg: dict, solver_cfg, omega=None, ev_mask=None, keep_u: bool = False,
               values: list | None = None, marks_max: int | None = None) -> dict:
@@ -308,7 +308,7 @@ def merge_map(maps: list, cfg: dict | None = None) -> dict:
             "sup_shift_mm": mx_([m_.get("sup_shift_mm") for m_ in maps])}
 
 
-# ---------------------------------------------------------------- 강제 경고 문구 자리 값 (stages._jg_force_fields·_jg_shift_fields·_jg_fmt)
+# ---------------------------------------------------------------- 강제 경고 문구 자리 값 (stage_jig_grid._jg_force_fields·_jg_shift_fields·_jg_fmt)
 def fmt(v, f: str = ".3g") -> str:
     return "–" if v is None else format(float(v), f)
 
